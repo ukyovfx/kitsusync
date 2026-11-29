@@ -702,7 +702,8 @@ type DiscordGuildMember struct {
 		DisplayName string `json:"display_name"`
 		Bot         bool   `json:"bot"`
 	} `json:"user"`
-	Nick string `json:"nick"`
+	Nick  string   `json:"nick"`
+	Roles []string `json:"roles"`
 }
 
 type discordMemberListFailure struct {

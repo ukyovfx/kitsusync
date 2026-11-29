@@ -2,6 +2,8 @@ package setup
 
 import (
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -174,5 +176,50 @@ func TestGuildAdministratorDiscordIDsColdCacheLiveFetchFailureDegradesToNil(t *t
 				t.Fatalf("expected nil on failed live fetch, got %v", ids)
 			}
 		})
+	}
+}
+
+// TestGuildAdministratorDiscordIDsPreservesRolesThroughLiveFetchRoundTrip
+// drives the real guildMemberListBody HTTP -> unmarshal -> re-marshal round-trip
+// and verifies that member role IDs survive caching so GuildAdministratorDiscordIDs
+// resolves administrators from the cached body.
+func TestGuildAdministratorDiscordIDsPreservesRolesThroughLiveFetchRoundTrip(t *testing.T) {
+	guildID := "123456789012345678"
+	adminID := "123456789012345601"
+	memberID := "123456789012345602"
+	adminRoleID := "123456789012345701"
+	memberRoleID := "123456789012345702"
+
+	invalidateGuildDirectory(guildID)
+	t.Cleanup(func() { invalidateGuildDirectory(guildID) })
+
+	oldTransport := http.DefaultTransport
+	http.DefaultTransport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Host != "discord.com" {
+			return nil, fmt.Errorf("unexpected host: %s", req.URL.Host)
+		}
+		switch req.URL.Path {
+		case "/api/v10/guilds/" + guildID + "/members":
+			body := `[
+				{"user":{"id":"` + adminID + `","username":"admin"},"nick":"Admin","roles":["` + adminRoleID + `"]},
+				{"user":{"id":"` + memberID + `","username":"member"},"nick":"Member","roles":["` + memberRoleID + `"]}
+			]`
+			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}, nil
+		case "/api/v10/guilds/" + guildID + "/roles":
+			body := `[
+				{"id":"` + guildID + `","permissions":"0"},
+				{"id":"` + adminRoleID + `","permissions":"8"},
+				{"id":"` + memberRoleID + `","permissions":"1024"}
+			]`
+			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}, nil
+		default:
+			return &http.Response{StatusCode: http.StatusNotFound, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`{"message":"not found"}`))}, nil
+		}
+	})
+	t.Cleanup(func() { http.DefaultTransport = oldTransport })
+
+	ids := GuildAdministratorDiscordIDs(guildID, "synthetic-token")
+	if got := strings.Join(ids, ","); got != adminID {
+		t.Fatalf("live fetch round-trip: got [%s], want [%s]", got, adminID)
 	}
 }

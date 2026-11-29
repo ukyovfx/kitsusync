@@ -165,6 +165,7 @@ Admin UI latency and poll-loop performance fixes:
 - Wired `ResolveAdmins` and `TaskTypeName` into `forum.Recipients` in `src/main.go`
   so WFA signals with no resolved reviewers fall back to guild administrators
   and record the task type name in `status.review.admin_fallback` decisions.
+- Fixed guild member roles being dropped when caching the guild directory (`DiscordGuildMember` omitted `roles` during `guildMemberListBody` round-trip), which emptied the administrator fallback; roles are now preserved.
 
 ## v0.9.11
 
