@@ -35,10 +35,9 @@ type forumChannelInfo struct {
 
 // Lookups are variables so tests run without Kitsu or Discord.
 var (
-	forumTaskTypeLister = setupKitsuTaskTypes
+	forumTaskTypeLister = cachedSetupKitsuTaskTypes
 	forumStatusLister   = func(db *gorm.DB) ([]kitsu.TaskStatus, error) {
-		statuses, err := kitsu.GetTaskStatusesWithError()
-		return statuses.Each, err
+		return cachedKitsuTaskStatuses()
 	}
 	forumChannelLister = listGuildForumChannels
 )

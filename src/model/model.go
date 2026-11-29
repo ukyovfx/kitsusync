@@ -464,9 +464,9 @@ type ProductionNotificationRoute struct {
 
 type NotificationRoutingDiagnosis struct {
 	ID           uint      `gorm:"primaryKey"`
-	CreatedAt    time.Time `gorm:"index"`
+	CreatedAt    time.Time `gorm:"index;index:idx_notification_routing_diagnoses_prod_created,priority:2"`
 	TaskID       string    `gorm:"index"`
-	ProductionID string    `gorm:"index"`
+	ProductionID string    `gorm:"index;index:idx_notification_routing_diagnoses_prod_created,priority:1"`
 	TaskTypeID   string    `gorm:"index"`
 	Reason       string
 	Detail       string

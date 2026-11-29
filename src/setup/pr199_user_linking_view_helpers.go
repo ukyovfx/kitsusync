@@ -14,8 +14,8 @@ import (
 // from a failed live lookup while retaining local-map compatibility when no
 // persisted/runtime Kitsu source is configured.
 func globalUserLinkingPeopleWithError(db *gorm.DB) ([]KitsuPerson, string, error) {
-	if baseURL, token, liveReady := runtimeKitsuDataSource(db); liveReady {
-		people, err := ListKitsuPersonsWithCredentials(baseURL, token)
+	if baseURL, token, liveReady := adminRuntimeKitsuDataSource(db); liveReady {
+		people, err := cachedKitsuPersons(baseURL, token)
 		if err != nil {
 			return nil, "live_kitsu_api", err
 		}

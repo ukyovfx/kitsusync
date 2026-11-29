@@ -105,7 +105,7 @@ type ForumOutbox struct {
 	DedupeKey   string `gorm:"size:191;uniqueIndex;not null"`
 	CoalesceKey string `gorm:"size:191"`
 	Payload     string `gorm:"type:text"`
-	State       string `gorm:"size:16;not null;index:idx_forum_outbox_claim,priority:1"`
+	State       string `gorm:"size:16;not null;index:idx_forum_outbox_claim,priority:1;index:idx_forum_outbox_task_claim,priority:2"`
 	NotBefore   time.Time
 	Attempts    int
 	// NextAttemptAt is what the claim query filters on, so the claim index

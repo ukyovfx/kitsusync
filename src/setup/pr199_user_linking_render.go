@@ -15,7 +15,7 @@ func renderGlobalUserLinking(w http.ResponseWriter, r *http.Request, db *gorm.DB
 		lang = "ja"
 	}
 
-	_, _, kitsuConfigured := runtimeKitsuDataSource(db)
+	_, _, kitsuConfigured := adminRuntimeKitsuDataSource(db)
 	botToken := storedRuntimeDiscordBotToken(db)
 	discordConfigured := strings.TrimSpace(botToken) != ""
 	if !kitsuConfigured || !discordConfigured {

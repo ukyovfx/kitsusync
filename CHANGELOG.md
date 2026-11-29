@@ -138,6 +138,30 @@ external feedback and fixes are tracked from this release on.
 - TROUBLESHOOTING rewritten for the bot/forum notification model (it
   previously described the retired webhook routing).
 
+Admin UI latency and poll-loop performance fixes:
+
+- Removed the dead duplicate connection-status check on the admin dashboard
+  (`/bot/admin`) and switched dashboard Discord status display to read from
+  the existing 20 s background probe observations instead of making a
+  synchronous Discord API call on every load.
+- Stopped fetching per-project Kitsu task types for unconnected projects in
+  the shared project list loader (`availableProjectsWithError`).
+- Routed `/bot/admin/users` Discord guild and member lookups through the
+  in-memory guild directory cache with stale-while-revalidate background
+  refresh.
+- Added short-TTL (60 s) in-memory caching with stale-while-revalidate
+  background refresh for Kitsu lists read by admin GET handlers (projects,
+  per-project task types, project team/participants, task statuses, and
+  persons), invalidated immediately when Kitsu connection settings are saved;
+  setup wizard endpoints remain live.
+- Batched per-cycle `forum_tasks` updates into a single SQLite transaction
+  in the forum planner, eliminated the duplicate `GET /api/data/task-status`
+  request in each poll cycle, and replaced nested linear scans in
+  `MakeKitsuResponseContext` with per-cycle map lookups.
+- Fixed `idx_forum_outbox_task_claim` to cover `(task_id, state, id)` and
+  added composite index `(production_id, created_at)` on
+  `notification_routing_diagnoses` via AutoMigrate.
+
 ## v0.9.11
 
 - WFA notification recipients restored to the department-supervisor chain:
