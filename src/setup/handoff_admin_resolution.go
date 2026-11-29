@@ -2,6 +2,7 @@ package setup
 
 import (
 	"encoding/json"
+	"net/http"
 	"sort"
 	"strconv"
 	"strings"
@@ -24,28 +25,31 @@ type handoffDirectoryRole struct {
 }
 
 // GuildAdministratorDiscordIDs resolves the Guild members whose roles carry
-// the Discord Administrator permission, so the handoff admin fallback only
-// reaches people who can actually run the server. It reads the cached member
-// and role snapshots and never waits on the network: a cold cache resolves no
-// one for this poll and settles on the next one, and zero administrators
-// resolves to no destination instead of an error.
+// the Discord Administrator permission, so the handoff and forum admin
+// fallbacks only reach people who can actually run the server. It returns
+// cached member and role snapshots immediately when present (refreshing stale
+// entries in the background), fetches live when either snapshot is missing,
+// and resolves to nil if a live fetch fails or zero administrators exist.
 func GuildAdministratorDiscordIDs(guildID, botToken string) []string {
 	guildID = strings.TrimSpace(guildID)
 	token := strings.TrimSpace(botToken)
 	if !isDiscordSnowflake(guildID) {
 		return nil
 	}
-	members := guildMemberListCache.view(guildID, token)
-	roles := guildRoleListCache.view(guildID, token)
-	if !members.hasData() || !roles.hasData() {
+	membersBody, membersStatus, err := guildMemberListCache.getOrRefresh(guildID, token)
+	if err != nil || membersStatus >= http.StatusBadRequest || len(membersBody) == 0 {
+		return nil
+	}
+	rolesBody, rolesStatus, err := guildRoleListCache.getOrRefresh(guildID, token)
+	if err != nil || rolesStatus >= http.StatusBadRequest || len(rolesBody) == 0 {
 		return nil
 	}
 	var directoryMembers []handoffDirectoryMember
-	if err := json.Unmarshal(members.body, &directoryMembers); err != nil {
+	if err := json.Unmarshal(membersBody, &directoryMembers); err != nil {
 		return nil
 	}
 	var directoryRoles []handoffDirectoryRole
-	if err := json.Unmarshal(roles.body, &directoryRoles); err != nil {
+	if err := json.Unmarshal(rolesBody, &directoryRoles); err != nil {
 		return nil
 	}
 	// Unreadable permission bits degrade to "not judgeable": the role grants

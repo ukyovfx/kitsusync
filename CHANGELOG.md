@@ -158,6 +158,7 @@ Admin UI latency and poll-loop performance fixes:
   in the forum planner, eliminated the duplicate `GET /api/data/task-status`
   request in each poll cycle, and replaced nested linear scans in
   `MakeKitsuResponseContext` with per-cycle map lookups.
+- Administrator fallback (`GuildAdministratorDiscordIDs`) now fetches the guild member and role directories live when its cache is empty instead of resolving nobody.
 - Fixed `idx_forum_outbox_task_claim` to cover `(task_id, state, id)` and
   added composite index `(production_id, created_at)` on
   `notification_routing_diagnoses` via AutoMigrate.
