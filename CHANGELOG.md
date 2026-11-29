@@ -121,6 +121,30 @@ All notable changes to this project should be recorded here.
 - Delivery journal records the lane kind and resolved destination for every
   send (item 6 of the Phase 1 brief).
 
+## v0.9.11
+
+- WFA notification recipients restored to the department-supervisor chain:
+  the task's reviewer first, then Kitsu Supervisors (position) who belong to
+  the task type's department, then the admin. No all-supervisors fallback.
+
+## v0.9.10
+
+- Hotfix: admin sign-in through the public URL no longer fails with 403; the
+  CSRF origin check now also honors the configured public origin.
+
+## v0.9.9
+
+- Security and audit hardening: trusted-proxy gate for forwarded headers,
+  security response headers, project webhook URLs encrypted at rest, Discord
+  webhook URL validation, and audit/decision write-failure logging.
+- Setup and health screens surface more state (wiring dependencies, WFA
+  recipient basis, baseline semantics, public-route reachability, guild
+  picker, product invite URL).
+- Login CSRF protection and error-message sanitization.
+
+For versions between v0.5.4 and v0.9.9, see the GitHub Releases page and
+the git tags.
+
 ## v0.5.4
 
 First release that ships the verified release-ZIP deployment coordinator
