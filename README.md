@@ -108,6 +108,7 @@ Legacy capture guidance is preserved in [`docs/archive/screenshots/`](docs/archi
 ## Getting Started
 
 See `docs/QUICK_START.md` for a 5-minute startup guide.
+See `docs/OPERATOR_GUIDE.md` for what KitsuSync does, what to prepare, and how it adapts to your Kitsu data.
 See `docs/SETUP_WIZARD.md` for the current Project Management-first setup flow reference.
 
 ## Repository Layout
