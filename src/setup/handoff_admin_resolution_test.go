@@ -1,6 +1,8 @@
 package setup
 
 import (
+	"errors"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -76,6 +78,100 @@ func TestGuildAdministratorDiscordIDsFilteringAndDegradation(t *testing.T) {
 			ids := GuildAdministratorDiscordIDs(guildID, "synthetic-token")
 			if got := strings.Join(ids, ","); got != tc.want {
 				t.Fatalf("%s: got [%s], want [%s]", tc.description, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestGuildAdministratorDiscordIDsColdCacheLiveFetchSuccess(t *testing.T) {
+	guildID := "123456789012345678"
+	adminID := "123456789012345601"
+	memberID := "123456789012345602"
+	adminRoleID := "123456789012345701"
+	memberRoleID := "123456789012345702"
+
+	memberCache, memberCalls, _ := stubGuildDirectoryCache(t, true)
+	roleCache, roleCalls, _ := stubGuildDirectoryCache(t, false)
+	memberCache.fetch = func(gotGuildID, gotToken string) ([]byte, int, error) {
+		memberCalls.Add(1)
+		return []byte(`[
+			{"user":{"id":"` + adminID + `"},"roles":["` + adminRoleID + `"]},
+			{"user":{"id":"` + memberID + `"},"roles":["` + memberRoleID + `"]}
+		]`), http.StatusOK, nil
+	}
+	roleCache.fetch = func(gotGuildID, gotToken string) ([]byte, int, error) {
+		roleCalls.Add(1)
+		return []byte(`[
+			{"id":"` + adminRoleID + `","permissions":"8"},
+			{"id":"` + memberRoleID + `","permissions":"1024"}
+		]`), http.StatusOK, nil
+	}
+
+	ids := GuildAdministratorDiscordIDs(guildID, "synthetic-token")
+	if got := strings.Join(ids, ","); got != adminID {
+		t.Fatalf("cold cache live fetch: got [%s], want [%s]", got, adminID)
+	}
+	if memberCalls.Load() != 1 || roleCalls.Load() != 1 {
+		t.Fatalf("expected 1 live fetch per cache, got members=%d roles=%d", memberCalls.Load(), roleCalls.Load())
+	}
+
+	// Second call hits the now-warm cache without extra live fetches.
+	ids = GuildAdministratorDiscordIDs(guildID, "synthetic-token")
+	if got := strings.Join(ids, ","); got != adminID {
+		t.Fatalf("warm cache follow-up: got [%s], want [%s]", got, adminID)
+	}
+	if memberCalls.Load() != 1 || roleCalls.Load() != 1 {
+		t.Fatalf("warm cache refetched unexpectedly: members=%d roles=%d", memberCalls.Load(), roleCalls.Load())
+	}
+}
+
+func TestGuildAdministratorDiscordIDsColdCacheLiveFetchFailureDegradesToNil(t *testing.T) {
+	guildID := "123456789012345678"
+	adminID := "123456789012345601"
+	adminRoleID := "123456789012345701"
+
+	for _, tc := range []struct {
+		name        string
+		memberFetch func(string, string) ([]byte, int, error)
+		roleFetch   func(string, string) ([]byte, int, error)
+	}{
+		{
+			name: "member fetch transport error",
+			memberFetch: func(string, string) ([]byte, int, error) {
+				return nil, 0, errors.New("synthetic network error")
+			},
+			roleFetch: func(string, string) ([]byte, int, error) {
+				return []byte(`[{"id":"` + adminRoleID + `","permissions":"8"}]`), http.StatusOK, nil
+			},
+		},
+		{
+			name: "role fetch HTTP 429 rate limit",
+			memberFetch: func(string, string) ([]byte, int, error) {
+				return []byte(`[{"user":{"id":"` + adminID + `"},"roles":["` + adminRoleID + `"]}]`), http.StatusOK, nil
+			},
+			roleFetch: func(string, string) ([]byte, int, error) {
+				return []byte(`{"message":"You are being rate limited."}`), http.StatusTooManyRequests, nil
+			},
+		},
+		{
+			name: "member fetch HTTP 500",
+			memberFetch: func(string, string) ([]byte, int, error) {
+				return []byte(`{"message":"internal error"}`), http.StatusInternalServerError, nil
+			},
+			roleFetch: func(string, string) ([]byte, int, error) {
+				return []byte(`[{"id":"` + adminRoleID + `","permissions":"8"}]`), http.StatusOK, nil
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			memberCache, _, _ := stubGuildDirectoryCache(t, true)
+			roleCache, _, _ := stubGuildDirectoryCache(t, false)
+			memberCache.fetch = tc.memberFetch
+			roleCache.fetch = tc.roleFetch
+
+			ids := GuildAdministratorDiscordIDs(guildID, "synthetic-token")
+			if ids != nil {
+				t.Fatalf("expected nil on failed live fetch, got %v", ids)
 			}
 		})
 	}
