@@ -161,6 +161,9 @@ Admin UI latency and poll-loop performance fixes:
 - Fixed `idx_forum_outbox_task_claim` to cover `(task_id, state, id)` and
   added composite index `(production_id, created_at)` on
   `notification_routing_diagnoses` via AutoMigrate.
+- Wired `ResolveAdmins` and `TaskTypeName` into `forum.Recipients` in `src/main.go`
+  so WFA signals with no resolved reviewers fall back to guild administrators
+  and record the task type name in `status.review.admin_fallback` decisions.
 
 ## v0.9.11
 

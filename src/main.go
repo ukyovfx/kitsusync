@@ -489,15 +489,7 @@ func runForumPoll(data []kitsu.MessagePayload, taskStatuses []kitsu.TaskStatus, 
 			"skipped", result.Skipped)
 	}
 	botToken, _, _ := getDiscordSettings(db, conf)
-	recipients := forum.Recipients{
-		DB: db,
-		ResolveAssignees: func(projectID string, kitsuPersonIDs []string) []string {
-			return discord.ResolveAssigneeDiscordIDsWithIdentity(projectID, kitsuPersonIDs, forumAssigneeIdentity)
-		},
-		ResolveReviewers: func(projectID, taskTypeID, taskTypeName string) ([]discord.ReviewerTarget, error) {
-			return forumReviewerTargets(db, conf, botToken, projectID, taskTypeID)
-		},
-	}
+	recipients := forumRecipients(db, conf, botToken)
 	executor := forum.Executor{
 		DB:       db,
 		BotToken: func() string { return botToken },
@@ -535,6 +527,54 @@ func forumReviewerTargets(db *gorm.DB, conf config.Config, botToken, projectID, 
 		resolved = append(resolved, discord.ReviewerTarget{Kind: target.TargetKind, ID: target.DiscordID})
 	}
 	return resolved, err
+}
+
+func forumRecipients(db *gorm.DB, conf config.Config, botToken string) forum.Recipients {
+	return forum.Recipients{
+		DB: db,
+		ResolveAssignees: func(projectID string, kitsuPersonIDs []string) []string {
+			return discord.ResolveAssigneeDiscordIDsWithIdentity(projectID, kitsuPersonIDs, forumAssigneeIdentity)
+		},
+		ResolveReviewers: func(projectID, taskTypeID, taskTypeName string) ([]discord.ReviewerTarget, error) {
+			return forumReviewerTargets(db, conf, botToken, projectID, taskTypeID)
+		},
+		ResolveAdmins: func(projectID string) ([]string, error) {
+			return forumAdminDiscordIDs(db, botToken, projectID)
+		},
+		TaskTypeName: func(taskTypeID string) string {
+			return forumTaskTypeName(db, taskTypeID)
+		},
+	}
+}
+
+func forumAdminDiscordIDs(db *gorm.DB, botToken, projectID string) ([]string, error) {
+	if db == nil || strings.TrimSpace(projectID) == "" {
+		return nil, nil
+	}
+	settings, ok, err := model.LoadProductionForumSettings(db, projectID)
+	if err != nil {
+		return nil, err
+	}
+	guildID := strings.TrimSpace(settings.Config.GuildID)
+	if !ok || guildID == "" {
+		return nil, nil
+	}
+	return setup.GuildAdministratorDiscordIDs(guildID, botToken), nil
+}
+
+func forumTaskTypeName(db *gorm.DB, taskTypeID string) string {
+	taskTypeID = strings.TrimSpace(taskTypeID)
+	if db == nil || taskTypeID == "" {
+		return ""
+	}
+	var route model.ProductionForumRoute
+	err := db.Where("task_type_id = ? AND task_type_name <> ''", taskTypeID).
+		Order("id asc").
+		First(&route).Error
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(route.TaskTypeName)
 }
 
 // forumOutboxDrainLimit bounds one poll's Discord calls.
