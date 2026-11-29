@@ -46,10 +46,12 @@ There is no Kitsu password for KitsuSync: the runtime signs in with the Kitsu bo
 
 ## Step 2 — Start the app
 
+<!-- PUBLIC COMPOSE ROUTE -->
 ```bash
 export KITSUSYNC_APP_VERSION="$(tr -d '\r\n' < VERSION)"
 docker compose up -d --build
 ```
+<!-- END PUBLIC COMPOSE ROUTE -->
 
 Wait for the app to be ready:
 
@@ -133,8 +135,10 @@ Two mappings decide whether the test produces a mention — finish them first if
 
 ## Production deployment
 
+<!-- PUBLIC COMPOSE ROUTE -->
 The Compose route above is the supported route for your own server. Keep the app behind a reverse proxy or tunnel (port 8090 is loopback-only by default), and back up the `data` directory as one unit (database + `runtime-secret.key`) before updating.
 
 To update: back up `data`, then `git pull` (or download the new release), then `docker compose up -d --build`, and check `/health` and the Health page. To roll back, check out the previous release tag and rebuild; if the app cannot read your data after a rollback, restore the `data` backup.
 
 (The root-installed `/usr/local/sbin/kitsusync-deploy` wrapper described in `docs/PRODUCTION_BOOTSTRAP.md` is the original author's managed-server tooling. You do not need it to run KitsuSync.)
+<!-- END PUBLIC COMPOSE ROUTE -->

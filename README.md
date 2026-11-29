@@ -169,12 +169,14 @@ Existing installations may continue supplying `KITSU_HOSTNAME` through environme
 
 ### 4. Start the app
 
+<!-- PUBLIC COMPOSE ROUTE -->
 ```bash
 export KITSUSYNC_APP_VERSION="$(tr -d '\r\n' < VERSION)"
 docker compose up -d --build
 docker compose ps
 docker compose logs -f app
 ```
+<!-- END PUBLIC COMPOSE ROUTE -->
 
 Health check:
 

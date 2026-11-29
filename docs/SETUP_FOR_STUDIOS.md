@@ -198,12 +198,14 @@ the former alternate Compose file under `deploy/` are retired. See
 
 ### Docker Compose installs
 
+<!-- PUBLIC COMPOSE ROUTE -->
 1. Back up the data directory as one unit: the SQLite database and `runtime-secret.key` belong together. Without the key, the credentials stored in the database cannot be read back.
 2. Get the new version: `git pull`, or download the new release.
 3. Rebuild and restart: `docker compose up -d --build`.
 4. Check `/health` and the Health page (`/bot/admin/health`).
 
 To roll back, check out the previous release tag and rebuild the same way; if the app cannot read your data after a rollback, restore the data backup from step 1.
+<!-- END PUBLIC COMPOSE ROUTE -->
 
 ### Managed-server installs (author's tooling)
 
