@@ -2,6 +2,7 @@ package main
 
 import (
 	"app/src/api/discord"
+	"app/src/setup"
 	"app/src/utils/config"
 	"fmt"
 	"log/slog"
@@ -30,14 +31,18 @@ var jst = time.FixedZone("JST", 9*60*60)
 // recipient. A failed destination simply keeps its marker unset and retries on
 // the next poll.
 func runMorningDigestIfDue(conf config.Config, db *gorm.DB) {
-	if db == nil || conf.SilentUpdateDB {
+	runMorningDigestIfDueAt(conf, db, time.Now())
+}
+
+func runMorningDigestIfDueAt(conf config.Config, db *gorm.DB, now time.Time) {
+	if db == nil || conf.SilentUpdateDB || !setup.AppMorningDigestEnabled(db) {
 		return
 	}
-	now := time.Now().In(jst)
-	if now.Hour() < digestHourJST {
+	nowJST := now.In(jst)
+	if nowJST.Hour() < digestHourJST {
 		return
 	}
-	if _, err := sendForumMorningDigests(conf, db, now, now.Format("2006-01-02")); err != nil {
+	if _, err := sendForumMorningDigests(conf, db, nowJST, nowJST.Format("2006-01-02")); err != nil {
 		slog.Error("Forum morning digest partially failed", "error_class", "forum_digest_send_failed", "err", err)
 	}
 }

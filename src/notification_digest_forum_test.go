@@ -15,6 +15,7 @@ import (
 
 	"app/src/api/discord"
 	"app/src/model"
+	"app/src/setup"
 	"app/src/utils/config"
 
 	"gorm.io/driver/sqlite"
@@ -398,5 +399,55 @@ func TestForumDigestItemsNameTheTaskAndLinkKitsu(t *testing.T) {
 	}
 	if links := strings.Count(capped.Description, "](https://kitsu.example.org/productions/"); links != 10 {
 		t.Fatalf("links = %d, want 10", links)
+	}
+}
+
+func TestRunMorningDigestIfDueGating(t *testing.T) {
+	db := forumDigestDB(t)
+	defer closeForumDigestDB(t, db)
+	seedForumDigestTask(t, db, "task-wfa", "s-wfa", time.Date(2026, 11, 15, 9, 0, 0, 0, jst))
+
+	fixture := newDMFixture(t)
+	day1 := time.Date(2026, 11, 16, 9, 0, 0, 0, jst)
+
+	// Explicitly off: digest must not run and no marker is written.
+	if err := model.SetSettingWithError(db, setup.AppMorningDigestEnabledSettingKey, setup.MorningDigestEnabledOff); err != nil {
+		t.Fatal(err)
+	}
+	runMorningDigestIfDueAt(digestTestConfig(), db, day1)
+	if fixture.sendsFor("111111111111111111") != 0 {
+		t.Fatalf("expected 0 DMs when morning digest is off, got %d", fixture.sendsFor("111111111111111111"))
+	}
+	if got := model.GetSetting(db, forumDigestLastSentDateSettingKey+"p1.111111111111111111"); got != "" {
+		t.Fatalf("expected no marker when morning digest is off, got %q", got)
+	}
+
+	// Unset: digest proceeds as before.
+	if err := model.DeleteSettingWithError(db, setup.AppMorningDigestEnabledSettingKey); err != nil {
+		t.Fatal(err)
+	}
+	runMorningDigestIfDueAt(digestTestConfig(), db, day1)
+	if fixture.sendsFor("111111111111111111") != 1 {
+		t.Fatalf("expected 1 DM when morning digest is unset, got %d", fixture.sendsFor("111111111111111111"))
+	}
+
+	// Explicitly on: digest proceeds on the next day.
+	day2 := day1.AddDate(0, 0, 1)
+	if err := model.SetSettingWithError(db, setup.AppMorningDigestEnabledSettingKey, setup.MorningDigestEnabledOn); err != nil {
+		t.Fatal(err)
+	}
+	runMorningDigestIfDueAt(digestTestConfig(), db, day2)
+	if fixture.sendsFor("111111111111111111") != 2 {
+		t.Fatalf("expected 2 total DMs when morning digest is on, got %d", fixture.sendsFor("111111111111111111"))
+	}
+
+	// Non-off unrecognized value: treated as enabled.
+	day3 := day2.AddDate(0, 0, 1)
+	if err := model.SetSettingWithError(db, setup.AppMorningDigestEnabledSettingKey, "unexpected"); err != nil {
+		t.Fatal(err)
+	}
+	runMorningDigestIfDueAt(digestTestConfig(), db, day3)
+	if fixture.sendsFor("111111111111111111") != 3 {
+		t.Fatalf("expected 3 total DMs when morning digest has non-off value, got %d", fixture.sendsFor("111111111111111111"))
 	}
 }

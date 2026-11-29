@@ -10,7 +10,7 @@
 
 KitsuSync is a Kitsu x Discord pipeline bridge for VFX and animation teams. It polls Kitsu, detects task changes, and posts structured Discord notifications with setup and admin tools in the browser.
 
-**Current source baseline: v0.9.11.** See the [latest GitHub Release](https://github.com/ukyovfx/kitsusync/releases/latest) for the current published version and assets. KitsuSync is focused on small and mid-size CG/VFX and indie animation team workflows; it is not intended to replace enterprise production tracking systems.
+**Current source baseline: v0.9.12.** See the [latest GitHub Release](https://github.com/ukyovfx/kitsusync/releases/latest) for the current published version and assets. KitsuSync is focused on small and mid-size CG/VFX and indie animation team workflows; it is not intended to replace enterprise production tracking systems.
 
 ## Screenshots
 
@@ -30,8 +30,8 @@ KitsuSync helps teams that already track production in Kitsu but need Discord to
 ## What It Solves
 
 - Sends Kitsu task updates to Discord without manual copy/paste.
-- Routes notifications by project, task type, or the default webhook.
-- Helps operators create and manage project-specific Discord channels and webhooks from the browser.
+- Routes notifications into one forum channel per task type, with the task's status shown as forum tags and mentions resolved from Kitsu data.
+- Helps operators create and manage the Discord forum channels and tags for each production from the browser.
 - Keeps lightweight change state in SQLite so only new changes are posted.
 
 ## Architecture
@@ -40,7 +40,7 @@ KitsuSync helps teams that already track production in Kitsu but need Discord to
 Kitsu API
   -> KitsuSync poller
   -> SQLite change tracking
-  -> Discord webhook delivery
+  -> Discord bot delivery (forum channels)
 
 Browser admin UI
   -> /bot/login
@@ -48,7 +48,7 @@ Browser admin UI
   -> /bot/admin
 ```
 
-## Current Source Baseline (v0.9.11)
+## Current Source Baseline (v0.9.12)
 
 - v0.2.0: Setup Wizard/operator clarity and setup-surface role consistency
 - v0.2.1: repository rename/public URL alignment to `ukyovfx/kitsusync`
@@ -63,6 +63,7 @@ Browser admin UI
 - v0.9.9: security and audit hardening (trusted-proxy gate, security headers, project webhook URLs encrypted at rest, audit/decision write-failure logging), dependency updates, and setup/health screens surfacing wiring dependencies, WFA recipient basis, and public-route reachability; consult the release notes for version-specific verification status
 - v0.9.10: hotfix for admin sign-in failing with 403 through the public URL (the CSRF origin check now also honors the configured public origin)
 - v0.9.11: WFA notification recipients restored to the department-supervisor chain (Kitsu Supervisors who belong to the task type's department), matching the fixed operating model; consult the release notes for version-specific verification status
+- v0.9.12: the morning digest can be turned off on the Bot settings page (default on); Operator Guide added and the setup documentation corrected for first-time adopters
 
 For release history, see `CHANGELOG.md` and the [GitHub Releases](https://github.com/ukyovfx/kitsusync/releases) page. Per-version release notes live with their GitHub Releases.
 
@@ -160,26 +161,20 @@ For browser-first setup:
 
 Existing installations may continue supplying `KITSU_HOSTNAME` through environment/config files; Kitsu credentials are configured via the Kitsu Bot API token on the Connections screen (`/bot/admin/bot`). Browser admin sessions remain separate from background runtime authentication.
 
-If you want a default catch-all Discord route before project setup, also set:
-
-- `DISCORD_WEBHOOK_URL`
-
 ### 3. Review `conf.toml`
 
 `conf.toml.example` already points secret values at environment variables. Common values to review:
 
 - `kitsu.hostname`
 
-### 4. Start the app locally (development only)
+### 4. Start the app
 
-<!-- LOCAL DEVELOPMENT ONLY -->
 ```bash
 export KITSUSYNC_APP_VERSION="$(tr -d '\r\n' < VERSION)"
 docker compose up -d --build
 docker compose ps
 docker compose logs -f app
 ```
-<!-- END LOCAL DEVELOPMENT ONLY -->
 
 Health check:
 
@@ -193,7 +188,7 @@ Expected response:
 {"status":"ok"}
 ```
 
-The response also reports `runtime.mode` as `setup_required`, `configured`, or
+`/ready` reports the runtime mode as `setup_required`, `configured`, or
 `degraded`. `/health` is process/local-runtime health only; use `/ready` for
 operational readiness. Do not expose KitsuSync directly to the public internet;
 place production deployments behind the documented authenticated reverse-proxy
@@ -234,25 +229,25 @@ Use the public `/bot/*` paths exposed by your proxy, for example:
 
 1. Open `/bot/login` and sign in with your Kitsu manager or admin account.
 2. Review shared bot/runtime prerequisites in `/bot/admin/bot`.
-3. Open `/bot/setup` and complete the seven-step Production connection flow: Prerequisites, Production, Discord Server, Channel Plan, Review, Execute, and Complete.
+3. Open `/bot/setup` and complete the Production connection flow: Readiness, Production, Discord Server, Forum, Review, Execute, and Complete.
 4. Enter a Discord Server / Guild ID per project during `/bot/setup` Step 2. This is required for new project routing.
 5. Use `/bot/admin/projects` only for review/edit of existing project guild assignment.
 6. If setup fails after partial Discord provisioning, rollback is best-effort and manual cleanup may still be required before retrying.
-7. Review routing and user mappings in `/bot/admin`, use `/bot/admin/health` for status and remediation details, then watch polling logs such as `Connected to Kitsu`, `Got tasks`, and `Done FilterTasks`.
+7. Review routing and user mappings in `/bot/admin`, and use `/bot/admin/health` for status and remediation details.
 
 ## Environment Variables
 
-See `.env.example` for the full template. Copy it to `.env.local` for local development or the supported production wrapper input — never commit this file to git. The wrapper does not consume `.env.production`.
+See `.env.example` for the full template. Copy it to `.env.local` — the Compose file passes that file to the app — and never commit it to git.
 
 ### Required for most installs
 
 - `KITSU_HOSTNAME`
-- `DISCORD_BOT_TOKEN`
+- `DISCORD_BOT_TOKEN` (or save the token on the Connections screen instead)
 
 ### Optional
 
 - `DISCORD_GUILD_ID` (legacy/shared fallback only; new project setup uses project-level Guild ID)
-- `DISCORD_WEBHOOK_URL`
+- `DISCORD_WEBHOOK_URL` (legacy; not a delivery path in the forum notification model)
 - `FB_USERNAME` (debug profile only)
 - `FB_PASSWORD` (debug profile only — generate with: `openssl rand -base64 20`)
 
@@ -283,18 +278,7 @@ FileBrowser is for local/debug inspection only.
 
 ## Routing Behavior
 
-Notification delivery uses the Production-centered model. A normal operator manages one selected Production from Connected Productions (`/bot/admin/projects?project=<production-id>`); the older routing URL is compatibility-only.
-
-The notification route identity is the stable Production ID plus stable Kitsu Task Type ID. A connected Production alone is not ready: every enabled route must resolve to a verified Discord text channel destination in that Production's linked Discord server. Unmatched, paused, stale, incomplete, cross-server, or ambiguous routes fail closed and are diagnosed without dispatch.
-
-Legacy notification fallback priority is:
-
-1. Project/task-type webhook records created by `/bot/setup`
-2. `[[discord.productions]]`
-3. `[[discord.taskTypeWebhooks]]`
-4. `discord.webhookURL` / `DISCORD_WEBHOOK_URL` as the main fallback
-
-If no fallback webhook is configured for unmatched tasks, the app now logs the drop explicitly instead of silently swallowing it.
+KitsuSync posts each task into a forum channel per task type in the production's Discord server. The task's current status is shown as forum tags on the post, and mentions are sent as new messages inside the post. Recipients are resolved from Kitsu: for an approval, the task's reviewer first, then the supervisors of the task type's department, then the Discord server's administrators. See `docs/OPERATOR_GUIDE.md` for the full notification model.
 
 ## Production Notes
 
@@ -342,9 +326,8 @@ location ~ ^/api/pictures/thumbnails/preview-files/ {
 ### Notifications are not arriving
 
 - Check `docker compose logs -f app`
-- Check `DISCORD_WEBHOOK_URL`
-- Check `/bot/admin` routing
-- Check the new notification routing warnings in the logs
+- Check the Discord bot token on the Connections screen (`/bot/admin/bot`)
+- Check System Status (`/bot/admin/health`) for recipient or delivery problems
 
 ### Setup failed partway through
 
@@ -379,4 +362,4 @@ Apache License 2.0. See [`LICENSE`](LICENSE).
 
 This project is a fork of [keshon/kitsu-to-discord-task-notification](https://github.com/keshon/kitsu-to-discord-task-notification) (Apache 2.0). Keep the upstream copyright and `NOTICE` (if any) when redistributing.
 
-The KitsuSync name and logo (`docs/images/logo.svg`) and artwork derived from them (for example `docs/images/social-preview.png` and `docs/images/release-v0.9.8.png`) are not covered by the Apache License 2.0 and remain the property of the project owner. You may use the logo to refer to KitsuSync, but you may not use it as branding for another product or service, modify it, or use it in a way that implies endorsement by the project.
+The KitsuSync name and logo (`docs/images/logo.svg`) and artwork derived from them (for example `docs/images/social-preview.png` and `docs/images/release-v0.9.8.png`) are not covered by the Apache License 2.0 and remain the property of the project owner. You may use the logo to refer to KitsuSync, but you may not use it as branding for another product or service, modify it, or use it in a way that implies endorsement by the project. One exception: the bot icon (`docs/images/bot-icon.png`) is provided so you can run your own KitsuSync bot, and you may use it freely as the avatar of that bot.

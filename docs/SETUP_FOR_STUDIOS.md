@@ -40,6 +40,8 @@ If you need to rotate the credential later, you can regenerate the token from th
 7. Select the bot permissions `Manage Channels`, `View Channel`, `Send Messages`, `Send Messages in Threads`, `Manage Threads`, `Embed Links`, and `Read Message History`. Administrator is not required.
 8. Copy the generated URL and open it in a browser to add the bot to your server.
 
+**Bot icon:** this repository ships a ready-made icon for the bot at `docs/images/bot-icon.png`. In the Developer Portal, open your application and upload it as the app icon; Discord shows it as the bot's avatar. You may use it freely as the avatar of your KitsuSync bot.
+
 Note your **Discord Guild IDs** (Server IDs) for each production server:
 
 - In Discord, go to Settings → Advanced → enable Developer Mode.
@@ -162,7 +164,7 @@ If setup fails partway through, read the `FAIL:` / `WARN:` lines in the output c
 After project setup, open `/bot/admin` and review:
 
 - **Connections** (`/bot/admin/bot`): Kitsu and Discord connection state. Its sub-pages assign Kitsu task statuses to notification roles and edit the handoff wiring between task types.
-- **User Linking** (`/bot/admin/users`): Link Kitsu people to Discord accounts so notifications can @mention them. Who receives a Waiting For Approval notification is resolved from Kitsu positions (Supervisor), not configured here.
+- **User Linking** (`/bot/admin/users`): Link Kitsu people to Discord accounts so notifications can @mention them. Who receives a Waiting For Approval notification is resolved from Kitsu — the task's reviewer first, then Supervisors who belong to the task type's department — not configured here.
 - **System Status** (`/bot/admin/health`): Current problems and the latest delivery checks.
 
 ---
@@ -171,14 +173,16 @@ After project setup, open `/bot/admin` and review:
 
 1. In Kitsu, change a task status on a project you set up.
 2. Watch the Docker logs: `docker compose logs -f app`
-3. You should see `Notification route dispatch` followed by `SendMessage`.
-4. Check the Discord channel — the notification should appear within one poll cycle (a few seconds).
+3. Check that the send is recorded without errors.
+4. Check the Discord channel — the notification should appear within about a minute and a half (KitsuSync polls about once a minute, then aggregates mentions briefly).
 
 If notifications are not appearing, see `docs/TROUBLESHOOTING.md`.
 
 ---
 
 ## Part 6: Production Deployment
+
+If you installed with the plain Docker Compose route (`docs/QUICK_START.md`), production is that same Compose stack, reached through your reverse proxy or tunnel — skip this section. It describes the original author's managed-server tooling.
 
 Use only the root-installed `/usr/local/sbin/kitsusync-deploy` boundary with the
 repository-root Compose model. It requires a root-owned approved image,
@@ -191,6 +195,17 @@ the former alternate Compose file under `deploy/` are retired. See
 ---
 
 ## Updating KitsuSync
+
+### Docker Compose installs
+
+1. Back up the data directory as one unit: the SQLite database and `runtime-secret.key` belong together. Without the key, the credentials stored in the database cannot be read back.
+2. Get the new version: `git pull`, or download the new release.
+3. Rebuild and restart: `docker compose up -d --build`.
+4. Check `/health` and the Health page (`/bot/admin/health`).
+
+To roll back, check out the previous release tag and rebuild the same way; if the app cannot read your data after a rollback, restore the data backup from step 1.
+
+### Managed-server installs (author's tooling)
 
 Production updates use the same `/usr/local/sbin/kitsusync-deploy` wrapper as the initial
 deployment. Stage the approved immutable image, Compose digest, provenance
@@ -210,9 +225,9 @@ Back up the data directory as one unit: the SQLite database and `runtime-secret.
 | Symptom | Likely cause | Fix |
 |---------|-------------|-----|
 | Login fails immediately | Kitsu credentials or URL wrong | Check `KITSU_HOSTNAME` and verify that the bot API token saved on the Connections screen (`/bot/admin/bot`) is valid |
-| Bot Setup fails | Bot token or Guild ID wrong | Double-check both in `.env.local` |
+| Bot Setup fails | Bot token or Guild ID wrong | Double-check the Discord bot token (Connections screen, or `DISCORD_BOT_TOKEN` in `.env.local`) and the Guild ID |
 | Project Setup fails | Bot lacks Discord permissions | Verify the bot has the permissions listed in Part 2 |
 | Notifications not arriving | Project forum missing or production not connected | Complete project setup so the forum is created, and confirm the production shows as connected on the admin screen |
-| `/health` returns 502 | App not started | For production, inspect the wrapper-managed service and readiness state; use direct Compose only for local development |
+| `/health` returns 502 | App not started | Check `docker compose ps` and `docker compose logs app` — the app may still be starting |
 
 For more detailed troubleshooting, see `docs/TROUBLESHOOTING.md`.

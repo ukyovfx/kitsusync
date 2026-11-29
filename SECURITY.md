@@ -1,5 +1,9 @@
 # Security Policy
 
+## Supported Versions
+
+Only the latest GitHub Release is supported. Fixes are not backported to older releases.
+
 ## Supported Use
 
 KitsuSync is intended to run:
@@ -10,7 +14,7 @@ KitsuSync is intended to run:
 
 ## Report a Vulnerability
 
-Please do not open a public issue for sensitive problems.
+Please do not open a public issue for sensitive problems. KitsuSync is maintained by one person, so expect a best-effort response rather than a guaranteed timeline.
 
 Share the following privately with the maintainer:
 
@@ -26,7 +30,7 @@ Share the following privately with the maintainer:
 
 - admin login and cookie handling
 - runtime credential storage and migration
-- Discord webhook routing
+- Discord bot and forum routing
 - setup rollback and partial failure handling
 - FileBrowser debug profile exposure
 - reverse proxy assumptions such as `X-Forwarded-Proto`

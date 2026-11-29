@@ -121,6 +121,18 @@ All notable changes to this project should be recorded here.
 - Delivery journal records the lane kind and resolved destination for every
   send (item 6 of the Phase 1 brief).
 
+## v0.9.12
+
+- The morning digest can now be turned off on the Bot settings page
+  (new setting `app.morning_digest_enabled`; unset or "on" keeps the
+  previous behavior, "off" stops the 09:00 JST digest).
+- Operator Guide added, and the README, Quick Start, and studio setup
+  documentation corrected for first-time adopters (forum notification
+  model throughout; a Compose-route update and rollback procedure;
+  backup guidance). A ready-made bot icon ships at
+  `docs/images/bot-icon.png` and may be used freely as a KitsuSync bot's
+  avatar.
+
 ## v0.9.11
 
 - WFA notification recipients restored to the department-supervisor chain:
