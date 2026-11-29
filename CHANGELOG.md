@@ -121,7 +121,10 @@ All notable changes to this project should be recorded here.
 - Delivery journal records the lane kind and resolved destination for every
   send (item 6 of the Phase 1 brief).
 
-## v0.9.12
+## 1.0.0
+
+First public stable release. The 0.9.x line was internal development;
+external feedback and fixes are tracked from this release on.
 
 - The morning digest can now be turned off on the Bot settings page
   (new setting `app.morning_digest_enabled`; unset or "on" keeps the
@@ -132,6 +135,8 @@ All notable changes to this project should be recorded here.
   backup guidance). A ready-made bot icon ships at
   `docs/images/bot-icon.png` and may be used freely as a KitsuSync bot's
   avatar.
+- TROUBLESHOOTING rewritten for the bot/forum notification model (it
+  previously described the retired webhook routing).
 
 ## v0.9.11
 
