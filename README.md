@@ -10,7 +10,7 @@
 
 KitsuSync is a Kitsu x Discord pipeline bridge for VFX and animation teams. It polls Kitsu, detects task changes, and posts structured Discord notifications with setup and admin tools in the browser.
 
-**Current source baseline: v0.9.8.** See the [latest GitHub Release](https://github.com/ukyovfx/kitsusync/releases/latest) for the current published version and assets. KitsuSync is focused on small and mid-size CG/VFX and indie animation team workflows; it is not intended to replace enterprise production tracking systems.
+**Current source baseline: v0.9.11.** See the [latest GitHub Release](https://github.com/ukyovfx/kitsusync/releases/latest) for the current published version and assets. KitsuSync is focused on small and mid-size CG/VFX and indie animation team workflows; it is not intended to replace enterprise production tracking systems.
 
 ## Screenshots
 
@@ -48,7 +48,7 @@ Browser admin UI
   -> /bot/admin
 ```
 
-## Current Source Baseline (v0.9.8)
+## Current Source Baseline (v0.9.11)
 
 - v0.2.0: Setup Wizard/operator clarity and setup-surface role consistency
 - v0.2.1: repository rename/public URL alignment to `ukyovfx/kitsusync`
@@ -60,6 +60,9 @@ Browser admin UI
 - v0.4.4: status-aware notification cards and Production-level Discord notification language selection
 - v0.5.1: accepted v0.5.0 product changes plus release-tag provenance validation correction; consult the release notes for version-specific verification status
 - v0.9.8: forum-based notification model with status-driven handoff notifications, Connections-screen credential setup (Kitsu Bot API token), and the current admin UI; consult the release notes for version-specific verification status
+- v0.9.9: security and audit hardening (trusted-proxy gate, security headers, project webhook URLs encrypted at rest, audit/decision write-failure logging), dependency updates, and setup/health screens surfacing wiring dependencies, WFA recipient basis, and public-route reachability; consult the release notes for version-specific verification status
+- v0.9.10: hotfix for admin sign-in failing with 403 through the public URL (the CSRF origin check now also honors the configured public origin)
+- v0.9.11: WFA notification recipients restored to the department-supervisor chain (Kitsu Supervisors who belong to the task type's department), matching the fixed operating model; consult the release notes for version-specific verification status
 
 For release history, see `CHANGELOG.md` and the [GitHub Releases](https://github.com/ukyovfx/kitsusync/releases) page. Per-version release notes live with their GitHub Releases.
 
@@ -71,7 +74,7 @@ Current limitations are intentionally conservative:
 - Discord resource rollback during setup is best-effort, not full orchestration.
 - Admin review and System Status surfaces are still required for some recovery paths.
 - Setup depends on correct Discord bot permissions and Kitsu reachability.
-- Notification routing remains webhook-based.
+- Notification routing is bot-based: signals are posted into per-task-type forum channels and the morning digest is sent by DM. The webhook routing of older versions is no longer the delivery path.
 - Discord channel mutations are restricted to verified KitsuSync-owned Production resources and fail closed on stale or ambiguous ownership.
 - SQLite is suitable for lightweight/small deployments, not large multi-node scale-out.
 
@@ -125,10 +128,10 @@ docs/                     User guides, product contracts, and historical records
 - Docker
 - Docker Compose
 - A reachable Kitsu server
-- A Discord server where you can create webhooks
+- A Discord server where the bot can create forum channels
 - A reverse proxy in production if you want `/bot/*` under the same public host
 
-For the Discord bot, use the `bot` OAuth2 scope with `Manage Channels` and `Manage Webhooks`. Administrator is not required. Keep Presence Intent and Message Content Intent off. Enable Server Members Intent when using User Linking, because that screen reads the Guild member list to offer Discord users for linking.
+For the Discord bot, use the `bot` OAuth2 scope with `Manage Channels`, `Manage Threads`, `View Channel`, `Send Messages`, `Send Messages in Threads`, `Embed Links`, and `Read Message History` — or copy the invite URL generated on the Connections screen (`/bot/admin/bot`), which carries exactly these permissions. Administrator is not required. Keep Presence Intent and Message Content Intent off. Enable Server Members Intent when using User Linking, because that screen reads the Guild member list to offer Discord users for linking.
 
 ## Quick Start
 
@@ -140,6 +143,7 @@ cd kitsusync
 cp .env.example .env.local
 cp conf.toml.example conf.toml
 mkdir -p data
+sudo chown 10001:10001 data   # the app container runs as uid 10001 and must be able to write its database
 ```
 
 ### 2. Fill in `.env.local`
@@ -149,7 +153,7 @@ KitsuSync can start without Kitsu or Discord credentials. In that case `/health`
 For browser-first setup:
 
 1. Start the app with secret fields empty.
-2. Open `/bot/login` and enter the Kitsu URL plus a Kitsu manager/admin account.
+2. Open `/bot/login` and sign in with a Kitsu manager/admin account. The login screen does not take a Kitsu URL: set `KITSU_HOSTNAME` in `.env.local` beforehand (or use a previously saved setting). Plain `http://` is accepted for localhost, private-network IPs, and `host.docker.internal`; other hosts need `https://`.
 3. Open `/bot/setup` and configure the dedicated Kitsu runtime connection.
 4. Configure the Discord Bot Token in Bot Settings, then assign Guild IDs during production setup.
 

@@ -177,7 +177,7 @@ If this fails, the hostname is wrong or Kitsu is not reachable from the containe
 The bot is not in the server, or the Guild ID is wrong.
 
 1. Confirm the Guild ID via Discord Developer Mode (right-click server → Copy Server ID).
-2. If the bot is not yet in the server, generate a new invite URL from Discord Developer Portal → OAuth2 → URL Generator (scope: `bot`, permissions: Manage Channels + Manage Webhooks).
+2. If the bot is not yet in the server, generate a new invite URL from the Connections screen (`/bot/admin/bot`), or from Discord Developer Portal → OAuth2 → URL Generator (scope: `bot`, permissions: Manage Channels, Manage Threads, View Channel, Send Messages, Send Messages in Threads, Embed Links, Read Message History).
 
 ### Step 2 note: test action vs saved settings
 
@@ -214,7 +214,7 @@ The setup surfaces read from `/api/setup/status`. If state looks stale after cha
 - Verify `DISCORD_BOT_TOKEN` and `DISCORD_GUILD_ID` are correct
 - Confirm the bot is added to the Discord server at `discord.com/developers/applications` → OAuth2 → URL Generator
 - Required bot scopes: `bot`, `webhook.incoming`
-- Required bot permissions: `Manage Channels`, `Manage Webhooks`
+- Required bot permissions: `Manage Channels`, `Manage Threads`, `View Channel`, `Send Messages`, `Send Messages in Threads`, `Embed Links`, `Read Message History`
 
 ### Project Setup fails partway through
 
