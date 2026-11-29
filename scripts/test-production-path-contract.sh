@@ -23,15 +23,20 @@ for file in README.md docs/ENVIRONMENTS.md docs/QUICK_START.md docs/SETUP_FOR_ST
   require_wrapper_doc "$file"
 done
 
-# Remove explicitly marked local-development snippets and historical evidence
-# before checking active guidance. This intentionally does not reject valid
-# development/test Compose examples.
+# Remove explicitly marked local-development snippets, public Compose-route
+# snippets, and historical evidence before checking active guidance. This
+# intentionally does not reject valid development/test Compose examples, nor
+# the supported public install route for adopters (plain Docker Compose on
+# their own server). The managed-server production path remains the wrapper
+# checked above; Compose commands outside the marked blocks still fail.
 for file in README.md docs/QUICK_START.md docs/SETUP_FOR_STUDIOS.md docs/TROUBLESHOOTING.md .env.example; do
   awk '
     /<!-- LOCAL DEVELOPMENT ONLY -->|^# LOCAL DEVELOPMENT ONLY/ { local_only=1; next }
     /<!-- END LOCAL DEVELOPMENT ONLY -->|^# END LOCAL DEVELOPMENT ONLY/ { local_only=0; next }
+    /<!-- PUBLIC COMPOSE ROUTE -->|^# PUBLIC COMPOSE ROUTE/ { public_route=1; next }
+    /<!-- END PUBLIC COMPOSE ROUTE -->|^# END PUBLIC COMPOSE ROUTE/ { public_route=0; next }
     /^### Historical retired deployment procedure/ { historical=1 }
-    local_only || historical { next }
+    local_only || public_route || historical { next }
     { print }
   ' "$root/$file" > "$tmp/$(basename "$file")"
   if grep -nE 'docker compose (up|build|restart|pull|down)' "$tmp/$(basename "$file")"; then

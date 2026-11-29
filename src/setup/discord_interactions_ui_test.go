@@ -671,3 +671,130 @@ func TestDiscordReceiverSaveDoesNotTouchTokensOrKitsu(t *testing.T) {
 		t.Fatalf("kitsu external URL must not be touched by save_discord_receiver, got %q", got)
 	}
 }
+
+func TestMorningDigestSettingRoundTrip(t *testing.T) {
+	db := newIAViewDB(t)
+	installDiscordAPIStub(t, "")
+
+	// Unset, "on", and unrecognized values all evaluate to enabled; explicit off values evaluate to disabled.
+	if !AppMorningDigestEnabled(db) {
+		t.Fatal("expected unset morning digest setting to be enabled")
+	}
+	for _, val := range []string{"on", "ON", "bogus", ""} {
+		if err := model.SetSettingWithError(db, AppMorningDigestEnabledSettingKey, val); err != nil {
+			t.Fatal(err)
+		}
+		if !AppMorningDigestEnabled(db) {
+			t.Fatalf("expected value %q to be enabled", val)
+		}
+	}
+	for _, val := range []string{"off", "OFF", "false", "0"} {
+		if err := model.SetSettingWithError(db, AppMorningDigestEnabledSettingKey, val); err != nil {
+			t.Fatal(err)
+		}
+		if AppMorningDigestEnabled(db) {
+			t.Fatalf("expected value %q to be disabled", val)
+		}
+	}
+	if err := model.DeleteSettingWithError(db, AppMorningDigestEnabledSettingKey); err != nil {
+		t.Fatal(err)
+	}
+
+	// Unset state renders ON in view mode and edit mode (both ja and en).
+	for _, tc := range []struct {
+		lang     string
+		viewWant string
+		label    string
+	}{
+		{lang: "ja", viewWant: "朝のダイジェスト：ON", label: "朝のダイジェスト"},
+		{lang: "en", viewWant: "Morning digest: ON", label: "Morning digest"},
+	} {
+		vReq := httptest.NewRequest(http.MethodGet, "/bot/admin/bot?lang="+tc.lang, nil)
+		vRec := httptest.NewRecorder()
+		BotHandlerWithRuntime(db, nil, func() bool { return true }).ServeHTTP(vRec, vReq)
+		if !strings.Contains(vRec.Body.String(), tc.viewWant) {
+			t.Fatalf("unset view mode (%s) missing %q", tc.lang, tc.viewWant)
+		}
+
+		eReq := httptest.NewRequest(http.MethodGet, "/bot/admin/bot?edit=1&lang="+tc.lang, nil)
+		eRec := httptest.NewRecorder()
+		BotHandlerWithRuntime(db, nil, func() bool { return true }).ServeHTTP(eRec, eReq)
+		eBody := eRec.Body.String()
+		for _, want := range []string{
+			`id="morning-digest-form"`,
+			`name="action" value="save_morning_digest"`,
+			`name="app_morning_digest_enabled"`,
+			tc.label,
+			`<option value="on" selected>ON</option>`,
+			`<option value="off">OFF</option>`,
+		} {
+			if !strings.Contains(eBody, want) {
+				t.Fatalf("unset edit mode (%s) missing %q", tc.lang, want)
+			}
+		}
+	}
+
+	// Save OFF via save_morning_digest.
+	offForm := url.Values{
+		"action":                     {"save_morning_digest"},
+		"app_morning_digest_enabled": {"off"},
+	}
+	offReq := httptest.NewRequest(http.MethodPost, "/bot/admin/bot?lang=ja", strings.NewReader(offForm.Encode()))
+	offReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	offRec := httptest.NewRecorder()
+	BotHandler(db, nil).ServeHTTP(offRec, offReq)
+	if offRec.Code != http.StatusSeeOther {
+		t.Fatalf("expected 303 redirect on save_morning_digest=off, got %d (%s)", offRec.Code, offRec.Body.String())
+	}
+	loc := offRec.Header().Get("Location")
+	if !strings.Contains(loc, "edit=1") || !strings.Contains(loc, "msg=morning_digest_saved") {
+		t.Fatalf("unexpected redirect location %q", loc)
+	}
+	if AppMorningDigestEnabled(db) {
+		t.Fatal("expected morning digest to be disabled after saving off")
+	}
+
+	// Follow redirect in ja and en to check saved notice and OFF selected.
+	for _, tc := range []struct {
+		lang   string
+		notice string
+		view   string
+	}{
+		{lang: "ja", notice: "朝のダイジェスト設定を保存しました。", view: "朝のダイジェスト：OFF"},
+		{lang: "en", notice: "Morning digest setting saved.", view: "Morning digest: OFF"},
+	} {
+		eReq := httptest.NewRequest(http.MethodGet, "/bot/admin/bot?edit=1&lang="+tc.lang+"&msg=morning_digest_saved", nil)
+		eRec := httptest.NewRecorder()
+		BotHandlerWithRuntime(db, nil, func() bool { return true }).ServeHTTP(eRec, eReq)
+		eBody := eRec.Body.String()
+		if !strings.Contains(eBody, tc.notice) {
+			t.Fatalf("edit mode (%s) missing saved notice %q", tc.lang, tc.notice)
+		}
+		if !strings.Contains(eBody, `<option value="off" selected>OFF</option>`) {
+			t.Fatalf("edit mode (%s) did not keep OFF selected", tc.lang)
+		}
+
+		vReq := httptest.NewRequest(http.MethodGet, "/bot/admin/bot?lang="+tc.lang, nil)
+		vRec := httptest.NewRecorder()
+		BotHandlerWithRuntime(db, nil, func() bool { return true }).ServeHTTP(vRec, vReq)
+		if !strings.Contains(vRec.Body.String(), tc.view) {
+			t.Fatalf("off view mode (%s) missing %q", tc.lang, tc.view)
+		}
+	}
+
+	// Save ON back via save_morning_digest.
+	onForm := url.Values{
+		"action":                     {"save_morning_digest"},
+		"app_morning_digest_enabled": {"on"},
+	}
+	onReq := httptest.NewRequest(http.MethodPost, "/bot/admin/bot?lang=en", strings.NewReader(onForm.Encode()))
+	onReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	onRec := httptest.NewRecorder()
+	BotHandler(db, nil).ServeHTTP(onRec, onReq)
+	if onRec.Code != http.StatusSeeOther {
+		t.Fatalf("expected 303 redirect on save_morning_digest=on, got %d", onRec.Code)
+	}
+	if !AppMorningDigestEnabled(db) {
+		t.Fatal("expected morning digest to be enabled after saving on")
+	}
+}

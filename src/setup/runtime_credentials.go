@@ -43,8 +43,14 @@ const (
 	AppOperationPatternSettingKey = "app.operation_pattern"
 	OperationPatternInternal      = "internal"
 	OperationPatternExternal      = "external"
-	RuntimeSecretKeyFileEnv       = "KITSUSYNC_SECRET_KEY_FILE"
-	defaultRuntimeSecretKeyFile   = "data/runtime-secret.key"
+	// AppMorningDigestEnabledSettingKey controls whether the daily 09:00 JST
+	// morning digest DM is sent ("on" or "off"; unset or any other value means
+	// enabled).
+	AppMorningDigestEnabledSettingKey = "app.morning_digest_enabled"
+	MorningDigestEnabledOn            = "on"
+	MorningDigestEnabledOff           = "off"
+	RuntimeSecretKeyFileEnv           = "KITSUSYNC_SECRET_KEY_FILE"
+	defaultRuntimeSecretKeyFile       = "data/runtime-secret.key"
 )
 
 // AppOperationPattern returns the declared operation pattern ("internal" or
@@ -60,6 +66,21 @@ func AppOperationPattern(db *gorm.DB) string {
 		return OperationPatternExternal
 	default:
 		return ""
+	}
+}
+
+// AppMorningDigestEnabled reports whether the daily morning digest is enabled.
+// Unset or any value other than an explicit off value ("off", "false", "0")
+// means enabled.
+func AppMorningDigestEnabled(db *gorm.DB) bool {
+	if db == nil {
+		return true
+	}
+	switch strings.ToLower(strings.TrimSpace(model.GetSetting(db, AppMorningDigestEnabledSettingKey))) {
+	case MorningDigestEnabledOff, "false", "0":
+		return false
+	default:
+		return true
 	}
 }
 
