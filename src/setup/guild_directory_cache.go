@@ -1,6 +1,10 @@
 package setup
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"reflect"
 	"strings"
@@ -63,6 +67,21 @@ var guildRoleListCache = &guildDirectoryCache{
 		return guildRoleListBody(guildID, botToken)
 	},
 	now: time.Now,
+}
+
+var botGuildListCache = &guildDirectoryCache{
+	ttl:     guildDirectoryCacheTTL,
+	entries: map[string]*guildDirectoryCacheEntry{},
+	loads:   map[string]*guildDirectoryLoad{},
+	fetch: func(_, botToken string) ([]byte, int, error) {
+		return botDo(http.MethodGet, discordAPI+"/users/@me/guilds", nil, botToken)
+	},
+	now: time.Now,
+}
+
+func botGuildCacheKey(botToken string) string {
+	sum := sha256.Sum256([]byte(strings.TrimSpace(botToken)))
+	return hex.EncodeToString(sum[:])
 }
 
 // bindGuildDirectorySeams points the seam vars at the live readers. init keeps
@@ -154,6 +173,72 @@ func (c *guildDirectoryCache) bypass() bool {
 		return reviewerGuildMembersForGuild != nil && reflect.ValueOf(reviewerGuildMembersForGuild).Pointer() != reflect.ValueOf(ListGuildMembers).Pointer()
 	}
 	return reviewerDiscordRolesForGuild != nil && reflect.ValueOf(reviewerDiscordRolesForGuild).Pointer() != reflect.ValueOf(ListGuildRoles).Pointer()
+}
+
+// getOrRefresh returns a cached snapshot without blocking when one already
+// exists (triggering a background refresh when expired), and performs a
+// synchronous refresh only on a cold cache so callers preserve exact
+// error-vs-empty semantics on first load.
+func (c *guildDirectoryCache) getOrRefresh(key, botToken string) ([]byte, int, error) {
+	key = strings.TrimSpace(key)
+	c.mu.Lock()
+	entry := c.entries[key]
+	if entry != nil && len(entry.body) > 0 {
+		body := entry.body
+		fresh := !entry.fetchedAt.Before(c.now().Add(-c.ttl))
+		if !fresh && c.loads[key] == nil {
+			c.inflight.Add(1)
+			go func() {
+				defer c.inflight.Done()
+				_, _, _ = c.refresh(key, botToken)
+			}()
+		}
+		c.mu.Unlock()
+		return body, http.StatusOK, nil
+	}
+	c.mu.Unlock()
+	return c.refresh(key, botToken)
+}
+
+// invalidateAll drops every cached entry in this cache.
+func (c *guildDirectoryCache) invalidateAll() {
+	c.mu.Lock()
+	c.entries = map[string]*guildDirectoryCacheEntry{}
+	c.mu.Unlock()
+}
+
+// cachedBotGuilds reads the bot's guild list through botGuildListCache.
+func cachedBotGuilds(botToken string) ([]DiscordGuild, error) {
+	body, status, err := botGuildListCache.getOrRefresh(botGuildCacheKey(botToken), botToken)
+	if err != nil {
+		return nil, err
+	}
+	if status >= 400 {
+		return nil, discordBotAPIError("discord guild list failed", status, body)
+	}
+	var guilds []DiscordGuild
+	if err := json.Unmarshal(body, &guilds); err != nil {
+		return nil, fmt.Errorf("discord guild list response was invalid")
+	}
+	return guilds, nil
+}
+
+// cachedGuildMembersOrRefresh reads guild members through guildMemberListCache,
+// returning a warm/stale snapshot immediately (refreshing in the background
+// when expired) and falling back to a single refresh on a cold cache.
+func cachedGuildMembersOrRefresh(guildID, botToken string) ([]DiscordGuildMember, error) {
+	guildID = strings.TrimSpace(guildID)
+	if isDiscordSnowflake(guildID) && strings.TrimSpace(botToken) == "" {
+		return nil, &discordMemberListFailure{Kind: discordMemberFailureUnavailable, Technical: "Discord Bot token is not configured"}
+	}
+	if guildMemberListCache.bypass() {
+		return reviewerGuildMembersForGuild(guildID, botToken)
+	}
+	body, status, err := guildMemberListCache.getOrRefresh(guildID, botToken)
+	if err != nil {
+		return nil, err
+	}
+	return decodeGuildMemberListBody(guildID, body, status)
 }
 
 // invalidate drops the cached lists so the next read fetches fresh data.

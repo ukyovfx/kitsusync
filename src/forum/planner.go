@@ -69,6 +69,37 @@ type PlanResult struct {
 	Signalled string
 }
 
+// TaskUpdateBatch collects per-task forum_tasks updates across a poll cycle so
+// they commit in a single SQLite transaction instead of one autocommit UPDATE
+// per task.
+type TaskUpdateBatch struct {
+	entries []pendingTaskRowUpdate
+}
+
+type pendingTaskRowUpdate struct {
+	input        TaskInput
+	fromStatusID string
+	assignees    []string
+	now          time.Time
+}
+
+// Flush writes all queued task row updates in one transaction.
+func (b *TaskUpdateBatch) Flush(db *gorm.DB) error {
+	if b == nil || len(b.entries) == 0 {
+		return nil
+	}
+	entries := b.entries
+	b.entries = nil
+	return db.Transaction(func(tx *gorm.DB) error {
+		for _, entry := range entries {
+			if err := updateTaskRowIn(tx, entry.now, entry.input, entry.fromStatusID, entry.assignees); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 // Planner holds the Production settings needed to plan.
 type Planner struct {
 	DB         *gorm.DB
@@ -77,8 +108,9 @@ type Planner struct {
 	// Policies is the studio-wide status classification (studio_status_policies).
 	// It is the sole source of truth for status roles and signal gating;
 	// per-Production StatusRoles are not consulted.
-	Policies map[string]model.StudioStatusPolicy
-	Now      time.Time
+	Policies    map[string]model.StudioStatusPolicy
+	Now         time.Time
+	UpdateBatch *TaskUpdateBatch
 }
 
 // NatureForStatus returns the classified nature of a Kitsu status from the
@@ -567,7 +599,7 @@ func (p Planner) queueCreateThreadIn(db *gorm.DB, input TaskInput, route model.P
 		return err
 	}
 	result.Created = true
-	return p.updateTaskRowIn(db, input, input.StatusID, model.NormalizeForumAssigneeIDs(input.Assignees))
+	return updateTaskRowIn(db, p.Now, input, input.StatusID, model.NormalizeForumAssigneeIDs(input.Assignees))
 }
 
 func (p Planner) queueSyncThread(taskID string) error {
@@ -680,15 +712,24 @@ func (p Planner) queueStatusSignalIn(db *gorm.DB, input TaskInput, existing mode
 }
 
 func (p Planner) updateTaskRow(input TaskInput, fromStatusID string, assignees []string) error {
-	return p.updateTaskRowIn(p.DB, input, fromStatusID, assignees)
+	if p.UpdateBatch != nil {
+		p.UpdateBatch.entries = append(p.UpdateBatch.entries, pendingTaskRowUpdate{
+			input:        input,
+			fromStatusID: fromStatusID,
+			assignees:    assignees,
+			now:          p.Now,
+		})
+		return nil
+	}
+	return updateTaskRowIn(p.DB, p.Now, input, fromStatusID, assignees)
 }
 
-func (p Planner) updateTaskRowIn(db *gorm.DB, input TaskInput, fromStatusID string, assignees []string) error {
+func updateTaskRowIn(db *gorm.DB, now time.Time, input TaskInput, fromStatusID string, assignees []string) error {
 	updates := map[string]interface{}{
 		"status_id":        input.StatusID,
 		"assignee_ids":     encodeIDs(assignees),
 		"kitsu_updated_at": input.KitsuUpdated,
-		"last_seen_at":     p.Now,
+		"last_seen_at":     now,
 		"title":            model.TruncateForumTitle(input.Title),
 	}
 	if !input.Comment.Unavailable {
@@ -697,7 +738,7 @@ func (p Planner) updateTaskRowIn(db *gorm.DB, input TaskInput, fromStatusID stri
 		slog.Warn("forum: comments unavailable; keeping comment checkpoint", "error_class", "forum_comments_unavailable", "task_id", input.TaskID)
 	}
 	if fromStatusID != input.StatusID {
-		updates["status_since"] = p.Now
+		updates["status_since"] = now
 	}
 	if err := db.Model(&model.ForumTask{}).Where("task_id = ?", input.TaskID).Updates(updates).Error; err != nil {
 		return err
@@ -707,7 +748,7 @@ func (p Planner) updateTaskRowIn(db *gorm.DB, input TaskInput, fromStatusID stri
 	}
 	return db.Create(&model.ForumTransition{
 		TaskID:       input.TaskID,
-		At:           p.Now,
+		At:           now,
 		FromStatusID: fromStatusID,
 		ToStatusID:   input.StatusID,
 	}).Error

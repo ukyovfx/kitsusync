@@ -491,6 +491,7 @@ func setRuntimeKitsuToken(db *gorm.DB, token string) error {
 			return fmt.Errorf("save encrypted runtime Kitsu token: %w", err)
 		}
 	}
+	invalidateKitsuListCaches()
 	return nil
 }
 
@@ -515,6 +516,14 @@ func StoredRuntimeKitsuToken(db *gorm.DB) string {
 // credentials are not used as a fallback. Environment credentials remain
 // supported only for installations without a persisted runtime token.
 func runtimeKitsuDataSource(db *gorm.DB) (baseURL, token string, ok bool) {
+	return runtimeKitsuDataSourceWithHost(db, KitsuHostForUI)
+}
+
+func adminRuntimeKitsuDataSource(db *gorm.DB) (baseURL, token string, ok bool) {
+	return runtimeKitsuDataSourceWithHost(db, adminKitsuHostForUI)
+}
+
+func runtimeKitsuDataSourceWithHost(db *gorm.DB, hostForUI func(*gorm.DB) string) (baseURL, token string, ok bool) {
 	if db != nil {
 		if ciphertext := strings.TrimSpace(model.GetSetting(db, RuntimeKitsuTokenSettingKey)); ciphertext != "" {
 			persisted, err := decryptRuntimeSecret(ciphertext)
@@ -523,7 +532,7 @@ func runtimeKitsuDataSource(db *gorm.DB) (baseURL, token string, ok bool) {
 			}
 			baseURL = strings.TrimSpace(model.GetSetting(db, KitsuAPIBaseURLSettingKey))
 			if baseURL == "" {
-				baseURL = KitsuHostForUI(db)
+				baseURL = hostForUI(db)
 			}
 			if baseURL == "" {
 				// Keep a configured-but-unreachable endpoint available to the
@@ -543,7 +552,7 @@ func runtimeKitsuDataSource(db *gorm.DB) (baseURL, token string, ok bool) {
 	}
 	baseURL = strings.TrimSpace(os.Getenv("KITSU_API_BASE_URL"))
 	if baseURL == "" {
-		baseURL = KitsuHostForUI(db)
+		baseURL = hostForUI(db)
 	}
 	if baseURL == "" {
 		baseURL = strings.TrimSpace(os.Getenv("KITSU_HOSTNAME"))

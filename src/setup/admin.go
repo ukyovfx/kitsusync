@@ -1962,7 +1962,7 @@ func canonicalConnectionStatusesWithDiscord(lang string, db *gorm.DB, readiness 
 	if runtimeHealthy != nil {
 		kitsuHealthy = runtimeHealthy()
 	} else {
-		kitsuHealthy = checkKitsuStatus(normalizeKitsuHostname(KitsuHostForUI(db))).Authenticated
+		kitsuHealthy = cachedAdminKitsuStatus(normalizeKitsuHostname(adminKitsuHostForUI(db))).Authenticated
 	}
 	botToken := storedRuntimeDiscordBotToken(db)
 	discord := checkDiscordStatus(botToken, "")
@@ -1971,8 +1971,29 @@ func canonicalConnectionStatusesWithDiscord(lang string, db *gorm.DB, readiness 
 }
 
 func canonicalConnectionStatuses(lang string, db *gorm.DB, readiness SharedBotRuntimeReadiness, runtimeHealthy func() bool) (connectionStatus, connectionStatus) {
-	kitsuStatus, discordStatus, _ := canonicalConnectionStatusesWithDiscord(lang, db, readiness, runtimeHealthy)
-	return kitsuStatus, discordStatus
+	kitsuHealthy := false
+	if runtimeHealthy != nil {
+		kitsuHealthy = runtimeHealthy()
+	} else {
+		kitsuHealthy = cachedAdminKitsuStatus(normalizeKitsuHostname(adminKitsuHostForUI(db))).Authenticated
+	}
+	discordHealthy := false
+	if readiness.DiscordConfigured {
+		if observed, ok := probeDiscordHealthy(Stats.Snapshot(), time.Now()); ok {
+			discordHealthy = observed
+		} else {
+			discordHealthy = checkDiscordStatus(storedRuntimeDiscordBotToken(db), "").BotValid
+		}
+	}
+	return canonicalConnectionHealthStatus(lang, readiness.KitsuConfigured, kitsuHealthy), canonicalConnectionHealthStatus(lang, readiness.DiscordConfigured, discordHealthy)
+}
+
+func probeDiscordHealthy(stats RuntimeSnapshot, asOf time.Time) (bool, bool) {
+	items := stats.APIObservations["discord"]
+	if len(items) == 0 || apiObservationIsStale(items, asOf) {
+		return false, false
+	}
+	return items[len(items)-1].Success, true
 }
 
 func connectionStatusPill(value connectionStatus) string {
@@ -1981,7 +2002,7 @@ func connectionStatusPill(value connectionStatus) string {
 
 func renderConnectionsPageSafeWithRuntime(w http.ResponseWriter, r *http.Request, db *gorm.DB, runtimeHealthy func() bool) {
 	lang := currentLang(r)
-	hostRaw := strings.TrimSpace(KitsuHostForUI(db))
+	hostRaw := strings.TrimSpace(adminKitsuHostForUI(db))
 	host := safeKitsuHostDisplay(hostRaw)
 	readinessHost := normalizeKitsuHostname(hostRaw)
 	if host == "" {
@@ -2681,7 +2702,7 @@ func BotHandlerWithRuntime(db *gorm.DB, kitsuReconnect func(), runtimeHealthy fu
 				return
 			}
 		}
-		effectiveHost := KitsuHostForUI(db)
+		effectiveHost := adminKitsuHostForUI(db)
 		editMode := r.URL.Query().Get("edit") == "1"
 		var parseErr error
 		if r.Method == http.MethodPost {
@@ -3067,8 +3088,11 @@ func BotHandlerWithRuntime(db *gorm.DB, kitsuReconnect func(), runtimeHealthy fu
 				}
 				kitsuChanged = true
 			}
-			if kitsuChanged && kitsuReconnect != nil {
-				go kitsuReconnect()
+			if kitsuChanged {
+				invalidateKitsuListCaches()
+				if kitsuReconnect != nil {
+					go kitsuReconnect()
+				}
 			}
 			http.Redirect(w, r, withLang("/bot/admin/bot", r)+"&msg=saved", http.StatusSeeOther)
 			return
@@ -3079,7 +3103,7 @@ func BotHandlerWithRuntime(db *gorm.DB, kitsuReconnect func(), runtimeHealthy fu
 		if runtimeHealthy != nil {
 			kitsuHealthy = runtimeHealthy()
 		} else {
-			kitsuHealthy = checkKitsuStatus(normalizeKitsuHostname(effectiveHost)).Authenticated
+			kitsuHealthy = cachedAdminKitsuStatus(normalizeKitsuHostname(effectiveHost)).Authenticated
 		}
 		discordStatus := checkDiscordStatus(storedRuntimeDiscordBotToken(db), "")
 		discordHealthy := discordStatus.BotValid
@@ -3202,7 +3226,7 @@ func persistExternalKitsuURLWith(db *gorm.DB, persistence externalKitsuURLPersis
 
 func renderExternalKitsuURLSaveError(w http.ResponseWriter, r *http.Request, db *gorm.DB, status int, draft, message string) {
 	lang := currentLang(r)
-	host := KitsuHostForUI(db)
+	host := adminKitsuHostForUI(db)
 	readiness := sharedBotRuntimeReadiness(db, normalizeKitsuHostname(host), storedRuntimeDiscordBotToken(db))
 	kitsuStatus := connectionHealthStatus(lang, readiness.KitsuConfigured, false)
 	discordStatus := connectionHealthStatus(lang, readiness.DiscordConfigured, false)
@@ -3222,7 +3246,11 @@ func defaultKitsuConnectionPersistence() kitsuConnectionPersistence {
 }
 
 func persistKitsuConnection(db *gorm.DB, submittedToken string, validation BotTokenValidationResult, externalSubmitted bool, externalURL, displayHost, runtimeHost, apiOverride string) error {
-	return persistKitsuConnectionWith(db, defaultKitsuConnectionPersistence(), submittedToken, validation, externalSubmitted, externalURL, displayHost, runtimeHost, apiOverride)
+	if err := persistKitsuConnectionWith(db, defaultKitsuConnectionPersistence(), submittedToken, validation, externalSubmitted, externalURL, displayHost, runtimeHost, apiOverride); err != nil {
+		return err
+	}
+	invalidateKitsuListCaches()
+	return nil
 }
 
 func persistKitsuConnectionWith(db *gorm.DB, persistence kitsuConnectionPersistence, submittedToken string, validation BotTokenValidationResult, externalSubmitted bool, externalURL, displayHost, runtimeHost, apiOverride string) error {

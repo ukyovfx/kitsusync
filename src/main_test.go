@@ -4,13 +4,18 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/http/httptest"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"app/src/api/kitsu"
+	"app/src/model"
 	"app/src/setup"
 	"app/src/utils/config"
+	"gorm.io/driver/sqlite"
+	"gorm.io/gorm"
 )
 
 func TestApplicationHTTPServerHasBoundedResourceTimeouts(t *testing.T) {
@@ -155,5 +160,60 @@ func TestRunOnePollContextAbortsWhenShutdownCancelsTheRoot(t *testing.T) {
 	}
 	if got := setup.Stats.LastPollError(); got == "" {
 		t.Fatal("cancelled poll was not recorded as a failure")
+	}
+}
+
+func TestGetAdminKitsuHostCachesWarmDiscoveryWhileGetKitsuCredsStaysLive(t *testing.T) {
+	t.Setenv("KITSU_HOSTNAME", "")
+	t.Setenv("KITSU_API_BASE_URL", "")
+	t.Setenv("KitsuJWTToken", "")
+
+	var probeRootCalls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/":
+			probeRootCalls.Add(1)
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"version":"0.19.0"}`))
+		case "/api/auth/authenticated", "/api/data/projects/":
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"error":"unauthorized"}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+
+	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "admin-host-cache.sqlite")), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(&model.Setting{}); err != nil {
+		t.Fatal(err)
+	}
+	model.SetSetting(db, "kitsu.hostname", server.URL+"/")
+
+	// First call populates the admin readiness cache.
+	if got := getAdminKitsuHost(db, config.Config{}); got != server.URL+"/" {
+		t.Fatalf("cold getAdminKitsuHost = %q, want %q", got, server.URL+"/")
+	}
+	if got := probeRootCalls.Load(); got != 1 {
+		t.Fatalf("cold getAdminKitsuHost performed %d probe sets, want 1", got)
+	}
+
+	// Second call within TTL must hit the cache and perform zero Kitsu HTTP calls.
+	if got := getAdminKitsuHost(db, config.Config{}); got != server.URL+"/" {
+		t.Fatalf("warm getAdminKitsuHost = %q, want %q", got, server.URL+"/")
+	}
+	if got := probeRootCalls.Load(); got != 1 {
+		t.Fatalf("warm getAdminKitsuHost performed %d total probe sets, want 1", got)
+	}
+
+	// Setup/runtime getKitsuCreds must remain live even while the admin cache is warm.
+	if got, _, _ := getKitsuCreds(db, config.Config{}); got != server.URL+"/" {
+		t.Fatalf("getKitsuCreds = %q, want %q", got, server.URL+"/")
+	}
+	if got := probeRootCalls.Load(); got != 2 {
+		t.Fatalf("getKitsuCreds should probe live: got %d total probe sets, want 2", got)
 	}
 }

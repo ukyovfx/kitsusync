@@ -1,9 +1,7 @@
 package setup
 
 import (
-	"app/src/api/kitsu"
 	"app/src/model"
-	"encoding/json"
 	"net/http"
 	"sort"
 	"strings"
@@ -17,12 +15,12 @@ import (
 // failure. It never mutates persisted project state.
 func availableProjectsWithError(db *gorm.DB) ([]model.Project, error) {
 	local := model.ListProjects(db)
-	baseURL, token, ok := runtimeKitsuDataSource(db)
+	baseURL, token, ok := adminRuntimeKitsuDataSource(db)
 	if !ok {
 		return local, nil
 	}
 
-	live, err := ListKitsuProjectsWithCredentials(baseURL, token)
+	live, err := cachedKitsuProjects(baseURL, token)
 	if err != nil {
 		return local, err
 	}
@@ -48,25 +46,10 @@ func availableProjectsWithError(db *gorm.DB) ([]model.Project, error) {
 		}
 
 		preview := model.Project{
-			KitsuProjectID: id,
-			Name:           strings.TrimSpace(liveProject.Name),
-			ProjectType:    "live",
+			KitsuProjectID:  id,
+			Name:            strings.TrimSpace(liveProject.Name),
+			ProjectType:     "live",
 			ReadOnlyPreview: true,
-		}
-		data := model.ValidationKitsuData{}
-		for _, taskType := range kitsu.GetProjectTaskTypesWithCredentials(baseURL, token, id).Each {
-			if taskType.Archived || taskType.IsArchived {
-				continue
-			}
-			if strings.TrimSpace(taskType.ID) != "" && strings.TrimSpace(taskType.Name) != "" {
-				data.TaskTypes = append(data.TaskTypes, model.ValidationTaskType{
-					ID:   strings.TrimSpace(taskType.ID),
-					Name: strings.TrimSpace(taskType.Name),
-				})
-			}
-		}
-		if encoded, marshalErr := json.Marshal(data); marshalErr == nil {
-			preview.ValidationDataJSON = string(encoded)
 		}
 		merged = append(merged, preview)
 	}

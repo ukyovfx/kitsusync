@@ -66,6 +66,7 @@ func (p Poller) PollProjects(payloads []kitsu.MessagePayload) (PollResult, error
 		}
 		byProduction[payload.Project.ID] = append(byProduction[payload.Project.ID], payload)
 	}
+	updateBatch := &TaskUpdateBatch{}
 	for productionID, items := range byProduction {
 		settings, ok, err := model.LoadProductionForumSettings(p.DB, productionID)
 		if err != nil {
@@ -81,7 +82,7 @@ func (p Poller) PollProjects(payloads []kitsu.MessagePayload) (PollResult, error
 		}
 		routed := make(map[string]struct{}, len(settings.Routes))
 		result.Productions++
-		planner := Planner{DB: p.DB, Production: productionID, Settings: settings, Policies: p.policies(), Now: now}
+		planner := Planner{DB: p.DB, Production: productionID, Settings: settings, Policies: p.policies(), Now: now, UpdateBatch: updateBatch}
 		// Group by task type so a new task type is baselined in one transaction.
 		// Only routed Task Types are considered: an unrouted type's tasks do not
 		// change here, so baselining them would go stale and replay old work as
@@ -144,6 +145,9 @@ func (p Poller) PollProjects(payloads []kitsu.MessagePayload) (PollResult, error
 				}
 			}
 		}
+	}
+	if err := updateBatch.Flush(p.DB); err != nil {
+		return result, err
 	}
 	return result, nil
 }

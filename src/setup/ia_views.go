@@ -204,7 +204,7 @@ func renderIADashboardWithRuntime(w http.ResponseWriter, r *http.Request, db *go
 	lang := currentLang(r)
 	projects := availableProjects(db)
 	productionCounts := productionConnectionCounts(projects)
-	var attentionRows, activityRows strings.Builder
+	var attentionRows strings.Builder
 	attentionCount := 0
 	for _, p := range projects {
 		class, _, hint := iaStatus(db, p, lang)
@@ -227,55 +227,16 @@ func renderIADashboardWithRuntime(w http.ResponseWriter, r *http.Request, db *go
 	}
 	failureCount := 0
 	cutoff := time.Now().Add(-24 * time.Hour)
-	for _, log := range model.ListAuditLogs(db, 5) {
-		name := strings.TrimSpace(log.ProjectName)
-		if name == "" {
-			name = strings.TrimSpace(log.ProjectID)
-		}
-		result := t(lang, "成功", "Success")
-		resultClass := "success"
-		if !log.Success {
-			result = t(lang, "要確認", "Needs review")
-			resultClass = "warning"
-		}
-		activityRows.WriteString(`<li class="activity-row dashboard-activity-row"><time class="activity-date" datetime="` + esc(log.CreatedAt.Format(time.RFC3339)) + `">` + esc(log.CreatedAt.Format("2006-01-02 15:04")) + `</time><strong>` + esc(iaActivityAction(lang, log)) + `</strong><span class="activity-production">` + esc(name) + `</span><span class="status-badge status-badge-` + resultClass + ` activity-result">` + esc(result) + `</span></li>`)
-	}
 	for _, log := range model.ListAuditLogs(db, 200) {
 		if !log.Success && log.CreatedAt.After(cutoff) {
 			failureCount++
 		}
 	}
-	if activityRows.Len() == 0 {
-		activityRows.WriteString(`<li class="muted">` + esc(tr(lang, "dashboard.no_recent_activity")) + `</li>`)
-	}
-	readinessClass, readinessLabel, readinessHint := iaReadiness(db, lang)
 	readiness := sharedBotRuntimeReadiness(db, model.GetSetting(db, "kitsu.hostname"), storedRuntimeDiscordBotToken(db))
 	readinessView := readinessViewFor(lang, r, readiness)
-	kitsuConnectionStatus, discordConnectionStatus := canonicalConnectionStatuses(lang, db, readiness, runtimeHealthy)
-	readinessClass = readinessView.Class
-	readinessLabel = readinessView.Label
-	readinessHint = readinessView.Hint
-	nextActionURL := withLang("/bot/setup", r)
-	nextActionLabel := tr(lang, "ia.new_connection")
-	if readiness.KitsuConfigured && !readiness.DiscordConfigured {
-		nextActionURL = withLang("/bot/admin/bot", r)
-		nextActionLabel = t(lang, "Bot接続を設定", "Set up Bot Connection")
-		nextActionLabel = tr(lang, "connections.title")
-	} else if readiness.KitsuConfigured && readiness.DiscordConfigured && !readiness.OverallReady {
-		nextActionURL = withLang("/bot/admin/projects", r)
-		nextActionLabel = tr(lang, "ia.production_list")
-	}
-	nextActionURL = readinessView.ActionURL
-	nextActionLabel = readinessView.ActionLabel
-	statusExplanation := readinessHint
-	statusAction := ""
-	if !readiness.OverallReady {
-		statusAction = `<div class="button-row"><a class="btn" href="` + esc(nextActionURL) + `">` + esc(nextActionLabel) + `</a></div>`
-	}
-	quickActions := ""
-	if readiness.OverallReady {
-		quickActions = `<a class="btn-ghost" href="` + esc(withLang("/bot/admin/projects", r)) + `">` + esc(tr(lang, "ia.production_list")) + `</a><a class="btn-ghost" href="` + esc(withLang("/bot/admin/users", r)) + `">` + esc(tr(lang, "ia.user_mapping")) + `</a>`
-	}
+	readinessClass := readinessView.Class
+	readinessLabel := readinessView.Label
+	readinessHint := readinessView.Hint
 	dashboardMenu := renderDashboardMenuRefined(lang, r, db, projects, attentionCount, readiness, runtimeHealthy)
 	dashboardAction := ""
 	if start := strings.Index(dashboardMenu, `<section class="dashboard-cta"`); start >= 0 {
@@ -291,13 +252,9 @@ func renderIADashboardWithRuntime(w http.ResponseWriter, r *http.Request, db *go
 		`<section class="section-card glass dashboard-queue" aria-labelledby="dashboard-attention"><div class="page-heading"><div><h2 id="dashboard-attention">` + esc(t(lang, "対応が必要なプロダクション", "Productions needing attention")) + `</h2></div><span class="status-pill ` + map[bool]string{true: "bad", false: "ok"}[attentionCount > 0] + `">` + fmt.Sprint(attentionCount) + `</span></div><ul class="list-tight">` + attentionRows.String() + `</ul></section>` +
 		dashboardAction +
 		dashboardMenu +
-		`<div class="dashboard-lower-grid"><section class="section-card glass" aria-labelledby="dashboard-activity"><h2 id="dashboard-activity">` + esc(tr(lang, "ia.activity")) + `</h2><div class="activity-columns" aria-hidden="true"><span>` + esc(t(lang, "日時", "Date and time")) + `</span><span>` + esc(t(lang, "操作", "Action")) + `</span><span>` + esc(t(lang, "プロダクション", "Production")) + `</span><span>` + esc(t(lang, "結果", "Result")) + `</span></div><ul class="activity-list" role="log">` + activityRows.String() + `</ul></section><div class="dashboard-side-stack"><section class="section-card glass" aria-labelledby="dashboard-system"><h2 id="dashboard-system">` + esc(t(lang, "通知システム", "Notification system")) + `</h2><div class="dashboard-status-list">` + dashboardStatusRow(t(lang, "Kitsu接続", "Kitsu connection"), kitsuConnectionStatus.Class, kitsuConnectionStatus.Label) + dashboardStatusRow(t(lang, "Discord Bot", "Discord Bot"), discordConnectionStatus.Class, discordConnectionStatus.Label) + dashboardStatusRow(t(lang, "通知状態", "Notification status"), readinessView.NotificationClass, readinessView.Notification) + `</div><p class="field-help" role="status">` + esc(statusExplanation) + `</p>` + statusAction + `</section><section class="section-card glass dashboard-quick" aria-labelledby="dashboard-quick"><h2 id="dashboard-quick">` + esc(t(lang, "クイック操作", "Quick actions")) + `</h2><div class="button-row">` + ifNonEmpty(quickActions, quickActions) + `</div></section></div></div>`
+		`</div>`
 	body = removeDashboardSubtitle(body)
 	body = applyDashboardMetricSemantics(body, attentionCount, failureCount, readinessClass)
-	body = strings.ReplaceAll(body, `class="section-card glass dashboard-quick"`, `class="section-card glass dashboard-quick hidden"`)
-	if start := strings.Index(body, `<div class="dashboard-lower-grid">`); start >= 0 {
-		body = body[:start] + `</div>`
-	}
 	fmt.Fprint(w, adminPage(lang, "", r, body))
 }
 
@@ -845,11 +802,11 @@ func renderCurrentProductionDetails(p model.Project, lang string, expanded bool)
 }
 
 var reviewerProductionTeamReader = func(db *gorm.DB, projectID string) ([]kitsu.Person, error) {
-	baseURL, token, ok := runtimeKitsuDataSource(db)
+	baseURL, token, ok := adminRuntimeKitsuDataSource(db)
 	if !ok {
 		return nil, errors.New("Kitsu runtime connection is not configured")
 	}
-	return kitsu.GetProjectTeamWithCredentialsAndError(baseURL, token, projectID)
+	return cachedKitsuProjectTeam(baseURL, token, projectID)
 }
 
 func renderCurrentProductionTeam(db *gorm.DB, r *http.Request, p model.Project, lang string, botTokens ...string) string {
@@ -1149,7 +1106,7 @@ func discordGuildMemberDisplayName(member DiscordGuildMember) string {
 	return ""
 }
 
-var reviewerTaskTypesForProduction = setupKitsuTaskTypes
+var reviewerTaskTypesForProduction = cachedSetupKitsuTaskTypes
 var reviewerDiscordRolesForGuild func(string, string) ([]DiscordGuildRole, error)
 var reviewerDepartmentSupervisorsForTeam = kitsu.GetDepartmentSupervisorsForProductionTeamWithCredentials
 
@@ -1402,7 +1359,7 @@ func loadProductionNotificationReviewerView(db *gorm.DB, p model.Project, includ
 				}
 			}
 		}
-		view.KitsuBase, view.KitsuToken, view.KitsuReady = runtimeKitsuDataSource(db)
+		view.KitsuBase, view.KitsuToken, view.KitsuReady = adminRuntimeKitsuDataSource(db)
 	}
 	return view
 }
@@ -1651,7 +1608,7 @@ func renderCurrentProductionTroubleshooting(db *gorm.DB, p model.Project, lang s
 	if forumErr == nil && hasForum {
 		routeCount = len(forumSettings.Routes)
 	}
-	participantCount := len(ListKitsuProjectParticipants(p.KitsuProjectID))
+	participantCount := cachedKitsuProjectParticipantsCount(db, p.KitsuProjectID)
 	linkedCount := len(model.ListProjectUserMaps(db, p.ID))
 	recentCount, recentFailures := 0, 0
 	var recentLogs []model.AuditLog
@@ -2623,7 +2580,7 @@ func loadGlobalDiscordDirectory(botToken, selectedGuildID string) (globalDiscord
 	if strings.TrimSpace(botToken) == "" {
 		return directory, &discordMemberListFailure{Kind: discordMemberFailureUnavailable, Technical: "Discord Bot token is not configured"}
 	}
-	joined, err := ListBotGuilds(botToken)
+	joined, err := cachedBotGuilds(botToken)
 	if err != nil {
 		return directory, err
 	}
@@ -2651,7 +2608,7 @@ func loadGlobalDiscordDirectory(botToken, selectedGuildID string) (globalDiscord
 	if directory.SelectedGuild.ID == "" {
 		return directory, &discordMemberListFailure{Kind: discordMemberFailureMismatch, Technical: "The selected Discord server is not joined by the Bot"}
 	}
-	members, err := ListGuildMembers(directory.SelectedGuild.ID, botToken)
+	members, err := cachedGuildMembersOrRefresh(directory.SelectedGuild.ID, botToken)
 	if err != nil {
 		return directory, err
 	}

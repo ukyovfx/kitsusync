@@ -142,14 +142,17 @@ func TestSystemStatusUsesCompactHealthySummaryAndSelectiveDiagnostics(t *testing
 func TestLiveProductionPreviewsKeepTaskTypesIsolated(t *testing.T) {
 	globalTaskTypeCalls := 0
 	personCalls := 0
+	var projectTaskTypeCalls int
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/api/data/projects/":
 			_, _ = w.Write([]byte(`[{"id":"production-a","name":"Production A"},{"id":"production-b","name":"Production B"}]`))
 		case "/api/data/projects/production-a/task-types":
+			projectTaskTypeCalls++
 			_, _ = w.Write([]byte(`[{"id":"a-concept","name":"Concept","active":true},{"id":"a-archived","name":"Archived A","archived":true}]`))
 		case "/api/data/projects/production-b/task-types":
+			projectTaskTypeCalls++
 			_, _ = w.Write([]byte(`[{"id":"b-concept","name":"Concept","active":true}]`))
 		case "/api/data/task-types/":
 			globalTaskTypeCalls++
@@ -181,11 +184,17 @@ func TestLiveProductionPreviewsKeepTaskTypesIsolated(t *testing.T) {
 	if len(previews) != 2 {
 		t.Fatalf("got %d live previews, want 2", len(previews))
 	}
-	if got := previews["production-a"].TaskTypes; len(got) != 1 || got[0].ID != "a-concept" {
-		t.Fatalf("Production A preview leaked or omitted Task Types: %+v", got)
+	if projectTaskTypeCalls != 0 {
+		t.Fatalf("availableProjects fetched per-project Task Types %d time(s), want 0", projectTaskTypeCalls)
 	}
-	if got := previews["production-b"].TaskTypes; len(got) != 1 || got[0].ID != "b-concept" {
-		t.Fatalf("Production B preview leaked or omitted Task Types: %+v", got)
+	if len(previews["production-a"].TaskTypes) != 0 || len(previews["production-b"].TaskTypes) != 0 {
+		t.Fatalf("live previews must not pre-populate ValidationDataJSON TaskTypes: a=%+v b=%+v", previews["production-a"].TaskTypes, previews["production-b"].TaskTypes)
+	}
+	if got := cachedSetupKitsuTaskTypes(db, "production-a"); len(got) != 1 || got[0].ID != "a-concept" {
+		t.Fatalf("Production A Task Types leaked or omitted: %+v", got)
+	}
+	if got := cachedSetupKitsuTaskTypes(db, "production-b"); len(got) != 1 || got[0].ID != "b-concept" {
+		t.Fatalf("Production B Task Types leaked or omitted: %+v", got)
 	}
 	if len(previews["production-a"].Participants) != 0 || len(previews["production-b"].Participants) != 0 {
 		t.Fatal("live previews loaded global participants that are not needed by the preview")

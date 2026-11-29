@@ -27,7 +27,7 @@ import (
 // checkboxes folded into a <details> summary, so the page stays compact
 // however many Task Types the studio has.
 
-var handoffTaskTypeLister = setupKitsuTaskTypes
+var handoffTaskTypeLister = cachedSetupKitsuTaskTypes
 
 var handoffFallbackOptions = []string{model.HandoffFallbackDisabled, model.HandoffFallbackUsers, model.HandoffFallbackAdmin}
 

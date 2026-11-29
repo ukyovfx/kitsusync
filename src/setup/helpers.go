@@ -478,6 +478,8 @@ func validateDiscordBotToken(token string) error {
 }
 
 func setRuntimeDiscordBotToken(db *gorm.DB, token string) error {
+	botGuildListCache.invalidateAll()
+	invalidateAdminReadinessCaches()
 	return SetRuntimeDiscordBotToken(db, token)
 }
 

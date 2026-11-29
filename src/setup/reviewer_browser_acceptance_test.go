@@ -315,6 +315,8 @@ func TestReviewerBrowserAcceptance(t *testing.T) {
 	}
 	t.Cleanup(func() { http.DefaultTransport = oldTransport })
 	stubReviewerBrowserCaches(t)
+	invalidateKitsuListCaches()
+	t.Cleanup(invalidateKitsuListCaches)
 	scenario.Store("japanese-wfa-add")
 	preflight := checkDiscordStatus(reviewerBrowserBot, reviewerBrowserGuild)
 	if !preflight.BotValid || !preflight.GuildValid {
@@ -367,9 +369,11 @@ func TestReviewerBrowserAcceptance(t *testing.T) {
 		switch mode {
 		case "ready", "empty-team", "team-failure", "no-matching", "no-linked", "no-roles", "non-mentionable-roles", "bot-can-mention-roles", "roles-forbidden", "roles-rate-limited", "discord-failure", "stale-membership", "user-linking-long-label":
 			scenario.Store(mode)
-			// Each scenario serves different synthetic members and roles, so the
-			// cached directory snapshot has to be re-read for the new one.
+			// Each scenario serves different synthetic members, roles, and Kitsu
+			// data, so the cached directory and Kitsu snapshots have to be
+			// invalidated for the new one.
 			invalidateGuildDirectory(reviewerBrowserGuild)
+			invalidateKitsuListCaches()
 			// Warm it so the read paths see the scenario's data on first paint.
 			_, _, _ = guildMemberListCache.refresh(reviewerBrowserGuild, reviewerBrowserBot)
 			_, _, _ = guildRoleListCache.refresh(reviewerBrowserGuild, reviewerBrowserBot)
@@ -381,6 +385,7 @@ func TestReviewerBrowserAcceptance(t *testing.T) {
 			// have to paint from the expired copy without waiting for a refresh.
 			scenario.Store("ready")
 			invalidateGuildDirectory(reviewerBrowserGuild)
+			invalidateKitsuListCaches()
 			if _, _, err := guildMemberListCache.refresh(reviewerBrowserGuild, reviewerBrowserBot); err != nil {
 				http.Error(w, "could not prefetch the synthetic member list", http.StatusInternalServerError)
 				return
@@ -402,6 +407,7 @@ func TestReviewerBrowserAcceptance(t *testing.T) {
 			// Restore healthy Discord answers and a current directory snapshot.
 			scenario.Store("ready")
 			invalidateGuildDirectory(reviewerBrowserGuild)
+			invalidateKitsuListCaches()
 			if _, _, err := guildMemberListCache.refresh(reviewerBrowserGuild, reviewerBrowserBot); err != nil {
 				http.Error(w, "could not prefetch the synthetic member list", http.StatusInternalServerError)
 				return
@@ -418,11 +424,13 @@ func TestReviewerBrowserAcceptance(t *testing.T) {
 			model.WriteAuditLog(db, model.AuditLog{ProjectID: project.KitsuProjectID, ProjectName: project.Name, EntityName: "Storyboard", TaskType: "Storyboard", Success: true, CreatedAt: time.Now().Add(-time.Minute)})
 			model.WriteAuditLog(db, model.AuditLog{ProjectID: project.KitsuProjectID, ProjectName: project.Name, EntityName: "Layout", TaskType: "Layout", Success: true, CreatedAt: time.Now().Add(-2 * time.Minute)})
 			scenario.Store("ready")
+			invalidateKitsuListCaches()
 			w.WriteHeader(http.StatusNoContent)
 		case "unconnected-production":
 			// The wizard plan step renders only the cached guild channel list,
 			// so warm the cache before the click-through reaches step 4.
 			scenario.Store(mode)
+			invalidateKitsuListCaches()
 			if _, _, err := guildChannelListCache.refresh(reviewerBrowserGuild, reviewerBrowserBot); err != nil {
 				http.Error(w, "could not prefetch the synthetic guild channel list", http.StatusInternalServerError)
 				return
@@ -437,6 +445,7 @@ func TestReviewerBrowserAcceptance(t *testing.T) {
 				return
 			}
 			scenario.Store(mode)
+			invalidateKitsuListCaches()
 			w.WriteHeader(http.StatusNoContent)
 		case "restore-connected-production":
 			if err := db.Create(&project).Error; err != nil {
@@ -444,6 +453,7 @@ func TestReviewerBrowserAcceptance(t *testing.T) {
 				return
 			}
 			scenario.Store("ready")
+			invalidateKitsuListCaches()
 			w.WriteHeader(http.StatusNoContent)
 		case "japanese-wfa-add":
 			if err := db.Model(&project).Updates(map[string]interface{}{"name": "aa"}).Error; err != nil {
@@ -463,9 +473,11 @@ func TestReviewerBrowserAcceptance(t *testing.T) {
 				return
 			}
 			scenario.Store(mode)
-			// Each scenario serves different synthetic members and roles, so the
-			// cached directory snapshot has to be re-read for the new one.
+			// Each scenario serves different synthetic members, roles, and Kitsu
+			// data, so the cached directory and Kitsu snapshots have to be
+			// invalidated for the new one.
 			invalidateGuildDirectory(reviewerBrowserGuild)
+			invalidateKitsuListCaches()
 			// Warm it so the read paths see the scenario's data on first paint.
 			_, _, _ = guildMemberListCache.refresh(reviewerBrowserGuild, reviewerBrowserBot)
 			_, _, _ = guildRoleListCache.refresh(reviewerBrowserGuild, reviewerBrowserBot)
@@ -491,6 +503,7 @@ func TestReviewerBrowserAcceptance(t *testing.T) {
 				return
 			}
 			scenario.Store(mode)
+			invalidateKitsuListCaches()
 			w.WriteHeader(http.StatusNoContent)
 		case "forum-settings":
 			// Start from one routed forum so the page shows a real saved value
@@ -521,6 +534,7 @@ func TestReviewerBrowserAcceptance(t *testing.T) {
 				return
 			}
 			scenario.Store("ready")
+			invalidateKitsuListCaches()
 			// The forum settings page renders only the cached guild channel
 			// list, so warm the cache before the page asserts its live forum
 			// options.
@@ -545,6 +559,7 @@ func TestReviewerBrowserAcceptance(t *testing.T) {
 				}
 			}
 			scenario.Store("ready")
+			invalidateKitsuListCaches()
 			w.WriteHeader(http.StatusNoContent)
 		case "restore-routing":
 			// The forum settings page replaces the Production's whole routing, so
@@ -577,10 +592,12 @@ func TestReviewerBrowserAcceptance(t *testing.T) {
 				return
 			}
 			scenario.Store("ready")
+			invalidateKitsuListCaches()
 			w.WriteHeader(http.StatusNoContent)
 		case "channels-warm":
 			// Hand the following flows a fresh cache and the healthy scenario.
 			scenario.Store("ready")
+			invalidateKitsuListCaches()
 			if _, _, err := guildChannelListCache.refresh(reviewerBrowserGuild, reviewerBrowserBot); err != nil {
 				http.Error(w, "could not refresh the synthetic guild channel list", http.StatusInternalServerError)
 				return
@@ -591,12 +608,14 @@ func TestReviewerBrowserAcceptance(t *testing.T) {
 			// Discord answers 429 for the channel list.
 			guildChannelListCache.invalidate(reviewerBrowserGuild)
 			scenario.Store(mode)
+			invalidateKitsuListCaches()
 			w.WriteHeader(http.StatusNoContent)
 		case "channels-stale-rate-limited":
 			// Warm the cache, record a rate-limited refresh failure against the
 			// kept body, then expire the entry: the next render must show the
 			// cached channels with the rate-limit stale notice.
 			scenario.Store("ready")
+			invalidateKitsuListCaches()
 			if _, _, err := guildChannelListCache.refresh(reviewerBrowserGuild, reviewerBrowserBot); err != nil {
 				http.Error(w, "could not prefetch the synthetic guild channel list", http.StatusInternalServerError)
 				return

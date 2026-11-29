@@ -97,6 +97,11 @@ func MakeKitsuResponseContext(ctx context.Context, conf config.Config) (notifiab
 	if err != nil {
 		return nil, nil, fmt.Errorf("fetch task statuses: %w", err)
 	}
+	if taskStatuses.Each == nil {
+		lastPollTaskStatuses = []kitsu.TaskStatus{}
+	} else {
+		lastPollTaskStatuses = taskStatuses.Each
+	}
 	if conf.Log {
 		slog.Info("Got taskStatuses: " + strconv.Itoa(len(taskStatuses.Each)))
 	}
@@ -159,6 +164,43 @@ func MakeKitsuResponseContext(ctx context.Context, conf config.Config) (notifiab
 	nextComments := make(map[string]cachedTaskComments, len(tasks.Each))
 	var nextCommentsMu sync.Mutex
 
+	taskStatusByID := make(map[string]kitsu.TaskStatus, len(taskStatuses.Each))
+	for _, elem := range taskStatuses.Each {
+		if _, exists := taskStatusByID[elem.ID]; !exists {
+			taskStatusByID[elem.ID] = elem
+		}
+	}
+	entityByID := make(map[string]kitsu.Entity, len(entities.Each))
+	for _, elem := range entities.Each {
+		if _, exists := entityByID[elem.ID]; !exists {
+			entityByID[elem.ID] = elem
+		}
+	}
+	entityTypeByID := make(map[string]kitsu.EntityType, len(enitityTypes.Each))
+	for _, elem := range enitityTypes.Each {
+		if _, exists := entityTypeByID[elem.ID]; !exists {
+			entityTypeByID[elem.ID] = elem
+		}
+	}
+	projectByID := make(map[string]kitsu.Project, len(projects.Each))
+	for _, elem := range projects.Each {
+		if _, exists := projectByID[elem.ID]; !exists {
+			projectByID[elem.ID] = elem
+		}
+	}
+	taskTypeByID := make(map[string]kitsu.TaskType, len(taskTypes.Each))
+	for _, elem := range taskTypes.Each {
+		if _, exists := taskTypeByID[elem.ID]; !exists {
+			taskTypeByID[elem.ID] = elem
+		}
+	}
+	personByID := make(map[string]kitsu.Person, len(persons.Each))
+	for _, elem := range persons.Each {
+		if _, exists := personByID[elem.ID]; !exists {
+			personByID[elem.ID] = elem
+		}
+	}
+
 	start := time.Now()
 
 	response := make([]kitsu.MessagePayload, len(tasks.Each))
@@ -190,45 +232,28 @@ func MakeKitsuResponseContext(ctx context.Context, conf config.Config) (notifiab
 
 			response[i].Task.Task = tasks.Each[i]
 
-			for _, elem := range taskStatuses.Each {
-				if elem.ID == tasks.Each[i].TaskStatusID {
-					response[i].TaskStatus.TaskStatus = elem
-					break
-				}
+			if elem, ok := taskStatusByID[tasks.Each[i].TaskStatusID]; ok {
+				response[i].TaskStatus.TaskStatus = elem
 			}
 
-			for _, elem := range entities.Each {
-				if elem.ID == tasks.Each[i].EntityID {
-					response[i].Entity.Entity = elem
-					break
-				}
+			if elem, ok := entityByID[tasks.Each[i].EntityID]; ok {
+				response[i].Entity.Entity = elem
 			}
 
-			for _, elem := range enitityTypes.Each {
-				if elem.ID == response[i].Entity.Entity.EntityTypeID {
-					response[i].EntityType.EntityType = elem
-					break
-				}
+			if elem, ok := entityTypeByID[response[i].Entity.Entity.EntityTypeID]; ok {
+				response[i].EntityType.EntityType = elem
 			}
 
-			for _, elem := range entities.Each {
-				if elem.ID == response[i].Entity.Entity.ParentID {
-					response[i].Parent.Entity = elem
-				}
+			if elem, ok := entityByID[response[i].Entity.Entity.ParentID]; ok {
+				response[i].Parent.Entity = elem
 			}
 
-			for _, elem := range projects.Each {
-				if elem.ID == response[i].Entity.Entity.ProjectID {
-					response[i].Project.Project = elem
-					break
-				}
+			if elem, ok := projectByID[response[i].Entity.Entity.ProjectID]; ok {
+				response[i].Project.Project = elem
 			}
 
-			for _, elem := range taskTypes.Each {
-				if elem.ID == tasks.Each[i].TaskTypeID {
-					response[i].TaskType.TaskType = elem
-					break
-				}
+			if elem, ok := taskTypeByID[tasks.Each[i].TaskTypeID]; ok {
+				response[i].TaskType.TaskType = elem
 			}
 
 			if conf.Kitsu.SkipComments == false {
@@ -256,30 +281,22 @@ func MakeKitsuResponseContext(ctx context.Context, conf config.Config) (notifiab
 				}
 
 				if statusComment, ok := statusChangeComment(tasks.Each[i], taskComments.Each); ok {
-					for _, elem := range persons.Each {
-						if elem.ID == statusComment.PersonID {
-							response[i].StatusChangeAuthor.Person = elem
-							break
-						}
+					if elem, ok := personByID[statusComment.PersonID]; ok {
+						response[i].StatusChangeAuthor.Person = elem
 					}
 				}
 
-				for _, elem := range persons.Each {
-					if len(taskComments.Each) > 0 {
-						if elem.ID == taskComments.Each[0].PersonID {
-							response[i].LatestComment.Author.Person = elem
-							break
-						}
+				if len(taskComments.Each) > 0 {
+					if elem, ok := personByID[taskComments.Each[0].PersonID]; ok {
+						response[i].LatestComment.Author.Person = elem
 					}
 				}
 			}
 
 			if len(tasks.Each[i].Assignees) > 0 {
 				for _, assigneeID := range tasks.Each[i].Assignees {
-					for _, person := range persons.Each {
-						if assigneeID == person.ID {
-							response[i].Assignees = append(response[i].Assignees, person)
-						}
+					if person, ok := personByID[assigneeID]; ok {
+						response[i].Assignees = append(response[i].Assignees, person)
 					}
 				}
 			}
@@ -398,19 +415,29 @@ func renderForumCard(payload kitsu.MessagePayload, conf config.Config, db *gorm.
 // runForumPoll feeds forum-mode Productions into the forum ledger and drains
 // the outbox. Lane-mode Productions are untouched: the forum ledger only ever
 // sees Productions whose settings say "forum".
-func runForumPoll(data []kitsu.MessagePayload, conf config.Config, db *gorm.DB) {
+func runForumPoll(data []kitsu.MessagePayload, taskStatuses []kitsu.TaskStatus, conf config.Config, db *gorm.DB) {
 	if db == nil || conf.SilentUpdateDB {
 		return
 	}
 	poller := forum.Poller{DB: db, RenderCard: forumCardRenderer(conf, db)}
 	// The determination model (redesign core v2): the studio status policies
 	// are reconciled against the live Kitsu status list first, so this poll
-	// classifies with fresh names.
-	if statuses, err := kitsu.GetTaskStatusesWithError(); err != nil {
-		slog.Warn("Status policy reconcile skipped", "error_class", "status_policy_reconcile_failed", "err", err)
+	// classifies with fresh names. Reuse the statuses already fetched by
+	// MakeKitsuResponseContext for this cycle when available.
+	statusesToReconcile := taskStatuses
+	var statusErr error
+	if statusesToReconcile == nil {
+		var fetched kitsu.TaskStatuses
+		fetched, statusErr = kitsu.GetTaskStatusesWithError()
+		if statusErr == nil {
+			statusesToReconcile = fetched.Each
+		}
+	}
+	if statusErr != nil {
+		slog.Warn("Status policy reconcile skipped", "error_class", "status_policy_reconcile_failed", "err", statusErr)
 	} else {
-		infos := make([]model.StatusInfo, 0, len(statuses.Each))
-		for _, status := range statuses.Each {
+		infos := make([]model.StatusInfo, 0, len(statusesToReconcile))
+		for _, status := range statusesToReconcile {
 			name := status.Name
 			if name == "" {
 				name = status.ShortName
@@ -542,6 +569,25 @@ func getKitsuCreds(db *gorm.DB, conf config.Config) (hostname, email, password s
 	return
 }
 
+// getAdminKitsuHost resolves the Kitsu host for admin GET route wrappers using
+// the short-TTL admin readiness cache so warm page renders perform zero live
+// Kitsu discovery probes.
+func getAdminKitsuHost(db *gorm.DB, conf config.Config) string {
+	if strings.TrimSpace(os.Getenv("KITSU_HOSTNAME")) == "" && strings.TrimSpace(conf.Kitsu.Hostname) != "" {
+		setup.SetAppManagedKitsuHostname(conf.Kitsu.Hostname)
+	}
+	if apiBase := strings.TrimSpace(model.GetSetting(db, setup.KitsuAPIBaseURLSettingKey)); apiBase != "" {
+		if normalized, err := setup.NormalizeKitsuURL(apiBase, setup.APISourceExplicit); err == nil {
+			os.Setenv("KITSU_API_BASE_URL", normalized.ResolvedAPIBaseURL)
+		}
+	}
+	hostname := setup.AdminKitsuHostForUI(db)
+	if hostname != "" && !strings.HasSuffix(hostname, "/") {
+		hostname += "/"
+	}
+	return hostname
+}
+
 func getDiscordSettings(db *gorm.DB, conf config.Config) (botToken, guildID, webhookURL string) {
 	botToken = setup.RuntimeDiscordBotToken(db)
 	if botToken == "" && strings.TrimSpace(model.GetSetting(db, setup.RuntimeDiscordBotTokenSettingKey)) == "" {
@@ -617,6 +663,11 @@ type kitsuPersonIdentity struct {
 // with a name/email instead of only the Person ID. Written by
 // MakeKitsuResponseContext, read by runForumPoll in the same poll cycle.
 var lastPollPersonIdentities map[string]kitsuPersonIdentity
+
+// lastPollTaskStatuses holds the task statuses fetched by
+// MakeKitsuResponseContext for the current poll cycle so runForumPoll does not
+// repeat GET /api/data/task-status.
+var lastPollTaskStatuses []kitsu.TaskStatus
 
 // forumAssigneeIdentity returns the name/email of an assignee, if the person
 // was fetched in this poll.
@@ -810,6 +861,7 @@ func runOnePollContext(ctx context.Context, conf config.Config, db *gorm.DB) {
 	started := time.Now()
 
 	// Poll Kitsu with runtime credentials from DB/env/conf priority.
+	lastPollTaskStatuses = nil
 	kitsuResponse, baselineResponse, err := makeKitsuResponse(ctx, conf)
 	if err != nil {
 		setup.Stats.RecordPollError(err.Error())
@@ -820,7 +872,7 @@ func runOnePollContext(ctx context.Context, conf config.Config, db *gorm.DB) {
 		slog.Info("Done MakeKitsuResponse")
 	}
 	taskCount := len(kitsuResponse)
-	runForumPoll(baselineResponse, conf, db)
+	runForumPoll(baselineResponse, lastPollTaskStatuses, conf, db)
 	// Daily 09:00 JST digest DMs to configured reviewers.
 	runMorningDigestIfDue(conf, db)
 	// Per-production visibility and liveness: raw task counts (before age
@@ -916,6 +968,26 @@ func migrateApplicationSchema(db *gorm.DB) error {
 	for _, idx := range []string{"idx_forum_outbox_due", "idx_forum_outbox_task"} {
 		if err := db.Exec("DROP INDEX IF EXISTS " + idx).Error; err != nil {
 			return fmt.Errorf("remove legacy forum outbox index: %w", err)
+		}
+	}
+	// Earlier versions created idx_forum_outbox_task_claim on (task_id, id)
+	// without state. Drop it when state is missing so AutoMigrate rebuilds it
+	// with (task_id, state, id).
+	var taskClaimCols []struct {
+		Name string `gorm:"column:name"`
+	}
+	if err := db.Raw("PRAGMA index_info('idx_forum_outbox_task_claim')").Scan(&taskClaimCols).Error; err == nil && len(taskClaimCols) > 0 {
+		hasState := false
+		for _, col := range taskClaimCols {
+			if col.Name == "state" {
+				hasState = true
+				break
+			}
+		}
+		if !hasState {
+			if err := db.Exec("DROP INDEX IF EXISTS idx_forum_outbox_task_claim").Error; err != nil {
+				return fmt.Errorf("remove outdated forum outbox task claim index: %w", err)
+			}
 		}
 	}
 	if err := db.AutoMigrate(
@@ -1327,7 +1399,7 @@ func main() {
 		}
 		mux.HandleFunc(prefix+"/admin", adminAuth(setup.AdminIndexWithRuntime(db, runtime.ready)))
 		mux.HandleFunc(prefix+"/admin/users", adminAuth(setup.ReadOnlyAuditRoute(runtime.ready, func(w http.ResponseWriter, r *http.Request) {
-			h, _, _ := getKitsuCreds(db, conf)
+			h := getAdminKitsuHost(db, conf)
 			setup.UsersHandler(db, h)(w, r)
 		})))
 		mux.HandleFunc(prefix+"/admin/drive", adminAuth(setup.DriveHandler(db)))
