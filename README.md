@@ -10,7 +10,7 @@
 
 KitsuSync is a Kitsu x Discord pipeline bridge for VFX and animation teams. It polls Kitsu, detects task changes, and posts structured Discord notifications with setup and admin tools in the browser.
 
-**Current source baseline: v0.9.12.** See the [latest GitHub Release](https://github.com/ukyovfx/kitsusync/releases/latest) for the current published version and assets. KitsuSync is focused on small and mid-size CG/VFX and indie animation team workflows; it is not intended to replace enterprise production tracking systems.
+**Current source baseline: 1.0.0.** See the [latest GitHub Release](https://github.com/ukyovfx/kitsusync/releases/latest) for the current published version and assets. KitsuSync is focused on small and mid-size CG/VFX and indie animation team workflows; it is not intended to replace enterprise production tracking systems.
 
 ## Screenshots
 
@@ -48,7 +48,7 @@ Browser admin UI
   -> /bot/admin
 ```
 
-## Current Source Baseline (v0.9.12)
+## Current Source Baseline (1.0.0)
 
 - v0.2.0: Setup Wizard/operator clarity and setup-surface role consistency
 - v0.2.1: repository rename/public URL alignment to `ukyovfx/kitsusync`
@@ -63,7 +63,7 @@ Browser admin UI
 - v0.9.9: security and audit hardening (trusted-proxy gate, security headers, project webhook URLs encrypted at rest, audit/decision write-failure logging), dependency updates, and setup/health screens surfacing wiring dependencies, WFA recipient basis, and public-route reachability; consult the release notes for version-specific verification status
 - v0.9.10: hotfix for admin sign-in failing with 403 through the public URL (the CSRF origin check now also honors the configured public origin)
 - v0.9.11: WFA notification recipients restored to the department-supervisor chain (Kitsu Supervisors who belong to the task type's department), matching the fixed operating model; consult the release notes for version-specific verification status
-- v0.9.12: the morning digest can be turned off on the Bot settings page (default on); Operator Guide added and the setup documentation corrected for first-time adopters
+- 1.0.0: first public stable release (the 0.9.x line was internal development); the morning digest can be turned off on the Bot settings page (default on); Operator Guide added and the setup documentation corrected for first-time adopters; TROUBLESHOOTING rewritten for the forum model
 
 For release history, see `CHANGELOG.md` and the [GitHub Releases](https://github.com/ukyovfx/kitsusync/releases) page. Per-version release notes live with their GitHub Releases.
 
