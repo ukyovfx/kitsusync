@@ -60,13 +60,29 @@ type resolvedRecipients struct {
 // rest of the outbox must wait instead of being claimed and retried now.
 var ErrForumRateLimited = errors.New("forum outbox drain paused by a discord rate limit")
 
+// HealthKeyPrefix keys forum send outcomes in runtime stats per Production.
+// Forum delivery has no webhook URL, so this synthetic key stands in for one.
+const HealthKeyPrefix = "forum:"
+
 // recordSend reports one definitive send outcome. Sync rows maintain thread
 // metadata, not message delivery, so they never count.
 func (e Executor) recordSend(row model.ForumOutbox, sent, failed int, summary string) {
 	if e.RecordSend == nil || row.Kind == model.ForumOutboxSyncThread {
 		return
 	}
-	e.RecordSend(sent, failed, "", summary)
+	e.RecordSend(sent, failed, e.healthKey(row.TaskID), summary)
+}
+
+// healthKey names the Production a task's send belongs to. If the task cannot
+// be resolved the send still counts toward totals, just without a per-
+// Production key.
+func (e Executor) healthKey(taskID string) string {
+	task, err := model.FindForumTaskWithError(e.DB, taskID)
+	if err != nil {
+		slog.Warn("Forum send stats missing production key", "error_class", "forum_task_lookup_failed", "task_id", taskID, "err", err)
+		return ""
+	}
+	return HealthKeyPrefix + task.ProjectID
 }
 
 // Drain processes due rows until none remain runnable or the budget is spent.

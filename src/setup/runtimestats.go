@@ -177,8 +177,10 @@ func (s *RuntimeStats) LastPollError() string {
 	return s.LastPollErr
 }
 
-// RecordSend updates Discord send stats for one webhook batch.
-// A successful send to a webhook clears its failure counter.
+// RecordSend updates Discord send stats for one send batch. webhookURL is the
+// per-destination key: a webhook URL, or forum.HealthKeyPrefix plus the
+// Production ID for forum sends. An empty key counts toward totals only.
+// A successful send to a destination clears its failure counter.
 func (s *RuntimeStats) RecordSend(sentCount, failedCount int, webhookURL, errSummary string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

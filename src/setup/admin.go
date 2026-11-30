@@ -2,6 +2,7 @@ package setup
 
 import (
 	"app/src/api/kitsu"
+	"app/src/forum"
 	"app/src/model"
 	"context"
 	"encoding/json"
@@ -303,14 +304,22 @@ func AdminIndexWithRuntime(db *gorm.DB, runtimeHealthy func() bool) http.Handler
 				))
 			}
 			for _, entry := range unhealthy {
-				shortURL := entry.URL
-				if len(shortURL) > 40 {
-					shortURL = shortURL[:40] + "\u2026"
+				label := t(lang, "Webhook \u969c\u5bb3:", "Webhook failing:")
+				shown := entry.URL
+				if len(shown) > 40 {
+					shown = shown[:40] + "\u2026"
+				}
+				if productionID, ok := strings.CutPrefix(entry.URL, forum.HealthKeyPrefix); ok {
+					label = t(lang, "\u30d5\u30a9\u30fc\u30e9\u30e0\u914d\u4fe1\u306e\u5931\u6557:", "Forum delivery failing:")
+					shown = productionID
+					if p := model.FindProjectByKitsuID(db, productionID); p != nil {
+						shown = p.Name
+					}
 				}
 				warns.WriteString(fmt.Sprintf(
 					`<div class="status-badge badge-err">%s <code>%s</code> \u2014 %s %d \u2014 <a href="%s" style="color:inherit">%s</a></div>`,
-					esc(t(lang, "Webhook \u969c\u5bb3:", "Webhook failing:")),
-					esc(shortURL),
+					esc(label),
+					esc(shown),
 					esc(t(lang, "\u5931\u6557\u6570:", "failures:")),
 					entry.FailureCount,
 					withLang("/bot/admin/health", r),

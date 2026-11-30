@@ -356,18 +356,26 @@ func RedactDeliveredNotificationPayloads(db *gorm.DB, deliveredBefore, redactedA
 	})
 	return rowsAffected, err
 }
+
+// nonForumProductions scopes lane-era rows to Productions without forum
+// settings. Forum delivery never creates or resolves these rows, so a forum
+// Production's leftover lane state would otherwise read as a live problem.
+func nonForumProductions(db *gorm.DB) *gorm.DB {
+	return db.Where("production_id NOT IN (?)", db.Model(&ProductionForumConfig{}).Select("production_id"))
+}
+
 func ListUnresolvedNotificationDeliveries(db *gorm.DB, limit int) ([]DeliveryDiagnostic, error) {
 	if db == nil {
 		return nil, gorm.ErrInvalidDB
 	}
 	out := make([]DeliveryDiagnostic, 0)
 	var conflictCount int
-	if err := db.Model(&NotificationDeliveryEvent{}).Select("COALESCE(SUM(identity_conflict_count), 0)").Where("identity_conflict_count > 0").Scan(&conflictCount).Error; err != nil {
+	if err := nonForumProductions(db).Model(&NotificationDeliveryEvent{}).Select("COALESCE(SUM(identity_conflict_count), 0)").Where("identity_conflict_count > 0").Scan(&conflictCount).Error; err != nil {
 		return nil, err
 	}
 	if conflictCount > 0 {
 		var latestConflict NotificationDeliveryEvent
-		if err := db.Select("identity_conflict_at", "updated_at").Where("identity_conflict_count > 0").Order("identity_conflict_at desc, id desc").First(&latestConflict).Error; err != nil {
+		if err := nonForumProductions(db).Select("identity_conflict_at", "updated_at").Where("identity_conflict_count > 0").Order("identity_conflict_at desc, id desc").First(&latestConflict).Error; err != nil {
 			return nil, err
 		}
 		updated := time.Time{}
@@ -380,7 +388,7 @@ func ListUnresolvedNotificationDeliveries(db *gorm.DB, limit int) ([]DeliveryDia
 	}
 	var rows []NotificationDeliveryEvent
 	if limit <= 0 || len(out) < limit {
-		query := db.Where("disposition IN ? OR prior_cleanup_pending = ?", []string{DeliveryPending, DeliveryInFlight, DeliveryRetryable, DeliveryUnknown, DeliveryTerminalFailure, DeliveryLegacyUnknown}, true).Order("updated_at asc")
+		query := nonForumProductions(db).Where("(disposition IN ? OR prior_cleanup_pending = ?)", []string{DeliveryPending, DeliveryInFlight, DeliveryRetryable, DeliveryUnknown, DeliveryTerminalFailure, DeliveryLegacyUnknown}, true).Order("updated_at asc")
 		if limit > 0 {
 			query = query.Limit(limit - len(out))
 		}
@@ -400,7 +408,7 @@ func ListUnresolvedNotificationDeliveries(db *gorm.DB, limit int) ([]DeliveryDia
 		out = append(out, DeliveryDiagnostic{EventID: id, SuccessorEventID: successorID, Disposition: row.Disposition, FailureClass: row.FailureClass, Cleanup: row.PriorCleanupPending, UpdatedAt: row.UpdatedAt})
 	}
 	var deletions []ManagedChannelDeletion
-	dq := db.Where("disposition <> ?", ChannelDeletionComplete).Order("updated_at asc")
+	dq := nonForumProductions(db).Where("disposition <> ?", ChannelDeletionComplete).Order("updated_at asc")
 	if limit > 0 && len(out) < limit {
 		dq = dq.Limit(limit - len(out))
 	}
@@ -412,7 +420,7 @@ func ListUnresolvedNotificationDeliveries(db *gorm.DB, limit int) ([]DeliveryDia
 		out = append(out, DeliveryDiagnostic{EventID: id, Disposition: "channel_" + row.Disposition, FailureClass: row.FailureClass, UpdatedAt: row.UpdatedAt})
 	}
 	var mutations []ProductionNotificationWriteLock
-	mq := db.Where("mutation_state <> ''").Order("updated_at asc")
+	mq := nonForumProductions(db).Where("mutation_state <> ''").Order("updated_at asc")
 	if limit > 0 && len(out) < limit {
 		mq = mq.Limit(limit - len(out))
 	}

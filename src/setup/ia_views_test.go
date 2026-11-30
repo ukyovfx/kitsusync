@@ -104,6 +104,44 @@ func TestPipelineNotificationDiagnosticsExposeSafeDeliveryDisposition(t *testing
 	}
 }
 
+// TestPipelineNotificationDiagnosticsIgnoreLaneRowsOfForumProductions proves
+// pre-migration lane journal residue of a forum Production is not shown as an
+// ongoing delivery problem, while the same residue of a non-forum Production is.
+func TestPipelineNotificationDiagnosticsIgnoreLaneRowsOfForumProductions(t *testing.T) {
+	db := newIAViewDB(t)
+	laneEvent := func(eventPrefix, productionID string) model.NotificationDeliveryEvent {
+		return model.NotificationDeliveryEvent{
+			EventID: eventPrefix + strings.Repeat("0", 64-len(eventPrefix)),
+			TaskID:  "task-synthetic", ProductionID: productionID, TaskTypeID: "tt-synthetic", TaskStatus: "WFA",
+			PayloadJSON: `{"content":"synthetic"}`, PayloadSHA256: strings.Repeat("a", 64),
+			WebhookRowID: 1, DestinationGuildID: "guild-synthetic", DestinationChannelID: "channel-synthetic", DestinationWebhookID: "webhook-synthetic", DestinationFingerprint: strings.Repeat("b", 64),
+			Disposition: model.DeliveryPending,
+		}
+	}
+	if err := db.Create(&model.ProductionForumConfig{ProductionID: "production-forum", GuildID: "guild-synthetic"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range []model.NotificationDeliveryEvent{laneEvent("forumresidue", "production-forum"), laneEvent("lanedelivery", "production-lane")} {
+		if err := db.Create(&event).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	body := pipelineNotificationDetails("en", RuntimeSnapshot{}, db)
+	if !strings.Contains(body, "lanedelivery") {
+		t.Fatalf("non-forum Production lane row was not surfaced: %s", body)
+	}
+	if strings.Contains(body, "forumresidue") {
+		t.Fatalf("forum Production lane residue was surfaced as unresolved delivery: %s", body)
+	}
+	if err := db.Where("production_id = ?", "production-lane").Delete(&model.NotificationDeliveryEvent{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	body = pipelineNotificationDetails("en", RuntimeSnapshot{}, db)
+	if strings.Contains(body, "Unavailable") || !strings.Contains(body, "Unresolved delivery state</dt><dd>0</dd>") {
+		t.Fatalf("panel with only forum residue did not render the normal empty state: %s", body)
+	}
+}
+
 func TestPipelineNotificationDiagnosticsDoNotTreatReadFailureAsEmpty(t *testing.T) {
 	body := pipelineNotificationDetails("en", RuntimeSnapshot{}, nil)
 	if !strings.Contains(body, "Unavailable") {

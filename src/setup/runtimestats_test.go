@@ -57,6 +57,48 @@ func TestRuntimeStatsBoundsAPIObservationsAndKeepsSecretsOut(t *testing.T) {
 	}
 }
 
+func newKeyedRuntimeStats() *RuntimeStats {
+	return &RuntimeStats{
+		StartTime:       time.Now(),
+		webhookFailures: make(map[string]int64),
+		webhookLastErr:  make(map[string]string),
+		webhookLastSend: make(map[string]time.Time),
+	}
+}
+
+// TestRecordSendTracksForumFailureUntilProductionSucceeds proves a forum
+// failure keyed by Production shows in the health list and clears on success.
+func TestRecordSendTracksForumFailureUntilProductionSucceeds(t *testing.T) {
+	stats := newKeyedRuntimeStats()
+	key := "forum:production-synthetic"
+	stats.RecordSend(0, 1, key, "missing_destination")
+	list := stats.WebhookHealthList()
+	if len(list) != 1 || list[0].URL != key || list[0].FailureCount != 1 || list[0].LastError != "missing_destination" {
+		t.Fatalf("health list = %+v, want one failure for %s", list, key)
+	}
+	stats.RecordSend(1, 0, key, "")
+	if list := stats.WebhookHealthList(); len(list) != 0 {
+		t.Fatalf("health list after a successful send = %+v, want empty", list)
+	}
+}
+
+// TestRecordSendEmptyKeyCountsTotalsWithoutBogusEntry proves a send with no
+// destination key still moves the totals but creates no per-key entry.
+func TestRecordSendEmptyKeyCountsTotalsWithoutBogusEntry(t *testing.T) {
+	stats := newKeyedRuntimeStats()
+	stats.RecordSend(1, 0, "", "")
+	stats.RecordSend(0, 1, "", "boom")
+	if list := stats.WebhookHealthList(); len(list) != 0 {
+		t.Fatalf("health list = %+v, want no entries for an empty key", list)
+	}
+	if len(stats.webhookLastSend) != 0 || len(stats.webhookFailures) != 0 {
+		t.Fatalf("per-key state created for an empty key: sends=%v failures=%v", stats.webhookLastSend, stats.webhookFailures)
+	}
+	if snapshot := stats.Snapshot(); snapshot.SendSuccessTotal != 1 || snapshot.SendFailureTotal != 1 {
+		t.Fatalf("totals = (%d success, %d failure), want (1, 1)", snapshot.SendSuccessTotal, snapshot.SendFailureTotal)
+	}
+}
+
 func TestRecordSendTotalsReachSnapshot(t *testing.T) {
 	stats := &RuntimeStats{StartTime: time.Now()}
 	before := stats.Snapshot()
