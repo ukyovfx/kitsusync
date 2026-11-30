@@ -3,7 +3,6 @@ package model
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 
@@ -236,34 +235,6 @@ const (
 	ChannelMappingStateReviewRequired = "review_required"
 )
 
-func ValidateProductionChannelMappings(productionID, guildID string, mappings []ProductionChannelMapping) []string {
-	issues := []string{}
-	productionID = strings.TrimSpace(productionID)
-	guildID = strings.TrimSpace(guildID)
-	if productionID == "" || guildID == "" {
-		issues = append(issues, "Production and linked Guild are required")
-	}
-	seenTaskTypes := map[string]bool{}
-	seenChannels := map[string]bool{}
-	for _, mapping := range mappings {
-		if strings.TrimSpace(mapping.ProductionID) != productionID || strings.TrimSpace(mapping.GuildID) != guildID {
-			issues = append(issues, "mapping belongs to a different Production or Guild")
-		}
-		if strings.TrimSpace(mapping.TaskTypeID) == "" || strings.TrimSpace(mapping.ChannelID) == "" {
-			issues = append(issues, "Task Type and channel IDs are required")
-		}
-		if seenTaskTypes[mapping.TaskTypeID] || seenChannels[mapping.ChannelID] {
-			issues = append(issues, "Task Type and channel mappings must be unique")
-		}
-		seenTaskTypes[mapping.TaskTypeID] = true
-		seenChannels[mapping.ChannelID] = true
-		if !mapping.Active || strings.TrimSpace(mapping.MigrationState) != "current" {
-			issues = append(issues, "paused or migration-required mappings are not ready")
-		}
-	}
-	return compactUniqueStrings(issues)
-}
-
 func ListProductionChannelMappings(db *gorm.DB, productionID string) []ProductionChannelMapping {
 	var rows []ProductionChannelMapping
 	if db == nil {
@@ -292,149 +263,6 @@ func SavePendingProductionChannelMapping(db *gorm.DB, mapping ProductionChannelM
 		return err
 	}
 	return db.Save(&mapping).Error
-}
-
-// ActivateProductionRoutingFromMappings makes the new routing model the
-// dispatch source of truth after a confirmed channel plan. Legacy
-// ProjectWebhook rows remain compatibility data and provide the webhook
-// destination required by the current dispatcher.
-func ActivateProductionRoutingFromMappings(db *gorm.DB, productionID, guildID string, mappings []ProductionChannelMapping) error {
-	slog.Debug("Production routing activation started", "production_id", strings.TrimSpace(productionID), "guild_id", strings.TrimSpace(guildID), "mapping_count", len(mappings))
-	if db == nil || strings.TrimSpace(productionID) == "" || strings.TrimSpace(guildID) == "" {
-		slog.Warn("Production routing activation rejected", "stage", "input_validation", "error_class", "missing_production_or_guild", "mapping_count", len(mappings))
-		return gorm.ErrInvalidData
-	}
-	project := FindProjectByKitsuID(db, productionID)
-	if project == nil {
-		slog.Warn("Production routing activation rejected", "stage", "project_lookup", "error_class", "production_not_connected", "production_id", strings.TrimSpace(productionID))
-		return fmt.Errorf("production is not connected locally")
-	}
-	if issues := ValidateProductionChannelMappings(productionID, guildID, mappings); len(issues) > 0 {
-		slog.Warn("Production routing activation rejected", "stage", "mapping_validation", "error_class", "invalid_mapping", "production_id", strings.TrimSpace(productionID), "mapping_count", len(mappings), "issues", issues)
-		return fmt.Errorf("invalid production channel mappings: %s", strings.Join(issues, "; "))
-	}
-	webhooks := ListProjectWebhooks(db, productionID)
-	slog.Debug("Production routing activation destinations loaded", "production_id", strings.TrimSpace(productionID), "mapping_count", len(mappings), "webhook_record_count", len(webhooks))
-	routes := make([]ProductionNotificationRoute, 0, len(mappings))
-	for _, mapping := range mappings {
-		var selected *ProjectWebhook
-		webhookURL := ""
-		for i := range webhooks {
-			webhook := &webhooks[i]
-			if strings.TrimSpace(webhook.DiscordChannelID) != strings.TrimSpace(mapping.ChannelID) || strings.TrimSpace(webhook.WebhookURL) == "" {
-				continue
-			}
-			if selected == nil {
-				selected = webhook
-				webhookURL = strings.TrimSpace(webhook.WebhookURL)
-				continue
-			}
-			if strings.TrimSpace(webhook.WebhookURL) != webhookURL {
-				slog.Warn("Production routing activation rejected", "stage", "destination_validation", "error_class", "ambiguous_webhook_destination", "task_type_id", mapping.TaskTypeID, "channel_id", mapping.ChannelID)
-				return fmt.Errorf("ambiguous webhook destinations for channel mapping %s", mapping.TaskTypeID)
-			}
-		}
-		if selected == nil {
-			slog.Warn("Production routing activation rejected", "stage", "destination_validation", "error_class", "missing_webhook_destination", "task_type_id", mapping.TaskTypeID, "channel_id", mapping.ChannelID)
-			return fmt.Errorf("no valid legacy webhook destination for channel mapping %s", mapping.TaskTypeID)
-		}
-		routes = append(routes, ProductionNotificationRoute{
-			ProductionID:           productionID,
-			TaskTypeID:             mapping.TaskTypeID,
-			TaskTypeName:           mapping.TaskTypeName,
-			DestinationWebhookID:   selected.ID,
-			DestinationChannelID:   mapping.ChannelID,
-			DestinationChannelName: mapping.ChannelName,
-		})
-	}
-	if issues := ValidateProductionNotificationConfig(db, productionID, routes); len(issues) > 0 {
-		slog.Warn("Production routing activation rejected", "stage", "route_validation", "error_class", "invalid_notification_route", "production_id", strings.TrimSpace(productionID), "route_count", len(routes), "issues", issues)
-		return fmt.Errorf("notification routing is not valid: %s", strings.Join(issues, "; "))
-	}
-	slog.Debug("Production routing activation transaction begin", "production_id", strings.TrimSpace(productionID), "mapping_count", len(mappings), "route_count", len(routes))
-	err := db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Model(&Project{}).Where("kitsu_project_id = ?", productionID).Updates(map[string]interface{}{"discord_guild_id": strings.TrimSpace(guildID)}).Error; err != nil {
-			return err
-		}
-		for _, mapping := range mappings {
-			var existing ProductionChannelMapping
-			err := tx.Where("production_id = ? AND task_type_id = ?", productionID, mapping.TaskTypeID).First(&existing).Error
-			if err == nil {
-				mapping.ID = existing.ID
-				mapping.CreatedAt = existing.CreatedAt
-			} else if !errors.Is(err, gorm.ErrRecordNotFound) {
-				return err
-			}
-			mapping.ProductionID = strings.TrimSpace(productionID)
-			mapping.GuildID = strings.TrimSpace(guildID)
-			mapping.Active = true
-			mapping.State = ChannelMappingStateCurrent
-			mapping.MigrationState = ChannelMappingStateCurrent
-			mapping.LastError = ""
-			if err := tx.Save(&mapping).Error; err != nil {
-				return err
-			}
-		}
-		keep := make(map[string]bool, len(mappings))
-		for _, mapping := range mappings {
-			keep[strings.TrimSpace(mapping.TaskTypeID)] = true
-		}
-		var existingMappings []ProductionChannelMapping
-		if err := tx.Where("production_id = ?", productionID).Find(&existingMappings).Error; err != nil {
-			return err
-		}
-		for _, existingMapping := range existingMappings {
-			if keep[existingMapping.TaskTypeID] {
-				continue
-			}
-			existingMapping.Active = false
-			existingMapping.State = ChannelMappingStateReviewRequired
-			existingMapping.MigrationState = ChannelMappingStateReviewRequired
-			existingMapping.LastError = "Task Type omitted from the confirmed plan; review before reuse"
-			if err := tx.Save(&existingMapping).Error; err != nil {
-				return err
-			}
-		}
-		var config ProductionNotificationConfig
-		err := tx.Where("production_id = ?", productionID).First(&config).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			config = ProductionNotificationConfig{ProductionID: productionID, ProductionName: project.Name}
-		} else if err != nil {
-			return err
-		}
-		config.ProductionName = project.Name
-		config.Enabled = true
-		if err := tx.Save(&config).Error; err != nil {
-			return err
-		}
-		if err := tx.Where("production_id = ?", productionID).Delete(&ProductionNotificationRoute{}).Error; err != nil {
-			return err
-		}
-		for _, route := range routes {
-			if err := tx.Create(&route).Error; err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		slog.Warn("Production routing activation rolled back", "stage", "database_transaction", "error_class", "transaction_failed", "production_id", strings.TrimSpace(productionID), "mapping_count", len(mappings), "route_count", len(routes))
-		return err
-	}
-	slog.Debug("Production routing activation committed", "production_id", strings.TrimSpace(productionID), "mapping_count", len(mappings), "route_count", len(routes), "committed", true)
-	return nil
-}
-
-func compactUniqueStrings(values []string) []string {
-	seen := map[string]bool{}
-	out := make([]string, 0, len(values))
-	for _, value := range values {
-		if !seen[value] {
-			seen[value] = true
-			out = append(out, value)
-		}
-	}
-	return out
 }
 
 // ProductionNotificationConfig is the explicit opt-in boundary for the
@@ -490,33 +318,6 @@ func ListProductionNotificationRoutes(db *gorm.DB, productionID string) []Produc
 	}
 	db.Where("production_id = ?", strings.TrimSpace(productionID)).Order("id asc").Find(&rows)
 	return rows
-}
-
-func SaveProductionNotificationConfig(db *gorm.DB, config *ProductionNotificationConfig, routes []ProductionNotificationRoute) error {
-	if db == nil || config == nil {
-		return gorm.ErrInvalidData
-	}
-	return db.Transaction(func(tx *gorm.DB) error {
-		var existing ProductionNotificationConfig
-		if err := tx.Where("production_id = ?", config.ProductionID).First(&existing).Error; err == nil {
-			config.ID = existing.ID
-			config.CreatedAt = existing.CreatedAt
-		}
-		if err := tx.Save(config).Error; err != nil {
-			return err
-		}
-		if err := tx.Where("production_id = ?", config.ProductionID).Delete(&ProductionNotificationRoute{}).Error; err != nil {
-			return err
-		}
-		for i := range routes {
-			routes[i].ID = 0
-			routes[i].ProductionID = config.ProductionID
-			if err := tx.Create(&routes[i]).Error; err != nil {
-				return err
-			}
-		}
-		return nil
-	})
 }
 
 // DeleteProductionOperationalState removes current routing state owned by a
@@ -602,44 +403,6 @@ func ListNotificationRoutingDiagnoses(db *gorm.DB, productionID string, limit in
 	return rows
 }
 
-func ValidateProductionNotificationConfig(db *gorm.DB, productionID string, routes []ProductionNotificationRoute) []string {
-	var issues []string
-	productionID = strings.TrimSpace(productionID)
-	if productionID == "" {
-		issues = append(issues, "production ID is required")
-	}
-	if FindProjectByKitsuID(db, productionID) == nil {
-		issues = append(issues, "selected Production is not connected locally")
-	}
-	if len(routes) == 0 {
-		issues = append(issues, "at least one routing destination is required")
-	}
-	seen := make(map[string]struct{})
-	for _, route := range routes {
-		taskTypeID := strings.TrimSpace(route.TaskTypeID)
-		if taskTypeID == "" {
-			issues = append(issues, "Task Type ID is required")
-			continue
-		}
-		if _, ok := seen[taskTypeID]; ok {
-			issues = append(issues, "Task Type IDs must be unique")
-		} else {
-			seen[taskTypeID] = struct{}{}
-		}
-		// Only channel routes are bound to a Discord webhook. DM and
-		// record-only routes resolve their destination at send time.
-		kind := strings.TrimSpace(route.DestinationKind)
-		if kind != "" && kind != "channel" {
-			continue
-		}
-		webhook := FindProjectWebhookByID(db, route.DestinationWebhookID)
-		if webhook == nil || webhook.KitsuProjectID != productionID || strings.TrimSpace(webhook.WebhookURL) == "" || strings.TrimSpace(webhook.DiscordChannelID) == "" {
-			issues = append(issues, "each destination must be an existing configured webhook for the selected Production")
-		}
-	}
-	return issues
-}
-
 func CreateProject(db *gorm.DB, kitsuProjectID, name, projectType, guildID, categoryID, language string) error {
 	return db.Transaction(func(tx *gorm.DB) error {
 		if FindProjectByKitsuID(tx, kitsuProjectID) != nil {
@@ -704,11 +467,6 @@ func CreateProjectWebhook(db *gorm.DB, kitsuProjectID, channelName, taskType, we
 	}).Error
 }
 
-// DeleteWebhooksByProjectID deletes all project_webhooks rows for the given Kitsu project ID.
-func DeleteWebhooksByProjectID(db *gorm.DB, kitsuProjectID string) error {
-	return db.Where("kitsu_project_id = ?", kitsuProjectID).Delete(&ProjectWebhook{}).Error
-}
-
 func ListProjectWebhooks(db *gorm.DB, kitsuProjectID string) []ProjectWebhook {
 	var rows []ProjectWebhook
 	db.Where("kitsu_project_id = ?", kitsuProjectID).Order("id asc").Find(&rows)
@@ -721,12 +479,6 @@ func FindProjectWebhookByID(db *gorm.DB, id uint) *ProjectWebhook {
 		return nil
 	}
 	return &wh
-}
-
-// DeleteProjectWebhooksByChannelName deletes all webhook records that share the same
-// channel name within a project (used when deleting a hierarchical channel group).
-func DeleteProjectWebhooksByChannelName(db *gorm.DB, kitsuProjectID, channelName string) error {
-	return db.Where("kitsu_project_id = ? AND channel_name = ?", kitsuProjectID, channelName).Delete(&ProjectWebhook{}).Error
 }
 
 var (
@@ -781,17 +533,6 @@ func UpdateProjectWebhookURL(db *gorm.DB, id uint, newURL string) error {
 	return db.Model(&ProjectWebhook{}).Where("id = ?", id).Update("webhook_url", stored).Error
 }
 
-// FindPendingChannel returns the task_type="" record for a channel created but not yet assigned.
-// Returns nil if no pending record exists for the given project+channel combination.
-func FindPendingChannel(db *gorm.DB, kitsuProjectID, channelName string) *ProjectWebhook {
-	var wh ProjectWebhook
-	if err := db.Where("kitsu_project_id = ? AND channel_name = ? AND task_type = ?",
-		kitsuProjectID, channelName, "").First(&wh).Error; err != nil {
-		return nil
-	}
-	return &wh
-}
-
 func ListProjects(db *gorm.DB) []Project {
 	var rows []Project
 	db.Order("name asc").Find(&rows)
@@ -816,16 +557,6 @@ func FindChannelNameByWebhookURL(db *gorm.DB, webhookURL string) string {
 		}
 	}
 	return ""
-}
-
-// FindChannelRecord returns any webhook record for the given project+channel.
-// Used when adding a second task type to an existing channel to copy webhook URL and channel ID.
-func FindChannelRecord(db *gorm.DB, kitsuProjectID, channelName string) *ProjectWebhook {
-	var wh ProjectWebhook
-	if err := db.Where("kitsu_project_id = ? AND channel_name = ?", kitsuProjectID, channelName).First(&wh).Error; err != nil {
-		return nil
-	}
-	return &wh
 }
 
 type UserMap struct {

@@ -83,6 +83,37 @@ func TestExecutorRecordsOneSendPerFinalDelivery(t *testing.T) {
 	}
 }
 
+// TestExecutorReportsFailureUnderProductionHealthKey proves a forum send failure
+// is keyed by its owning Production, so the dashboard can name it.
+func TestExecutorReportsFailureUnderProductionHealthKey(t *testing.T) {
+	db := newForumDB(t)
+	seedForumSettings(t, db)
+	seedForumTask(t, db, "thread-1", "s-wfa")
+	executor, fake := newExecutor(t, db)
+	fake.respond = func(r *http.Request) (int, string) {
+		return http.StatusBadRequest, `{"code":50035,"message":"Invalid Form Body"}`
+	}
+	var keys []string
+	executor.RecordSend = func(_, _ int, key, _ string) { keys = append(keys, key) }
+
+	payload, _ := json.Marshal(model.ForumPostMessagePayload{Intent: model.ForumIntentStatusWFA})
+	enqueue(t, db, model.ForumOutbox{
+		TaskID:    "task-1",
+		Kind:      model.ForumOutboxPostMessage,
+		DedupeKey: "post:stats-key",
+		Payload:   string(payload),
+		State:     model.ForumOutboxPending,
+		NotBefore: executor.Now(),
+		CreatedAt: executor.Now(),
+	})
+	if _, err := executor.Drain(10); err != nil {
+		t.Fatalf("Drain: %v", err)
+	}
+	if want := HealthKeyPrefix + "prod-1"; len(keys) != 1 || keys[0] != want {
+		t.Fatalf("RecordSend keys = %v, want [%s]", keys, want)
+	}
+}
+
 // TestExecutorRecordsSendFailureOnPermanentError proves a send that can never
 // reach Discord counts exactly one failure and never a success.
 func TestExecutorRecordsSendFailureOnPermanentError(t *testing.T) {

@@ -1105,7 +1105,6 @@ func migrateApplicationSchema(db *gorm.DB) error {
 		&model.ProjectSetting{},
 		&model.ProductionNotificationWriteLock{},
 		&model.NotificationDeliveryEvent{},
-		&model.NotificationAggregationBuffer{},
 		&model.ManagedChannelDeletion{},
 		&model.ProductionForumConfig{},
 		&model.ProductionForumRoute{},
