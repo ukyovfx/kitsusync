@@ -22,6 +22,7 @@ func migrateWatcherTables(t *testing.T, db *gorm.DB) {
 		&model.HandoffEvent{}, &model.StudioTaskRoute{}, &model.ProductionTaskRoute{},
 		&model.StudioStatusPolicy{}, &model.NotificationDecision{},
 		&model.ProductionHandoffConfig{}, &model.ProductionHandoffProductType{}, &model.ProductionHandoffRoute{},
+		&model.UserMap{},
 	); err != nil {
 		t.Fatalf("migrate watcher tables: %v", err)
 	}
@@ -116,6 +117,9 @@ func TestHandoffWatcherFiresOnDoneEntry(t *testing.T) {
 	db := newForumDB(t)
 	migrateWatcherTables(t, db)
 	seedWatcherSettings(t, db)
+	if err := db.Create(&model.UserMap{KitsuID: "person-comp", DiscordID: "discord-comp"}).Error; err != nil {
+		t.Fatalf("seed user map: %v", err)
+	}
 	transition := insertTransition(t, db, "task-lay-1", "s-wip", "s-done")
 
 	watcher := HandoffWatcher{DB: db}
@@ -160,6 +164,9 @@ func TestHandoffWatcherRefiresAfterRetake(t *testing.T) {
 	db := newForumDB(t)
 	migrateWatcherTables(t, db)
 	seedWatcherSettings(t, db)
+	if err := db.Create(&model.UserMap{KitsuID: "person-comp", DiscordID: "discord-comp"}).Error; err != nil {
+		t.Fatalf("seed user map: %v", err)
+	}
 	watcher := HandoffWatcher{DB: db}
 
 	insertTransition(t, db, "task-lay-1", "s-wip", "s-done")
@@ -247,5 +254,116 @@ func TestHandoffWatcherNoRouteRecordsDecision(t *testing.T) {
 	}
 	if decision.RuleID != "handoff.no_route" || decision.SuppressReason != "no_route" {
 		t.Fatalf("decision = %+v", decision)
+	}
+}
+
+func seedNoAssigneeConfig(t *testing.T, db *gorm.DB, noAssignee string) {
+	t.Helper()
+	settings := model.ProductionHandoffSettings{
+		Config: model.ProductionHandoffConfig{ProductionID: "prod-1", NotifyTiming: model.HandoffTimingDigest, NoAssignee: noAssignee},
+	}
+	if err := model.SaveProductionHandoffSettings(db, settings); err != nil {
+		t.Fatalf("seed handoff config: %v", err)
+	}
+}
+
+func TestHandoffWatcherUnlinkedAssigneesUseNoAssigneeFallback(t *testing.T) {
+	db := newForumDB(t)
+	migrateWatcherTables(t, db)
+	seedWatcherSettings(t, db)
+	seedNoAssigneeConfig(t, db, model.HandoffFallbackAdmin)
+	insertTransition(t, db, "task-lay-1", "s-wip", "s-done")
+
+	// person-comp is assigned to the receiver but has no user_maps row.
+	watcher := HandoffWatcher{DB: db}
+	result, err := watcher.WatchHandoffs(watcherPayloads("s-wip"), 0)
+	if err != nil || result.Fired != 1 {
+		t.Fatalf("watch: fired=%d err=%v", result.Fired, err)
+	}
+	events := episodeEvents(t, db)
+	if len(events) != 1 {
+		t.Fatalf("events = %+v", events)
+	}
+	if events[0].FallbackUsed != model.HandoffFallbackAdmin || events[0].NotifyPersonIDs != "" {
+		t.Fatalf("recipients = fallback %q persons %q, want admin fallback with no pinned IDs", events[0].FallbackUsed, events[0].NotifyPersonIDs)
+	}
+	var decision model.NotificationDecision
+	if err := db.Where("signal_kind = ?", "handoff").First(&decision).Error; err != nil {
+		t.Fatal(err)
+	}
+	if decision.RuleID != "handoff.fallback_digest" || decision.Outcome != model.DecisionOutcomeDigest {
+		t.Fatalf("decision = %+v", decision)
+	}
+}
+
+func TestHandoffWatcherLinkedAssigneePinsRecipients(t *testing.T) {
+	db := newForumDB(t)
+	migrateWatcherTables(t, db)
+	seedWatcherSettings(t, db)
+	seedNoAssigneeConfig(t, db, model.HandoffFallbackAdmin)
+	if err := db.Create(&model.UserMap{KitsuID: "person-comp", DiscordID: "discord-comp"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	insertTransition(t, db, "task-lay-1", "s-wip", "s-done")
+
+	watcher := HandoffWatcher{DB: db}
+	if _, err := watcher.WatchHandoffs(watcherPayloads("s-wip"), 0); err != nil {
+		t.Fatal(err)
+	}
+	events := episodeEvents(t, db)
+	if len(events) != 1 {
+		t.Fatalf("events = %+v", events)
+	}
+	if events[0].FallbackUsed != model.HandoffFallbackNone || events[0].NotifyPersonIDs != "person-comp" {
+		t.Fatalf("recipients = fallback %q persons %q, want none and person-comp", events[0].FallbackUsed, events[0].NotifyPersonIDs)
+	}
+}
+
+func TestHandoffWatcherMixedAssigneesKeepAllPinned(t *testing.T) {
+	db := newForumDB(t)
+	migrateWatcherTables(t, db)
+	seedWatcherSettings(t, db)
+	seedNoAssigneeConfig(t, db, model.HandoffFallbackAdmin)
+	if err := db.Create(&model.UserMap{KitsuID: "person-linked", DiscordID: "discord-linked"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	insertTransition(t, db, "task-lay-1", "s-wip", "s-done")
+
+	payloads := []kitsu.MessagePayload{
+		watcherPayload("task-lay-1", "tt-layout", "Layout", "s-done", "Done", "person-layout"),
+		watcherPayload("task-comp-1", "tt-comp", "Compositing", "s-wip", "Work In Progress", "person-linked", "person-unlinked"),
+	}
+	watcher := HandoffWatcher{DB: db}
+	if _, err := watcher.WatchHandoffs(payloads, 0); err != nil {
+		t.Fatal(err)
+	}
+	events := episodeEvents(t, db)
+	if len(events) != 1 {
+		t.Fatalf("events = %+v", events)
+	}
+	if events[0].FallbackUsed != model.HandoffFallbackNone || events[0].NotifyPersonIDs != "person-linked,person-unlinked" {
+		t.Fatalf("recipients = fallback %q persons %q, want none and both pinned", events[0].FallbackUsed, events[0].NotifyPersonIDs)
+	}
+}
+
+func TestHandoffWatcherZeroAssigneesUseNoAssigneeFallback(t *testing.T) {
+	db := newForumDB(t)
+	migrateWatcherTables(t, db)
+	seedWatcherSettings(t, db)
+	seedNoAssigneeConfig(t, db, model.HandoffFallbackAdmin)
+	insertTransition(t, db, "task-lay-1", "s-wip", "s-done")
+
+	payloads := watcherPayloads("s-wip")
+	payloads[1].Assignees = nil
+	watcher := HandoffWatcher{DB: db}
+	if _, err := watcher.WatchHandoffs(payloads, 0); err != nil {
+		t.Fatal(err)
+	}
+	events := episodeEvents(t, db)
+	if len(events) != 1 {
+		t.Fatalf("events = %+v", events)
+	}
+	if events[0].FallbackUsed != model.HandoffFallbackAdmin || events[0].NotifyPersonIDs != "" {
+		t.Fatalf("recipients = fallback %q persons %q, want admin fallback with no pinned IDs", events[0].FallbackUsed, events[0].NotifyPersonIDs)
 	}
 }

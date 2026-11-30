@@ -210,6 +210,11 @@ func (w HandoffWatcher) fireEpisode(source kitsu.MessagePayload, transition mode
 			NotifyTaskTypeName: receiver.TaskType.TaskType.Name,
 		}
 		ids := assigneeIDs(receiver)
+		if !anyAssigneeLinked(w.DB, productionID, receiver) {
+			// Assignees with no Discord link cannot be pinged, so the event
+			// is handled like a task with nobody assigned.
+			ids = nil
+		}
 		switch {
 		case len(ids) > 0:
 			event.FallbackUsed = model.HandoffFallbackNone
@@ -257,6 +262,21 @@ func (w HandoffWatcher) fireEpisode(source kitsu.MessagePayload, transition mode
 		w.dropDoneMentionForSharedPerson(source, ids)
 	}
 	return fired, suppressed
+}
+
+// anyAssigneeLinked reports whether at least one assignee of the receiving
+// task resolves to a Discord user. It uses the same user-map lookup that the
+// forum recipients use for assignee mentions.
+func anyAssigneeLinked(db *gorm.DB, productionID string, receiver kitsu.MessagePayload) bool {
+	for _, person := range receiver.Assignees {
+		if person.IsBot || strings.TrimSpace(person.ID) == "" {
+			continue
+		}
+		if model.GetUserMapForProjectWithIdentity(db, productionID, person.ID, person.FullName, person.Email) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // dropDoneMentionForSharedPerson rewrites the source task's still-pending
