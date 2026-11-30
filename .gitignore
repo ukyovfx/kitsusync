@@ -41,6 +41,8 @@ tests.bat
 /data/*.db
 /data/sqlite.db
 /data/filebrowser.db
+# Data backups written by scripts/kitsusync-ctl.sh update
+/data-backup-*.tar.gz
 *.sqlite
 *.sqlite3
 *.db-shm
