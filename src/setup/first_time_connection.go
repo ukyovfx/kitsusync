@@ -185,7 +185,7 @@ func normalizedProductionNotificationLanguage(value string) string {
 }
 
 func renderWizardExecutionCard(lang string, r *http.Request, plan firstTimeConnectionPlan) string {
-	form := `<form id="wizard-execution-form" method="POST" action="` + html.EscapeString(withLang("/bot/setup", r)) + `"><input type="hidden" name="action" value="execute_production_connection"><input type="hidden" name="confirm_plan" value="yes"><input type="hidden" name="project_id" value="` + html.EscapeString(plan.Project.ID) + `"><input type="hidden" name="guild_id" value="` + html.EscapeString(plan.GuildID) + `"><input type="hidden" name="category_id" value="` + html.EscapeString(plan.CategoryID) + `"><input type="hidden" name="notification_language" value="` + html.EscapeString(normalizedProductionNotificationLanguage(plan.NotificationLanguage)) + `">` + repairInput(r) + `<noscript><div class="button-row"><a class="btn-ghost" href="` + html.EscapeString(setupWizardURL(r, 5, plan.Project.ID, plan.GuildID, true)) + `">` + html.EscapeString(tr(lang, "wizard.back_to_review")) + `</a><button class="btn" type="submit">` + html.EscapeString(tr(lang, "wizard.execute")) + `</button></div></noscript></form>`
+	form := `<form id="wizard-execution-form" method="POST" action="` + html.EscapeString(withLang("/bot/setup", r)) + `"><input type="hidden" name="action" value="execute_production_connection"><input type="hidden" name="confirm_plan" value="yes"><input type="hidden" name="project_id" value="` + html.EscapeString(plan.Project.ID) + `"><input type="hidden" name="guild_id" value="` + html.EscapeString(plan.GuildID) + `"><input type="hidden" name="category_id" value="` + html.EscapeString(plan.CategoryID) + `"><input type="hidden" name="notification_language" value="` + html.EscapeString(normalizedProductionNotificationLanguage(plan.NotificationLanguage)) + `">` + repairInput(r) + `<noscript><div class="button-row"><a class="btn-ghost" href="` + html.EscapeString(setupWizardURL(r, wizardStepReview, plan.Project.ID, plan.GuildID, true)) + `">` + html.EscapeString(tr(lang, "wizard.back_to_review")) + `</a><button class="btn" type="submit">` + html.EscapeString(tr(lang, "wizard.execute")) + `</button></div></noscript></form>`
 	targets := `<dl class="wizard-connection-summary"><div><dt>` + html.EscapeString(tr(lang, "wizard.production_summary")) + `</dt><dd>` + html.EscapeString(plan.Project.Name) + `</dd></div><div><dt>` + html.EscapeString(tr(lang, "wizard.server_summary")) + `</dt><dd>` + html.EscapeString(firstTimeGuildName(lang, plan.GuildName)) + `</dd></div><div><dt>` + html.EscapeString(tr(lang, "wizard.area_summary")) + `</dt><dd>` + html.EscapeString(KitsuSyncCategoryName(plan.Project.Name)) + `</dd></div></dl>`
 	return `<section class="section-card glass" aria-labelledby="wizard-execute-title" role="status" aria-live="polite"><h2 id="wizard-execute-title">` + html.EscapeString(tr(lang, "wizard.execute_title")) + `</h2><p class="hint">` + html.EscapeString(tr(lang, "wizard.execute_hint")) + `</p>` + targets + `<p class="field-help">` + html.EscapeString(tr(lang, "wizard.execute_started")) + `</p>` + form + `<script>(function(){var form=document.getElementById('wizard-execution-form');if(form){form.submit();}})();</script></section>`
 }
@@ -196,7 +196,7 @@ func renderFirstTimeExecutionError(lang string, r *http.Request, message string)
 	guildID := strings.TrimSpace(r.FormValue("guild_id"))
 	backURL := withLang("/bot/setup", r)
 	if projectID != "" && guildID != "" {
-		backURL = setupWizardURL(r, 5, projectID, guildID, true)
+		backURL = setupWizardURL(r, wizardStepReview, projectID, guildID, true)
 	}
 	body := `<section class="section-card glass" role="alert" aria-live="assertive"><h2>` + html.EscapeString(tr(lang, "wizard.execute_title")) + `</h2><p class="state-explanation">` + messageHTML + `</p><div class="button-row"><a class="btn-ghost" href="` + html.EscapeString(backURL) + `">` + html.EscapeString(tr(lang, "wizard.back_to_review")) + `</a></div></section>`
 	return adminPage(lang, tr(lang, "wizard.execute_title"), r, renderWizardFrame(lang, 6, body))
@@ -300,6 +300,11 @@ func handleFirstTimeConnectionAction(w http.ResponseWriter, r *http.Request, lan
 	action := strings.TrimSpace(r.FormValue("action"))
 	if action != "prepare_production_connection" && action != "execute_production_connection" {
 		return false
+	}
+	// The task-status step is required before a Production can be prepared or connected.
+	if !studioStatusAssignmentSaved(db) {
+		fmt.Fprint(w, renderFirstTimeExecutionError(lang, r, t(lang, "先にタスクステータスの割り当てを保存してください。", "Save the task status assignment before connecting the Production.")))
+		return true
 	}
 	if action == "prepare_production_connection" {
 		plan, err := validateFirstTimeConnectionRequest(r, kitsuHost, botToken, db)

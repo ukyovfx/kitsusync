@@ -145,12 +145,29 @@ func AdminIndexWithRuntime(db *gorm.DB, runtimeHealthy func() bool) http.Handler
 		projects := model.ListProjects(db)
 		allWebhooks := model.ListAllProjectWebhooks(db)
 
+		// Forum Productions are counted from their forum routes; webhook rows
+		// only describe Productions without forum settings.
+		forumSettings := make(map[string]model.ProductionForumSettings)
+		for _, proj := range projects {
+			settings, ok, err := model.LoadProductionForumSettings(db, proj.KitsuProjectID)
+			if err != nil {
+				slog.Warn("dashboard forum settings could not be read", "production_id", proj.KitsuProjectID, "err", err)
+				continue
+			}
+			if ok {
+				forumSettings[proj.KitsuProjectID] = settings
+			}
+		}
+
 		type projectStats struct {
 			channelCount int
 			webhookCount int
 		}
 		pStats := make(map[string]projectStats)
 		for _, wh := range allWebhooks {
+			if _, isForum := forumSettings[wh.KitsuProjectID]; isForum {
+				continue
+			}
 			ps := pStats[wh.KitsuProjectID]
 			if wh.DiscordChannelID != "" {
 				ps.channelCount++
@@ -160,11 +177,27 @@ func AdminIndexWithRuntime(db *gorm.DB, runtimeHealthy func() bool) http.Handler
 			}
 			pStats[wh.KitsuProjectID] = ps
 		}
+		for productionID, settings := range forumSettings {
+			pStats[productionID] = projectStats{channelCount: len(forumRouteChannels(settings)), webhookCount: len(settings.Routes)}
+		}
 
 		projectCount := len(projects)
 		allTaskTypes := kitsu.GetTaskTypes().Each
 		projectsWithUnassigned := 0
 		for _, proj := range projects {
+			if settings, isForum := forumSettings[proj.KitsuProjectID]; isForum {
+				routed := make(map[string]bool, len(settings.Routes))
+				for _, route := range settings.Routes {
+					routed[route.TaskTypeID] = true
+				}
+				for _, taskType := range allTaskTypes {
+					if !routed[taskType.ID] {
+						projectsWithUnassigned++
+						break
+					}
+				}
+				continue
+			}
 			assigned := map[string]bool{}
 			for _, wh := range allWebhooks {
 				if wh.KitsuProjectID == proj.KitsuProjectID && strings.TrimSpace(wh.TaskType) != "" {
@@ -642,17 +675,42 @@ type connectedProductionChannelDeleteExecution struct {
 	ConnectionError     string
 }
 
+// storedChannelRef is one Discord channel reference a Production stored, with
+// the channel name it was stored under (empty when none was stored).
+type storedChannelRef struct {
+	ChannelID string
+	Name      string
+}
+
 func buildConnectedProductionChannelCandidates(webhooks []model.ProjectWebhook) []connectedProductionChannelCandidate {
-	byID := map[string]map[string]bool{}
+	refs := make([]storedChannelRef, 0, len(webhooks))
 	for _, wh := range webhooks {
-		channelID := strings.TrimSpace(wh.DiscordChannelID)
+		refs = append(refs, storedChannelRef{ChannelID: wh.DiscordChannelID, Name: wh.ChannelName})
+	}
+	return buildStoredChannelCandidates(refs)
+}
+
+// buildConnectedProductionForumCandidates turns a Production's forum routes
+// into deletion candidates: one per forum channel ID the routes store.
+func buildConnectedProductionForumCandidates(routes []model.ProductionForumRoute) []connectedProductionChannelCandidate {
+	refs := make([]storedChannelRef, 0, len(routes))
+	for _, route := range routes {
+		refs = append(refs, storedChannelRef{ChannelID: route.ForumChannelID, Name: route.ForumChannelName})
+	}
+	return buildStoredChannelCandidates(refs)
+}
+
+func buildStoredChannelCandidates(refs []storedChannelRef) []connectedProductionChannelCandidate {
+	byID := map[string]map[string]bool{}
+	for _, ref := range refs {
+		channelID := strings.TrimSpace(ref.ChannelID)
 		if channelID == "" {
 			continue
 		}
 		if _, ok := byID[channelID]; !ok {
 			byID[channelID] = map[string]bool{}
 		}
-		channelName := strings.TrimSpace(wh.ChannelName)
+		channelName := strings.TrimSpace(ref.Name)
 		if channelName != "" {
 			byID[channelID][channelName] = true
 		}
@@ -816,6 +874,113 @@ func validateConnectedProductionChannelCandidates(lang string, project model.Pro
 	return deletable, skipped, summary, checks
 }
 
+// discordGuildForumChannelType is Discord's channel type for a forum channel.
+const discordGuildForumChannelType = 15
+
+// validateConnectedProductionForumCandidates checks forum channel candidates
+// against the current guild. A candidate is verified only when it is a forum
+// channel in this guild, and it is not also referenced by another Production.
+// The candidates are this Production's own stored route channel IDs, so the
+// exact route match is the ownership proof; the recorded category is not
+// needed to identify them. Anything unverifiable is skipped with a reason.
+func validateConnectedProductionForumCandidates(lang string, project model.Project, effectiveGuildID, botToken string, allRoutes []model.ProductionForumRoute, candidates []connectedProductionChannelCandidate) ([]connectedProductionChannelValidationResult, []connectedProductionChannelValidationResult, string, []string) {
+	checks := []string{
+		t(lang, "保存済み forum channel が現在の guild channel list に存在する", "Stored forum channel exists in the current guild channel list"),
+		t(lang, "現在の channel type が forum channel である", "Current channel type is forum channel"),
+		t(lang, "同じ forum channel ID が他 production から参照されていない", "Forum channel ID is not referenced by another production"),
+	}
+	results := make([]connectedProductionChannelValidationResult, 0, len(candidates))
+	for _, candidate := range candidates {
+		results = append(results, connectedProductionChannelValidationResult{
+			ChannelID:   candidate.ChannelID,
+			StoredNames: append([]string(nil), candidate.StoredNames...),
+		})
+	}
+	if len(results) == 0 {
+		return nil, nil, "", nil
+	}
+	skipAll := func(reason string, summary string) ([]connectedProductionChannelValidationResult, []connectedProductionChannelValidationResult, string, []string) {
+		for i := range results {
+			results[i].Reason = reason
+		}
+		return nil, results, summary, checks
+	}
+
+	effectiveGuildID = strings.TrimSpace(effectiveGuildID)
+	if effectiveGuildID == "" {
+		return skipAll(t(lang, "Skip: この production には有効な Discord guild ID がありません。", "Skipped: no Discord guild ID is configured for this production."), t(lang, "有効な Discord guild ID がないため、forum channel を検証できませんでした。", "Forum channel validation could not run because this production has no effective Discord guild ID."))
+	}
+	trimmedToken := strings.TrimSpace(botToken)
+	if trimmedToken == "" {
+		return skipAll(t(lang, "Skip: 検証に使う Discord bot token がありません。", "Skipped: Discord bot token is not available for validation."), t(lang, "この runtime では Discord bot token が利用できないため、forum channel を照合できませんでした。", "Forum channel validation could not contact Discord because the bot token is unavailable in this runtime."))
+	}
+
+	body, status, err := botDo("GET", discordAPI+"/guilds/"+url.PathEscape(effectiveGuildID)+"/channels", nil, trimmedToken)
+	if err != nil {
+		slog.Warn("Connected production forum channel list check failed", "guild_id", effectiveGuildID, "error_class", connectionErrorClass(err), "err", err)
+		return skipAll(t(lang, "Skip: Discord から guild channel list を取得できませんでした。", "Skipped: failed to read the guild channel list from Discord."), t(lang, "Discord から現在の guild channel list を取得できず、forum channel を検証できませんでした。", "Forum channel validation could not read the current guild channel list from Discord."))
+	}
+	if status != http.StatusOK {
+		return skipAll(fmt.Sprintf(t(lang, "Skip: guild channel list 取得時に Discord が HTTP %d を返しました。", "Skipped: Discord returned HTTP %d while listing guild channels."), status), fmt.Sprintf(t(lang, "Discord から現在の guild channel list を取得できず、forum channel を検証できませんでした (HTTP %d)。", "Forum channel validation could not read the current guild channel list from Discord (HTTP %d)."), status))
+	}
+
+	var guildChannels []struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+		Type int    `json:"type"`
+	}
+	if err := json.Unmarshal(body, &guildChannels); err != nil {
+		return skipAll(t(lang, "Skip: Discord channel list の応答を解析できませんでした。", "Skipped: Discord channel list response could not be parsed."), t(lang, "Discord が返した guild channel list を解析できず、forum channel を検証できませんでした。", "Forum channel validation could not parse the guild channel list returned by Discord."))
+	}
+	channelsByID := make(map[string]struct {
+		Name string
+		Type int
+	}, len(guildChannels))
+	for _, ch := range guildChannels {
+		channelsByID[strings.TrimSpace(ch.ID)] = struct {
+			Name string
+			Type int
+		}{Name: strings.TrimSpace(ch.Name), Type: ch.Type}
+	}
+
+	otherProductionRefs := map[string]bool{}
+	for _, route := range allRoutes {
+		if strings.TrimSpace(route.ProductionID) == project.KitsuProjectID {
+			continue
+		}
+		if channelID := strings.TrimSpace(route.ForumChannelID); channelID != "" {
+			otherProductionRefs[channelID] = true
+		}
+	}
+
+	deletable := make([]connectedProductionChannelValidationResult, 0, len(results))
+	skipped := make([]connectedProductionChannelValidationResult, 0)
+	for _, result := range results {
+		current, ok := channelsByID[result.ChannelID]
+		if !ok {
+			result.Reason = t(lang, "Skip: 現在の guild channel list にこの forum channel が見つかりません。", "Skipped: current forum channel was not found in the guild channel list.")
+			skipped = append(skipped, result)
+			continue
+		}
+		result.CurrentName = current.Name
+		result.CurrentType = current.Type
+		if current.Type != discordGuildForumChannelType {
+			result.Reason = fmt.Sprintf(t(lang, "Skip: 現在の channel type は %d で、期待する forum channel type %d ではありません。", "Skipped: current channel type is %d, not the expected forum channel type %d."), current.Type, discordGuildForumChannelType)
+			skipped = append(skipped, result)
+			continue
+		}
+		if otherProductionRefs[result.ChannelID] {
+			result.Reason = t(lang, "Skip: 同じ forum channel ID が他 production からも参照されています。", "Skipped: the same forum channel ID is also referenced by another production.")
+			skipped = append(skipped, result)
+			continue
+		}
+		deletable = append(deletable, result)
+	}
+
+	summary := fmt.Sprintf(t(lang, "保存済み forum channel %d 件を現在の Discord guild state と照合しました。", "Validated %d stored forum channel(s) against the current Discord guild state."), len(results))
+	return deletable, skipped, summary, checks
+}
+
 func isDiscordNotFoundDeleteError(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "HTTP 404 Not Found")
 }
@@ -854,6 +1019,7 @@ func safeDeleteOperationMessage(lang, stage string, err error) string {
 
 var (
 	strongDeleteValidateCandidates = validateConnectedProductionChannelCandidates
+	strongDeleteForumValidate      = validateConnectedProductionForumCandidates
 	strongDeleteChannelDelete      = DeleteChannel
 	strongDeleteConnectionCleanup  = deleteProjectConnectionOnlyForMutation
 	strongDeleteInspectWebhook     = inspectRoutingWebhook
@@ -952,6 +1118,30 @@ func listStrongDeleteWebhookInventory(db *gorm.DB, productionID string) ([]model
 	return all, production, nil
 }
 
+// listStrongDeleteForumInventory returns every forum route (all Productions, for
+// the cross-Production reference check) and this Production's forum routes.
+func listStrongDeleteForumInventory(db *gorm.DB, productionID string) ([]model.ProductionForumRoute, []model.ProductionForumRoute, error) {
+	if db == nil || strings.TrimSpace(productionID) == "" {
+		return nil, nil, gorm.ErrInvalidData
+	}
+	// Like DeleteProductionOperationalState, a database without the forum table
+	// has no forum routes to delete.
+	if !db.Migrator().HasTable(&model.ProductionForumRoute{}) {
+		return nil, nil, nil
+	}
+	var all []model.ProductionForumRoute
+	if err := db.Order("production_id asc, id asc").Find(&all).Error; err != nil {
+		return nil, nil, err
+	}
+	production := make([]model.ProductionForumRoute, 0, len(all))
+	for _, route := range all {
+		if route.ProductionID == productionID {
+			production = append(production, route)
+		}
+	}
+	return all, production, nil
+}
+
 func recoverableStrongDeleteTargets(db *gorm.DB, project model.Project, channelID string, webhooks []model.ProjectWebhook, allWebhooks []model.ProjectWebhook, token string) ([]model.ManagedChannelDeletionTarget, bool) {
 	targets := make([]model.ManagedChannelDeletionTarget, 0)
 	rows := make([]model.ProjectWebhook, 0)
@@ -1009,6 +1199,10 @@ func executeConnectedProductionStrongDelete(lang string, project model.Project, 
 		effectiveGuildID = strings.TrimSpace(project.DiscordGuildID)
 	}
 	allWebhooks, webhooks, inventoryErr := listStrongDeleteWebhookInventory(db, project.KitsuProjectID)
+	var allForumRoutes, forumRoutes []model.ProductionForumRoute
+	if inventoryErr == nil {
+		allForumRoutes, forumRoutes, inventoryErr = listStrongDeleteForumInventory(db, project.KitsuProjectID)
+	}
 	if inventoryErr != nil {
 		result := connectedProductionChannelDeleteExecution{ConnectionError: safeDeleteOperationMessage(lang, "database_cleanup", inventoryErr)}
 		finishFailedMutation(&result)
@@ -1115,9 +1309,36 @@ func executeConnectedProductionStrongDelete(lang string, project model.Project, 
 		result.DeletedWebhookCount += len(webhookTargetsByChannel[candidate.ChannelID])
 	}
 
+	// Legacy issues are counted before forum candidates are appended, so the
+	// legacy webhook lane keeps its own accounting.
+	legacyIssues := len(result.Failed) + len(result.Skipped) + len(result.CleanupWarnings)
+	forumCandidates := buildConnectedProductionForumCandidates(forumRoutes)
+	forumDeletable, forumSkipped, forumSummary, forumChecks := strongDeleteForumValidate(lang, project, effectiveGuildID, botToken, allForumRoutes, forumCandidates)
+	if forumSummary != "" {
+		result.ValidationSummary = strings.TrimSpace(result.ValidationSummary + " " + forumSummary)
+		result.Checks = append(result.Checks, forumChecks...)
+	}
+	forumIssues := len(forumSkipped)
+	result.Skipped = append(result.Skipped, forumSkipped...)
+	for _, candidate := range forumDeletable {
+		if err := strongDeleteChannelDelete(candidate.ChannelID, botToken); err != nil {
+			failed := candidate
+			failed.Reason = safeDeleteOperationMessage(lang, "channel_delete", err)
+			result.Failed = append(result.Failed, failed)
+			forumIssues++
+			continue
+		}
+		result.Deleted = append(result.Deleted, candidate)
+	}
+
 	categoryID := strings.TrimSpace(project.DiscordCategoryID)
 	result.CategoryDeleted = categoryID == ""
-	canRemoveConnection := len(result.Failed) == 0 && len(result.Skipped) == 0 && len(result.CleanupWarnings) == 0
+	// Every forum candidate must be deleted. A legacy webhook-lane leftover only
+	// stays reported (Skipped/Failed) and no longer blocks the connection cleanup
+	// on a forum-era Production; it still blocks when a cleanup warning exists
+	// or when the Production has no forum resources to prove the teardown.
+	legacyTolerated := len(forumCandidates) > 0 && len(result.CleanupWarnings) == 0
+	canRemoveConnection := forumIssues == 0 && (legacyIssues == 0 || legacyTolerated)
 	if categoryID != "" && !canRemoveConnection {
 		result.CategoryError = t(lang, "管理対象チャンネルの削除が未完了のため、カテゴリ削除を保留しました。", "Category deletion was deferred because managed channel cleanup is incomplete.")
 	}
@@ -1154,6 +1375,14 @@ func executeConnectedProductionStrongDelete(lang string, project model.Project, 
 	return result
 }
 
+// strongDeleteRemovedNothing reports whether the delete left both the Discord
+// side and the KitsuSync connection untouched, so result pages must not claim
+// that anything was removed.
+func strongDeleteRemovedNothing(project model.Project, result connectedProductionChannelDeleteExecution) bool {
+	categoryRemoved := result.CategoryDeleted && strings.TrimSpace(project.DiscordCategoryID) != ""
+	return !result.ConnectionDeleted && len(result.Deleted) == 0 && result.DeletedWebhookCount == 0 && !categoryRemoved
+}
+
 func renderConnectedProductionStrongDeleteResultPage(lang string, r *http.Request, project model.Project, result connectedProductionChannelDeleteExecution) string {
 	renderList := func(items []connectedProductionChannelValidationResult, includeReason bool) string {
 		if len(items) == 0 {
@@ -1184,6 +1413,9 @@ func renderConnectedProductionStrongDeleteResultPage(lang string, r *http.Reques
 		statusLabel = t(lang, "\u4e00\u90e8\u78ba\u8a8d\u304c\u5fc5\u8981\u3067\u3059", "Review required")
 		statusClass = "warn"
 		summary = t(lang, "\u524a\u9664\u306f\u5b9f\u884c\u3057\u307e\u3057\u305f\u304c\u3001\u4e00\u90e8\u306e\u78ba\u8a8d\u304c\u6b8b\u3063\u3066\u3044\u307e\u3059\u3002", "Delete was attempted, but some review notes remain.")
+		if strongDeleteRemovedNothing(project, result) {
+			summary = t(lang, "Discord\u5074\u3082KitsuSync\u306e\u9023\u643a\u72b6\u614b\u3082\u524a\u9664\u3055\u308c\u3066\u3044\u307e\u305b\u3093\u3002\u7406\u7531\u306f\u4e0b\u306e\u78ba\u8a8d\u3092\u898b\u3066\u304f\u3060\u3055\u3044\u3002", "Nothing was removed from Discord or KitsuSync. See the review notes below for the reason.")
+		}
 	}
 
 	completionBody, completionStatusClass, completionStatusLabel, completionSummary := renderConnectedProductionCompletionAction(lang, project, result)
@@ -2734,6 +2966,10 @@ func BotHandlerWithRuntime(db *gorm.DB, kitsuReconnect func(), runtimeHealthy fu
 					return
 				}
 				writeAdminMutationAudit(db, r, "save_status_roles", "", "", "", "studio_status_roles", true, "")
+				if r.FormValue("return_to") == wizardReturnToSetup {
+					http.Redirect(w, r, setupWizardURL(r, wizardStepStatuses, "", "", false)+"&msg=saved", http.StatusSeeOther)
+					return
+				}
 				http.Redirect(w, r, withLang("/bot/admin/bot/statuses", r)+"&msg=saved", http.StatusSeeOther)
 				return
 			}

@@ -2721,7 +2721,7 @@ func renderIANewConnection(w http.ResponseWriter, r *http.Request, db *gorm.DB) 
 		projects, projectsErr := setupKitsuProjects(db)
 		requestedProjectID := strings.TrimSpace(r.URL.Query().Get("project"))
 		requestedStep := strings.TrimSpace(r.URL.Query().Get("wizard_step"))
-		if requestedProjectID != "" && (requestedStep == "3" || requestedStep == "4") {
+		if requestedProjectID != "" && (requestedStep == strconv.Itoa(wizardStepServer) || requestedStep == strconv.Itoa(wizardStepPlan)) {
 			selected := wizardProject(projects, requestedProjectID)
 			if selected.ID != "" && (model.FindProjectByKitsuID(db, selected.ID) == nil || productionRepairMode(r)) {
 				updateWizardState(r, func(state *wizardState) {
@@ -2734,7 +2734,7 @@ func renderIANewConnection(w http.ResponseWriter, r *http.Request, db *gorm.DB) 
 		}
 		step := wizardStep(r, botToken, db, projectIDFromRequest(r), strings.TrimSpace(r.URL.Query().Get("plan_guild")))
 		if r.URL.Query().Get("wizard") == "complete" && sharedBotRuntimeReadiness(db, kitsuHost, botToken).OverallReady {
-			step = 7
+			step = wizardStepComplete
 		}
 		if productionRepairMode(r) {
 			updateWizardState(r, func(state *wizardState) { state.Repair = true })
@@ -2775,15 +2775,22 @@ func wizardStep(r *http.Request, botToken string, db *gorm.DB, projectID, guildI
 	if !ready {
 		return 1
 	}
-	maxAllowed := 2
+	// The task-status step must be saved before any Production step is reachable.
+	if !studioStatusAssignmentSaved(db) {
+		if strings.TrimSpace(r.URL.Query().Get("wizard_step")) == "1" {
+			return 1
+		}
+		return wizardStepStatuses
+	}
+	maxAllowed := wizardStepProduction
 	if projectID != "" {
-		maxAllowed = 3
+		maxAllowed = wizardStepServer
 		if guildID != "" {
-			maxAllowed = 7
+			maxAllowed = wizardStepComplete
 		}
 	}
 	if r.URL.Query().Get("action") == "review" {
-		return 5
+		return wizardStepReview
 	}
 	if raw := strings.TrimSpace(r.URL.Query().Get("wizard_step")); raw != "" {
 		if n, err := strconv.Atoi(raw); err == nil && n >= 1 && n <= maxAllowed {
@@ -2791,12 +2798,12 @@ func wizardStep(r *http.Request, botToken string, db *gorm.DB, projectID, guildI
 		}
 	}
 	if projectID == "" {
-		return 2
+		return wizardStepProduction
 	}
 	if guildID == "" {
-		return 3
+		return wizardStepServer
 	}
-	return 4
+	return wizardStepPlan
 }
 
 func setupWizardURL(r *http.Request, step int, projectID, guildID string, review bool) string {
@@ -2843,25 +2850,30 @@ func renderSetupWizard(lang string, r *http.Request, db *gorm.DB, projects []Kit
 	if step > 1 && !readiness.PrerequisitesReady {
 		step = 1
 	}
-	if step >= 3 {
+	if step > wizardStepStatuses && !studioStatusAssignmentSaved(db) {
+		step = wizardStepStatuses
+	}
+	if step >= wizardStepServer {
 		selected := wizardProject(projects, projectID)
 		if selected.ID == "" || model.FindProjectByKitsuID(db, projectID) != nil && !productionRepairMode(r) {
-			step = 2
+			step = wizardStepProduction
 		}
 	}
 	body := `<div class="section-stack"><section class="section-card glass"><p class="hint">` + esc(tr(lang, "wizard.description")) + `</p>` + renderSetupSteps(lang, step, true) + `</section>`
 	switch step {
 	case 1:
 		body += renderWizardPrerequisitesShared(lang, r, readiness)
-	case 2:
+	case wizardStepStatuses:
+		body += renderWizardStatuses(lang, r, db)
+	case wizardStepProduction:
 		body += renderWizardProductionLocalized(lang, r, db, projects, projectsErr)
-	case 3:
+	case wizardStepServer:
 		body += renderWizardServer(lang, r, botToken, projectID)
-	case 4, 5:
-		body += renderWizardPlan(lang, r, db, botToken, projects, projectID, guildID, step == 5)
-	case 6:
-		body += `<section class="section-card glass" role="status" aria-live="polite"><h2>` + esc(tr(lang, "wizard.execute_title")) + `</h2><p class="hint">` + esc(tr(lang, "wizard.execute_hint")) + `</p><a class="btn" href="` + esc(setupWizardURL(r, 5, projectID, guildID, true)) + `">` + esc(tr(lang, "wizard.back_to_review")) + `</a></section>`
-	case 7:
+	case wizardStepPlan, wizardStepReview:
+		body += renderWizardPlan(lang, r, db, botToken, projects, projectID, guildID, step == wizardStepReview)
+	case wizardStepExecute:
+		body += `<section class="section-card glass" role="status" aria-live="polite"><h2>` + esc(tr(lang, "wizard.execute_title")) + `</h2><p class="hint">` + esc(tr(lang, "wizard.execute_hint")) + `</p><a class="btn" href="` + esc(setupWizardURL(r, wizardStepReview, projectID, guildID, true)) + `">` + esc(tr(lang, "wizard.back_to_review")) + `</a></section>`
+	case wizardStepComplete:
 		body += renderWizardComplete(lang, r, db, projectID)
 	}
 	return body + `</div>`
@@ -2887,7 +2899,7 @@ func renderWizardPrerequisitesShared(lang string, r *http.Request, readiness Sha
 	if !readiness.PrerequisitesReady {
 		body += `<p class="state-explanation" role="status" aria-live="polite">` + esc(view.Hint) + `</p><a class="btn" href="` + esc(view.ActionURL) + `">` + esc(view.ActionLabel) + `</a>`
 	} else {
-		body += `<p class="state-explanation" role="status" aria-live="polite">` + esc(t(lang, "接続の前提条件が整いました。プロダクションを選択できます。", "Connection prerequisites are ready. Select a Production to continue.")) + `</p><a class="btn" href="` + esc(setupWizardURL(r, 2, "", "", false)) + `">` + esc(t(lang, "次へ", "Next")) + `</a>`
+		body += `<p class="state-explanation" role="status" aria-live="polite">` + esc(t(lang, "接続の前提条件が整いました。次にタスクステータスを割り当てます。", "Connection prerequisites are ready. Next, assign the task statuses.")) + `</p><a class="btn" href="` + esc(setupWizardURL(r, wizardStepStatuses, "", "", false)) + `">` + esc(t(lang, "次へ", "Next")) + `</a>`
 	}
 	return body + `</section>`
 }
@@ -2916,7 +2928,7 @@ func renderWizardProductionLocalized(lang string, r *http.Request, db *gorm.DB, 
 		}
 		options.WriteString(`<option value="` + esc(p.ID) + `"` + disabled + `>` + esc(label) + `</option>`)
 	}
-	if r.URL.Query().Get("wizard_step") == "3" {
+	if r.URL.Query().Get("wizard_step") == strconv.Itoa(wizardStepServer) {
 		projectID := strings.TrimSpace(r.URL.Query().Get("project"))
 		switch {
 		case projectID == "":
@@ -2936,7 +2948,7 @@ func renderWizardProductionLocalized(lang string, r *http.Request, db *gorm.DB, 
 			}
 		}
 	}
-	return `<section class="section-card glass" aria-labelledby="wizard-production-title"><h2 id="wizard-production-title">` + esc(tr(lang, "wizard.production_title")) + `</h2>` + errorMessage + `<form method="GET" class="section-stack"><input type="hidden" name="wizard_step" value="3"><input type="hidden" name="lang" value="` + esc(lang) + `">` + repairInput(r) + `<label for="wizard-production">` + esc(tr(lang, "wizard.production_label")) + `</label><select id="wizard-production" name="project" required aria-describedby="wizard-production-help">` + options.String() + `</select><p id="wizard-production-help" class="field-help">` + esc(tr(lang, "wizard.production_help")) + `</p><div class="button-row"><a class="btn-ghost" href="` + esc(setupWizardURL(r, 1, "", "", false)) + `">` + esc(tr(lang, "wizard.back")) + `</a><button class="btn" type="submit">` + esc(tr(lang, "wizard.next")) + `</button></div></form></section>`
+	return `<section class="section-card glass" aria-labelledby="wizard-production-title"><h2 id="wizard-production-title">` + esc(tr(lang, "wizard.production_title")) + `</h2>` + errorMessage + `<form method="GET" class="section-stack"><input type="hidden" name="wizard_step" value="` + strconv.Itoa(wizardStepServer) + `"><input type="hidden" name="lang" value="` + esc(lang) + `">` + repairInput(r) + `<label for="wizard-production">` + esc(tr(lang, "wizard.production_label")) + `</label><select id="wizard-production" name="project" required aria-describedby="wizard-production-help">` + options.String() + `</select><p id="wizard-production-help" class="field-help">` + esc(tr(lang, "wizard.production_help")) + `</p><div class="button-row"><a class="btn-ghost" href="` + esc(setupWizardURL(r, wizardStepStatuses, "", "", false)) + `">` + esc(tr(lang, "wizard.back")) + `</a><button class="btn" type="submit">` + esc(tr(lang, "wizard.next")) + `</button></div></form></section>`
 }
 
 func renderWizardServer(lang string, r *http.Request, botToken, projectID string) string {
@@ -2956,14 +2968,14 @@ func renderWizardServer(lang string, r *http.Request, botToken, projectID string
 		default:
 			message = `<p class="state-explanation" role="status" aria-live="polite">` + esc(t(lang, "参加中のDiscordサーバーが見つかりませんでした。Botをサーバーに招待してから再試行してください。", "No Discord servers were found. Invite the Bot to a server and try again.")) + `</p>`
 		}
-		return `<section class="section-card glass" aria-labelledby="wizard-server-title"><h2 id="wizard-server-title">` + esc(tr(lang, "wizard.server_title")) + `</h2>` + message + `<div class="button-row"><a class="btn-ghost" href="` + esc(setupWizardURL(r, 2, projectID, "", false)) + `">` + esc(tr(lang, "wizard.back")) + `</a><a class="btn" href="` + esc(withLang("/bot/admin/bot", r)) + `">` + esc(tr(lang, "ia.bot_connection")) + `</a></div></section>`
+		return `<section class="section-card glass" aria-labelledby="wizard-server-title"><h2 id="wizard-server-title">` + esc(tr(lang, "wizard.server_title")) + `</h2>` + message + `<div class="button-row"><a class="btn-ghost" href="` + esc(setupWizardURL(r, wizardStepProduction, projectID, "", false)) + `">` + esc(tr(lang, "wizard.back")) + `</a><a class="btn" href="` + esc(withLang("/bot/admin/bot", r)) + `">` + esc(tr(lang, "ia.bot_connection")) + `</a></div></section>`
 	}
 	var options strings.Builder
 	options.WriteString(`<option value="">` + esc(tr(lang, "wizard.select_server")) + `</option>`)
 	for _, guild := range guilds {
 		options.WriteString(`<option value="` + esc(guild.ID) + `">` + esc(guild.Name) + `</option>`)
 	}
-	return `<section class="section-card glass" aria-labelledby="wizard-server-title"><h2 id="wizard-server-title">` + esc(tr(lang, "wizard.server_title")) + `</h2><form method="GET" class="section-stack"><input type="hidden" name="wizard_step" value="4"><input type="hidden" name="project" value="` + esc(projectID) + `"><input type="hidden" name="lang" value="` + esc(lang) + `">` + repairInput(r) + `<label for="wizard-server">` + esc(tr(lang, "wizard.server_label")) + `</label><select id="wizard-server" name="plan_guild" required>` + options.String() + `</select><p class="field-help">` + esc(tr(lang, "wizard.server_help")) + `</p><div class="button-row"><a class="btn-ghost" href="` + esc(setupWizardURL(r, 2, projectID, "", false)) + `">` + esc(tr(lang, "wizard.back")) + `</a><button class="btn" type="submit">` + esc(tr(lang, "wizard.next")) + `</button></div></form></section>`
+	return `<section class="section-card glass" aria-labelledby="wizard-server-title"><h2 id="wizard-server-title">` + esc(tr(lang, "wizard.server_title")) + `</h2><form method="GET" class="section-stack"><input type="hidden" name="wizard_step" value="` + strconv.Itoa(wizardStepPlan) + `"><input type="hidden" name="project" value="` + esc(projectID) + `"><input type="hidden" name="lang" value="` + esc(lang) + `">` + repairInput(r) + `<label for="wizard-server">` + esc(tr(lang, "wizard.server_label")) + `</label><select id="wizard-server" name="plan_guild" required>` + options.String() + `</select><p class="field-help">` + esc(tr(lang, "wizard.server_help")) + `</p><div class="button-row"><a class="btn-ghost" href="` + esc(setupWizardURL(r, wizardStepProduction, projectID, "", false)) + `">` + esc(tr(lang, "wizard.back")) + `</a><button class="btn" type="submit">` + esc(tr(lang, "wizard.next")) + `</button></div></form></section>`
 }
 
 func wizardProject(projects []KitsuProject, id string) KitsuProject {
@@ -3043,7 +3055,7 @@ func renderWizardPlan(lang string, r *http.Request, db *gorm.DB, botToken string
 		staleNotice = `<p class="field-help" role="status">` + esc(guildChannelStaleNoticeText(lang, view.rateLimited)) + `</p>` + refetchButton
 	}
 	languageControl := `<div class="wizard-notification-language"><label for="wizard-notification-language">` + esc(t(lang, "Discord通知の言語", "Discord notification language")) + `</label><select id="wizard-notification-language" name="notification_language"><option value="ja"` + selectedAttr(notificationLanguage == "ja") + `>` + esc(t(lang, "日本語", "Japanese")) + `</option><option value="en"` + selectedAttr(notificationLanguage == "en") + `>English</option></select><p class="field-help">` + esc(t(lang, "このProductionの今後のDiscord通知に使う言語です。管理画面の言語とは別に設定できます。", "Used for future Discord notifications for this Production. It is independent of the admin UI language.")) + `</p></div>`
-	return `<section class="section-card glass wizard-plan-card" aria-labelledby="wizard-plan-title"><div class="page-heading"><div><h2 id="wizard-plan-title">` + esc(tr(lang, "wizard.plan_title")) + `</h2><p class="hint">` + esc(tr(lang, "wizard.plan_hint")) + `</p></div></div><form method="GET" class="wizard-plan-form" action="/bot/setup"><input type="hidden" name="project" value="` + esc(project.ID) + `"><input type="hidden" name="plan_guild" value="` + esc(guildID) + `"><input type="hidden" name="lang" value="` + esc(lang) + `">` + repairInput(r) + staleNotice + `<label for="wizard-plan-category">` + esc(t(lang, "Discordカテゴリ", "Discord category")) + `</label><select id="wizard-plan-category" name="plan_category">` + categoryOptions + `</select><p class="field-help">` + esc(t(lang, "既存カテゴリを確認するか、新しい管理対象カテゴリを作成します。", "Choose an existing category or explicitly create a new managed category.")) + `</p>` + languageControl + `<div class="button-row wizard-plan-actions"><a class="btn-ghost" href="` + esc(setupWizardURL(r, 3, project.ID, "", false)) + `">` + esc(tr(lang, "wizard.back")) + `</a><button class="btn" type="submit" name="wizard_step" value="5">` + esc(tr(lang, "wizard.review")) + `</button></div></form></section>`
+	return `<section class="section-card glass wizard-plan-card" aria-labelledby="wizard-plan-title"><div class="page-heading"><div><h2 id="wizard-plan-title">` + esc(tr(lang, "wizard.plan_title")) + `</h2><p class="hint">` + esc(tr(lang, "wizard.plan_hint")) + `</p></div></div><form method="GET" class="wizard-plan-form" action="/bot/setup"><input type="hidden" name="project" value="` + esc(project.ID) + `"><input type="hidden" name="plan_guild" value="` + esc(guildID) + `"><input type="hidden" name="lang" value="` + esc(lang) + `">` + repairInput(r) + staleNotice + `<label for="wizard-plan-category">` + esc(t(lang, "Discordカテゴリ", "Discord category")) + `</label><select id="wizard-plan-category" name="plan_category">` + categoryOptions + `</select><p class="field-help">` + esc(t(lang, "既存カテゴリを確認するか、新しい管理対象カテゴリを作成します。", "Choose an existing category or explicitly create a new managed category.")) + `</p>` + languageControl + `<div class="button-row wizard-plan-actions"><a class="btn-ghost" href="` + esc(setupWizardURL(r, wizardStepServer, project.ID, "", false)) + `">` + esc(tr(lang, "wizard.back")) + `</a><button class="btn" type="submit" name="wizard_step" value="` + strconv.Itoa(wizardStepReview) + `">` + esc(tr(lang, "wizard.review")) + `</button></div></form></section>`
 }
 
 func renderWizardPlanReview(lang string, r *http.Request, project KitsuProject, guildID, botToken, categoryID, notificationLanguage string) string {
@@ -3060,7 +3072,7 @@ func renderWizardPlanReview(lang string, r *http.Request, project KitsuProject, 
 	if categoryID != "__create__" && strings.TrimSpace(categoryID) != "" {
 		categoryLabel = t(lang, "既存カテゴリを再利用", "Reuse an existing category")
 	}
-	body := `<section class="section-card glass wizard-review-card" aria-labelledby="wizard-review-title"><div class="page-heading"><div><h2 id="wizard-review-title">` + esc(tr(lang, "wizard.review_title")) + `</h2><p class="hint">` + esc(tr(lang, "wizard.review_hint")) + `</p></div></div><dl class="wizard-connection-summary"><div><dt>` + esc(tr(lang, "wizard.production_summary")) + `</dt><dd>` + esc(project.Name) + `</dd></div><div><dt>` + esc(tr(lang, "wizard.server_summary")) + `</dt><dd>` + esc(guildName) + `</dd></div><div><dt>` + esc(tr(lang, "wizard.area_summary")) + `</dt><dd>` + esc(KitsuSyncCategoryName(project.Name)) + `</dd></div><div><dt>` + esc(t(lang, "カテゴリの扱い", "Category mode")) + `</dt><dd>` + esc(categoryLabel) + `</dd></div><div><dt>` + esc(t(lang, "Discord通知の言語", "Discord notification language")) + `</dt><dd>` + esc(notificationLanguageLabel(lang, notificationLanguage)) + `</dd></div></dl><p class="field-help">` + esc(tr(lang, "wizard.no_write")) + `</p><form method="POST" action="` + esc(withLang("/bot/setup", r)) + `" class="wizard-confirm-form"><input type="hidden" name="action" value="execute_production_connection"><input type="hidden" name="project_id" value="` + esc(project.ID) + `"><input type="hidden" name="guild_id" value="` + esc(guildID) + `"><input type="hidden" name="category_id" value="` + esc(categoryID) + `"><input type="hidden" name="notification_language" value="` + esc(notificationLanguage) + `">` + repairInput(r) + `<label class="wizard-confirm-control" for="wizard-confirm"><input id="wizard-confirm" type="checkbox" name="confirm_plan" value="yes" required> ` + esc(tr(lang, "wizard.confirm")) + `</label><div class="button-row"><a class="btn-ghost" href="` + esc(setupWizardURL(r, 4, project.ID, guildID, false)) + `">` + esc(tr(lang, "wizard.back")) + `</a><button id="wizard-execute" class="btn" type="submit" disabled>` + esc(tr(lang, "wizard.execute")) + `</button></div></form><script>(function(){var check=document.getElementById('wizard-confirm'),button=document.getElementById('wizard-execute');if(check&&button){var sync=function(){button.disabled=!check.checked;};check.addEventListener('change',sync);sync();}})();</script></section>`
+	body := `<section class="section-card glass wizard-review-card" aria-labelledby="wizard-review-title"><div class="page-heading"><div><h2 id="wizard-review-title">` + esc(tr(lang, "wizard.review_title")) + `</h2><p class="hint">` + esc(tr(lang, "wizard.review_hint")) + `</p></div></div><dl class="wizard-connection-summary"><div><dt>` + esc(tr(lang, "wizard.production_summary")) + `</dt><dd>` + esc(project.Name) + `</dd></div><div><dt>` + esc(tr(lang, "wizard.server_summary")) + `</dt><dd>` + esc(guildName) + `</dd></div><div><dt>` + esc(tr(lang, "wizard.area_summary")) + `</dt><dd>` + esc(KitsuSyncCategoryName(project.Name)) + `</dd></div><div><dt>` + esc(t(lang, "カテゴリの扱い", "Category mode")) + `</dt><dd>` + esc(categoryLabel) + `</dd></div><div><dt>` + esc(t(lang, "Discord通知の言語", "Discord notification language")) + `</dt><dd>` + esc(notificationLanguageLabel(lang, notificationLanguage)) + `</dd></div></dl><p class="field-help">` + esc(tr(lang, "wizard.no_write")) + `</p><form method="POST" action="` + esc(withLang("/bot/setup", r)) + `" class="wizard-confirm-form"><input type="hidden" name="action" value="execute_production_connection"><input type="hidden" name="project_id" value="` + esc(project.ID) + `"><input type="hidden" name="guild_id" value="` + esc(guildID) + `"><input type="hidden" name="category_id" value="` + esc(categoryID) + `"><input type="hidden" name="notification_language" value="` + esc(notificationLanguage) + `">` + repairInput(r) + `<label class="wizard-confirm-control" for="wizard-confirm"><input id="wizard-confirm" type="checkbox" name="confirm_plan" value="yes" required> ` + esc(tr(lang, "wizard.confirm")) + `</label><div class="button-row"><a class="btn-ghost" href="` + esc(setupWizardURL(r, wizardStepPlan, project.ID, guildID, false)) + `">` + esc(tr(lang, "wizard.back")) + `</a><button id="wizard-execute" class="btn" type="submit" disabled>` + esc(tr(lang, "wizard.execute")) + `</button></div></form><script>(function(){var check=document.getElementById('wizard-confirm'),button=document.getElementById('wizard-execute');if(check&&button){var sync=function(){button.disabled=!check.checked;};check.addEventListener('change',sync);sync();}})();</script></section>`
 	return body
 }
 
@@ -3087,7 +3099,7 @@ func renderWizardFrame(lang string, step int, body string) string {
 }
 
 func renderSetupSteps(lang string, step int, blockFuture bool) string {
-	labels := []string{tr(lang, "wizard.step_prerequisites"), tr(lang, "wizard.step_production"), tr(lang, "wizard.step_server"), tr(lang, "wizard.step_plan"), tr(lang, "wizard.step_review"), tr(lang, "wizard.step_execute"), tr(lang, "wizard.step_complete")}
+	labels := []string{tr(lang, "wizard.step_prerequisites"), t(lang, "タスクステータス", "Task statuses"), tr(lang, "wizard.step_production"), tr(lang, "wizard.step_server"), tr(lang, "wizard.step_plan"), tr(lang, "wizard.step_review"), tr(lang, "wizard.step_execute"), tr(lang, "wizard.step_complete")}
 	var steps strings.Builder
 	for i, label := range labels {
 		n := i + 1
@@ -3215,12 +3227,24 @@ func renderIAConnectedProductionDeleteResultRefined(lang string, r *http.Request
 	if !complete {
 		label, class = t(lang, "要確認", "Needs review"), "warn"
 	}
+	lead := t(lang, "Discord側のリソースとKitsuSyncの連携状態を削除しました。", "The Discord resources and KitsuSync connection state were removed.")
+	if strongDeleteRemovedNothing(project, result) {
+		lead = t(lang, "Discord側もKitsuSyncの連携状態も削除されていません。理由は下の確認事項を見てください。", "Nothing was removed from Discord or KitsuSync. See the follow-up items below for the reason.")
+	} else if !complete {
+		lead = t(lang, "一部を削除しました。残りは下の確認事項を見てください。", "Some resources were removed. See the follow-up items below for what remains.")
+	}
 	var body strings.Builder
-	body.WriteString(`<section class="section-card glass delete-result-card" role="status" aria-live="polite"><div class="page-heading"><div><h1>` + esc(label) + `</h1><p class="hint">` + esc(t(lang, "Discord側のリソースとKitsuSyncの連携状態を削除しました。", "The Discord resources and KitsuSync connection state were removed.")) + `</p></div><span class="status-pill ` + class + `">` + esc(label) + `</span></div><dl class="status-list delete-result-summary"><div><dt>Production</dt><dd>` + esc(project.Name) + `</dd></div><div><dt>Discord category</dt><dd>` + strconv.Itoa(map[bool]int{true: 1, false: 0}[result.CategoryDeleted]) + `</dd></div><div><dt>Discord channels</dt><dd>` + strconv.Itoa(len(result.Deleted)) + `</dd></div><div><dt>Webhook</dt><dd>` + strconv.Itoa(result.DeletedWebhookCount) + `</dd></div></dl>`)
+	body.WriteString(`<section class="section-card glass delete-result-card" role="status" aria-live="polite"><div class="page-heading"><div><h1>` + esc(label) + `</h1><p class="hint">` + esc(lead) + `</p></div><span class="status-pill ` + class + `">` + esc(label) + `</span></div><dl class="status-list delete-result-summary"><div><dt>Production</dt><dd>` + esc(project.Name) + `</dd></div><div><dt>Discord category</dt><dd>` + strconv.Itoa(map[bool]int{true: 1, false: 0}[result.CategoryDeleted]) + `</dd></div><div><dt>Discord channels</dt><dd>` + strconv.Itoa(len(result.Deleted)) + `</dd></div><div><dt>Webhook</dt><dd>` + strconv.Itoa(result.DeletedWebhookCount) + `</dd></div></dl>`)
 	if !complete {
 		body.WriteString(`<section class="result-issues"><h2>` + esc(t(lang, "確認事項", "Follow-up items")) + `</h2><ul>`)
-		for _, item := range result.Failed {
+		for _, item := range append(append(append([]connectedProductionChannelValidationResult{}, result.Failed...), result.CleanupWarnings...), result.Skipped...) {
 			body.WriteString(`<li>` + esc(item.Reason) + `</li>`)
+		}
+		if result.CategoryError != "" {
+			body.WriteString(`<li>` + esc(result.CategoryError) + `</li>`)
+		}
+		if result.ConnectionError != "" {
+			body.WriteString(`<li>` + esc(result.ConnectionError) + `</li>`)
 		}
 		body.WriteString(`</ul></section>`)
 	}

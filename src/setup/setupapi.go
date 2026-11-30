@@ -71,8 +71,10 @@ type DiscordStatusInfo struct {
 
 // DiscordPermissionInfo reports which critical bot permissions are confirmed.
 type DiscordPermissionInfo struct {
-	ManageChannels bool `json:"manage_channels"`
-	ManageWebhooks bool `json:"manage_webhooks"`
+	ManageChannels        bool `json:"manage_channels"`
+	ManageWebhooks        bool `json:"manage_webhooks"`
+	CreatePublicThreads   bool `json:"create_public_threads"`
+	SendMessagesInThreads bool `json:"send_messages_in_threads"`
 }
 
 func discordPermissionInfoFromBits(perms uint64) DiscordPermissionInfo {
@@ -117,11 +119,13 @@ func discordPermissionsFromRoles(guildID string, roles []discordRolePermission, 
 
 	const administrator = uint64(1 << 3)
 	if permissions&administrator != 0 {
-		return DiscordPermissionInfo{ManageChannels: true, ManageWebhooks: true}, nil
+		return DiscordPermissionInfo{ManageChannels: true, ManageWebhooks: true, CreatePublicThreads: true, SendMessagesInThreads: true}, nil
 	}
 	return DiscordPermissionInfo{
-		ManageChannels: permissions&(1<<4) != 0,
-		ManageWebhooks: permissions&(1<<29) != 0,
+		ManageChannels:        permissions&(1<<4) != 0,
+		ManageWebhooks:        permissions&(1<<29) != 0,
+		CreatePublicThreads:   permissions&(1<<35) != 0,
+		SendMessagesInThreads: permissions&(1<<38) != 0,
 	}, nil
 }
 
@@ -838,10 +842,30 @@ func buildProjectStatus(db *gorm.DB) ProjectStatusInfo {
 		Template:    first.ProjectType,
 	}
 
-	allWebhooks := model.ListAllProjectWebhooks(db)
+	// Forum Productions count their routes and routed forum channels; lane-era
+	// Productions keep counting their webhook rows.
 	seenChannels := make(map[string]bool)
 	webhookCount := 0
-	for _, wh := range allWebhooks {
+	forumProductions := make(map[string]bool)
+	for _, p := range projects {
+		settings, ok, err := model.LoadProductionForumSettings(db, p.KitsuProjectID)
+		if err != nil {
+			slog.Warn("setup status forum settings could not be read", "production_id", p.KitsuProjectID, "err", err)
+			continue
+		}
+		if !ok {
+			continue
+		}
+		forumProductions[p.KitsuProjectID] = true
+		webhookCount += len(settings.Routes)
+		for forumID := range forumRouteChannels(settings) {
+			seenChannels[p.KitsuProjectID+"/forum:"+forumID] = true
+		}
+	}
+	for _, wh := range model.ListAllProjectWebhooks(db) {
+		if forumProductions[wh.KitsuProjectID] {
+			continue
+		}
 		if wh.TaskType != "" {
 			webhookCount++
 		}
@@ -986,16 +1010,12 @@ func MappingStateHandler(db *gorm.DB) http.HandlerFunc {
 			})
 		}
 
-		// Collect distinct task types from project webhooks
-		webhooks := model.ListProjectWebhooks(db, proj.KitsuProjectID)
-		seenTypes := make(map[string]bool)
-		taskTypes := make([]string, 0)
-		for _, wh := range webhooks {
-			if wh.TaskType != "" && !seenTypes[wh.TaskType] {
-				seenTypes[wh.TaskType] = true
-				taskTypes = append(taskTypes, wh.TaskType)
-			}
+		settings, _, err := model.LoadProductionForumSettings(db, proj.KitsuProjectID)
+		if err != nil {
+			json.NewEncoder(w).Encode(map[string]string{"error": "forum routes could not be read"})
+			return
 		}
+		taskTypes := mappingTaskTypes(settings)
 
 		// Existing mappings
 		rawUserMaps := model.ListProjectUserMaps(db, proj.ID)
@@ -1017,6 +1037,35 @@ func MappingStateHandler(db *gorm.DB) http.HandlerFunc {
 			UserMaps:     userMaps,
 		})
 	}
+}
+
+// mappingTaskTypes lists the task types a user mapping can target: the names
+// of a forum Production's routed Task Types, or the Kitsu task-type list when
+// the Production has no routes yet.
+func mappingTaskTypes(settings model.ProductionForumSettings) []string {
+	names := make([]string, 0)
+	seen := make(map[string]bool)
+	add := func(name string) {
+		name = strings.TrimSpace(name)
+		if name != "" && !seen[name] {
+			seen[name] = true
+			names = append(names, name)
+		}
+	}
+	if len(settings.Routes) == 0 {
+		for _, taskType := range kitsu.GetTaskTypes().Each {
+			add(taskType.Name)
+		}
+		return names
+	}
+	for _, route := range settings.Routes {
+		if strings.TrimSpace(route.TaskTypeName) != "" {
+			add(route.TaskTypeName)
+		} else {
+			add(route.TaskTypeID)
+		}
+	}
+	return names
 }
 
 func resolveProjectGuildForSetup(db *gorm.DB, projectID, requestedGuildID, fallbackGuildID string) (string, bool) {

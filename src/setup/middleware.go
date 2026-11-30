@@ -964,7 +964,7 @@ func loginHandlerWithPersist(kitsuHostname string, currentDisplay func() string,
 			kitsuToken, role, authErr := AuthenticateKitsuCredentials(context.Background(), connection, email, password)
 			if authErr != nil || !isStudioManagerOrHigher(role) {
 				w.WriteHeader(http.StatusUnauthorized)
-				fmt.Fprint(w, loginPageHTML(lang, t(lang, "ログインに失敗しました。Kitsu のメール、パスワード、manager/admin 権限を確認してください。", "Login failed. Check the Kitsu email, password, and manager/admin permissions."), next, false, r))
+				fmt.Fprint(w, loginPageHTML(lang, t(lang, "ログインに失敗しました。Kitsu のメール、パスワード、スタジオマネージャー/管理者権限を確認してください。", "Login failed. Check the Kitsu email, password, and studio manager/admin permissions."), next, false, r))
 				return
 			}
 			token, sessionErr := newRecentlyAuthenticatedSessionTokenChecked(email, kitsuToken, role)

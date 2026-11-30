@@ -103,6 +103,22 @@ func LoadProductionForumSettings(db *gorm.DB, productionID string) (settings Pro
 	return settings, true, nil
 }
 
+// HasProductionForumConfig reports whether a Production has a forum
+// configuration row, without loading its routes.
+func HasProductionForumConfig(db *gorm.DB, productionID string) (bool, error) {
+	if db == nil || strings.TrimSpace(productionID) == "" {
+		return false, gorm.ErrInvalidData
+	}
+	if !db.Migrator().HasTable(&ProductionForumConfig{}) {
+		return false, nil
+	}
+	var count int64
+	if err := db.Model(&ProductionForumConfig{}).Where("production_id = ?", strings.TrimSpace(productionID)).Count(&count).Error; err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
 // ForumSettingsProblem is one validation failure as a code plus arguments, so
 // the admin page can word it in the viewer's language.
 type ForumSettingsProblem struct {

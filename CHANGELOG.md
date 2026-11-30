@@ -2,6 +2,84 @@
 
 All notable changes to this project should be recorded here.
 
+## 1.1.0
+
+### Fixed - production strong delete now removes forum resources
+
+- Deleting a forum-era Production removed nothing on Discord: the strong delete
+  built its candidates only from legacy webhook rows, so the forum channels and
+  the Production category were never touched and the connection stayed. The
+  delete now also inventories the Production's forum route channels, verifies
+  each one is a forum channel in the Production's guild and is not routed by
+  another Production, and deletes it before the category and connection cleanup.
+- A skipped or failed legacy webhook candidate no longer holds the connection
+  cleanup once every forum candidate and the category are deleted; it stays in
+  the result's skipped and failed lists. A failed or unverifiable forum
+  candidate still holds the cleanup.
+- The result page no longer says resources were removed when nothing was
+  deleted. It states that nothing was removed and lists the reasons (JA + EN).
+
+### Changed - task statuses are a required first-time setup step
+
+- The first-time connection wizard has a 「タスクステータス」 step before the
+  Production step. The Production step and every later step stay blocked until
+  an operator saves a status → role assignment with at least one waiting,
+  retake or done role. Statuses may stay unassigned. Policies derived
+  automatically from status names do not count as an assignment.
+- The step edits the same studio status assignment as the statuses page (no
+  new store). It is pre-filled from the status name template, and once saved it
+  shows the current assignment with an edit link.
+- A Production with no saved forum status roles is seeded from the saved studio
+  assignment, so forum tag colors follow it. Without a saved assignment the name
+  template is used, as before.
+
+### Fixed - forum tag colors per task type
+
+- Concept task types (Kitsu `for_entity` concept) take their forum tag colors
+  from the concept statuses (Approved, and similar). Entity task types keep the
+  entity statuses. Previously one color won for every forum when DONE and
+  APPROVED both mapped to the done role. A role with no status of the forum's
+  kind falls back to its first mapped status.
+
+### Changed - login copy
+
+- The login page and the login failure message say studio manager
+  (スタジオマネージャー / studio manager) instead of the raw manager/admin
+  role names.
+
+### Docs - Kitsu bot team membership
+
+- The Operator Guide and studio setup guide present adding the KitsuSync bot to
+  each served Production's team as sufficient. The Admin role is described as
+  the safer choice when several Productions are served.
+
+### Fixed - forum-migration gaps in setup, teardown, and dashboards
+
+- The legacy `/bot/setup` delete refuses a Production that has forum settings
+  (no Discord or database change) and points the operator to the Production
+  page's delete. The legacy delete of a lane-only Production is unchanged. Its
+  re-auth page now says the linked webhook channels and the category are
+  deleted, not every channel (JA + EN).
+- Disconnect and connection cleanup of a forum Production no longer stays
+  blocked by lane-era residue. In the same transaction it clears that
+  Production's channel tombstones and its unsent journal rows (pending,
+  retryable, unknown). In-flight sends still block. Delivered rows are kept.
+  Lane-only Productions keep the existing blocking rules.
+- Teardown also removes channel tombstones (`DeleteProductionOperationalState`),
+  and the post-teardown and wizard guard checks count forum configuration,
+  routes, status roles, and tags as operational state.
+- Setup diagnostics judge a forum Production by its forum routes. Setup
+  completeness, the next action, and the incomplete reasons no longer require
+  webhook rows for it, and their copy does not mention webhooks.
+- The Discord check and its fix-it copy no longer require Manage Webhooks. Forum
+  delivery needs Manage Channels, Create Public Threads, and Send Messages in
+  Threads.
+- The admin dashboard (Channels / Webhooks columns and the Unassigned chip), the
+  `/api/setup/status` summary, and the user-mapping task-type list count or list
+  a forum Production's routes (forum channels, route rows, and routed Task Type
+  names). The mapping list falls back to the Kitsu task-type list when a
+  Production has no routes. Lane-only Productions are unchanged.
+
 ## Unreleased
 
 ### Changed - forum mention aggregation window

@@ -49,7 +49,7 @@ func TestForumRoleTagEmojisFollowStatusColors(t *testing.T) {
 		{StatusName: "Colorless", Role: "review"},
 		{StatusName: "Unknown", Role: "extra"},
 	}
-	got := forumRoleTagEmojis(roles, statuses)
+	got := forumRoleTagEmojis(roles, statuses, false)
 	want := map[string]string{
 		model.ForumRoleWFA:    "🟠",
 		model.ForumRoleRetake: "🔴",

@@ -1077,8 +1077,8 @@ func TestWizardLiveProductionSelectionTargetsServerStep(t *testing.T) {
 	if !strings.Contains(body, `value="live-production-id"`) {
 		t.Fatal("live Production stable ID was not rendered")
 	}
-	if !strings.Contains(body, `name="wizard_step" value="3"`) {
-		t.Fatal("Production selection form does not target Step 3")
+	if !strings.Contains(body, `name="wizard_step" value="4"`) {
+		t.Fatal("Production selection form does not target the Server step (4)")
 	}
 }
 
@@ -1181,8 +1181,8 @@ func TestWizardServerHidesFormWhenEmptyOrUnavailable(t *testing.T) {
 		if !strings.Contains(body, `href="/bot/admin/bot?lang=en"`) {
 			t.Fatalf("%s state must include link to /bot/admin/bot", name)
 		}
-		if !strings.Contains(body, `wizard_step=2`) {
-			t.Fatalf("%s state must include back link to step 2", name)
+		if !strings.Contains(body, `wizard_step=3`) {
+			t.Fatalf("%s state must include back link to the Production step (3)", name)
 		}
 	}
 }

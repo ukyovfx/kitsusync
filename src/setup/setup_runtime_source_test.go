@@ -41,7 +41,8 @@ func TestSetupUsesPersistedKitsuRuntimeSource(t *testing.T) {
 	}
 
 	w := httptest.NewRecorder()
-	renderIANewConnection(w, httptest.NewRequest("GET", "/bot/setup?lang=en&wizard_step=2", nil), db)
+	saveWizardStatusAssignment(t, db)
+	renderIANewConnection(w, httptest.NewRequest("GET", "/bot/setup?lang=en&wizard_step=3", nil), db)
 	body := w.Body.String()
 	if !strings.Contains(body, `value="production-1"`) || !strings.Contains(body, "Visible Production") {
 		t.Fatalf("Setup did not render the persisted-runtime Production: %s", body)
@@ -85,7 +86,8 @@ func TestSetupDistinguishesEmptyProductionResultFromLookupFailure(t *testing.T) 
 
 	render := func() string {
 		w := httptest.NewRecorder()
-		renderIANewConnection(w, httptest.NewRequest("GET", "/bot/setup?lang=en&wizard_step=2", nil), db)
+		saveWizardStatusAssignment(t, db)
+		renderIANewConnection(w, httptest.NewRequest("GET", "/bot/setup?lang=en&wizard_step=3", nil), db)
 		return w.Body.String()
 	}
 	emptyBody := render()

@@ -139,7 +139,7 @@ func TestReviewerBrowserAcceptance(t *testing.T) {
 		&model.UserMap{}, &model.CheckerMap{}, &model.Setting{}, &model.AdminSession{}, &model.AuditLog{},
 		&model.ProjectUserMap{}, &model.ProjectCheckerMap{}, &model.ProjectReviewerTarget{}, &model.ProductionNotificationWriteLock{}, &model.NotificationDeliveryEvent{}, &model.ManagedChannelDeletion{}, &model.ProjectSetting{},
 		&model.ProductionForumConfig{}, &model.ProductionForumRoute{}, &model.ProductionForumStatusRole{}, &model.ProductionForumTag{},
-		&model.ForumBaseline{}, &model.ForumTask{},
+		&model.ForumBaseline{}, &model.ForumTask{}, &model.StudioStatusPolicy{}, &model.StudioTaskRoute{},
 	); err != nil {
 		t.Fatal("migrate disposable acceptance database")
 	}
@@ -428,7 +428,7 @@ func TestReviewerBrowserAcceptance(t *testing.T) {
 			w.WriteHeader(http.StatusNoContent)
 		case "unconnected-production":
 			// The wizard plan step renders only the cached guild channel list,
-			// so warm the cache before the click-through reaches step 4.
+			// so warm the cache before the click-through reaches step 5.
 			scenario.Store(mode)
 			invalidateKitsuListCaches()
 			if _, _, err := guildChannelListCache.refresh(reviewerBrowserGuild, reviewerBrowserBot); err != nil {

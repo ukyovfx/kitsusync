@@ -319,7 +319,7 @@ func runDiagnostics(lang, kitsuHost, botToken, guildID, webhookURL string, db *g
 					Label:  "Discord guild accessible",
 					Status: "fail",
 					Detail: t(lang, "HTTP 403 - Botがこのサーバーに参加していません。", "HTTP 403 - bot is not a member of this guild."),
-					Fix:    "Invite the bot to your server using the OAuth2 URL from the Discord Developer Portal. Required scopes: bot. Required permissions: Manage Channels, Manage Webhooks.",
+					Fix:    t(lang, "Discord Developer PortalのOAuth2 URLからBotをサーバーに招待してください。必要なscope: bot。必要な権限: Manage Channels、Create Public Threads、Send Messages in Threads。", "Invite the bot to your server using the OAuth2 URL from the Discord Developer Portal. Required scopes: bot. Required permissions: Manage Channels, Create Public Threads, Send Messages in Threads."),
 				})
 			} else if status == 404 {
 				checks = append(checks, diagCheck{
@@ -355,7 +355,7 @@ func runDiagnostics(lang, kitsuHost, botToken, guildID, webhookURL string, db *g
 					Label:  "Discord permissions (channels)",
 					Status: "fail",
 					Detail: t(lang, "HTTP 403 - Botはチャンネル一覧を取得できません。", "HTTP 403 - bot cannot list channels."),
-					Fix:    "In Discord Developer Portal -> OAuth2, add Manage Channels and Manage Webhooks, then re-invite the bot if needed.",
+					Fix:    t(lang, "Discord Developer Portal の OAuth2 で Manage Channels、Create Public Threads、Send Messages in Threads を追加し、必要ならBotを再招待してください。", "In Discord Developer Portal -> OAuth2, add Manage Channels, Create Public Threads, and Send Messages in Threads, then re-invite the bot if needed."),
 				})
 			} else {
 				checks = append(checks, diagCheck{
@@ -825,7 +825,7 @@ func renderProjectDeliverySelectorCard(lang string, state projectDeliveryState) 
 			selectedCanSend = item.CanSend
 		}
 
-			options = append(options, fmt.Sprintf(
+		options = append(options, fmt.Sprintf(
 			`<option value="%s" data-project-name="%s" data-summary="%s" data-detail="%s" data-last-verified="%s" data-pill-class="%s" data-can-send="%t">%s</option>`,
 			esc(item.ProjectID),
 			esc(item.ProjectName),
