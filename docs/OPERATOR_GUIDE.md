@@ -61,7 +61,8 @@ The short version — details are in `docs/QUICK_START.md` and `docs/SETUP_FOR_S
 - If a mention you expected did not arrive, check the **Health** page first — unresolved recipient and delivery problems are listed there — and the app log (`docker compose logs app`), which records why each notification was sent or held back.
 - Back up the `data` directory as one unit — the SQLite database and `runtime-secret.key` belong together. Without the key, the tokens stored in the database cannot be decrypted, so a database-only backup cannot be restored.
 - There is nothing to operate daily. KitsuSync polls Kitsu about once a minute, so a status change typically reaches Discord within about a minute and a half.
-- Updates are published as GitHub Releases; see "Updating KitsuSync" in `docs/SETUP_FOR_STUDIOS.md`.
+- Updates are published as GitHub Releases; see "Updating KitsuSync" in `docs/SETUP_FOR_STUDIOS.md`. On a Compose install made with `kitsusync-ctl.sh`, `update` takes the data backup (a `data-backup-*.tar.gz` next to `data`) before it changes anything, and prints the rollback steps if the health check fails.
+- To remove the containers and image, use `kitsusync-ctl.sh uninstall`. It keeps `data` unless you pass `--purge-data`, which asks you to type the data path before deleting anything. Keep the `data` backup until you have checked the new release.
 
 ## Feedback — please
 

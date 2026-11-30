@@ -20,6 +20,25 @@ Before you begin, confirm you have:
 
 ---
 
+## Route A — one command (recommended)
+
+`kitsusync-ctl.sh` installs, updates, uninstalls, and checks KitsuSync on the same Compose route described below. It needs Docker with the Compose v2 plugin, git, and curl, and it asks before anything destructive.
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/ukyovfx/kitsusync/master/scripts/kitsusync-ctl.sh
+bash kitsusync-ctl.sh install      # clones into ~/kitsusync, creates the config files, starts the app
+bash kitsusync-ctl.sh status       # installed tag, container state, health
+bash kitsusync-ctl.sh update       # backs up data first, then switches to the newest release and restarts
+bash kitsusync-ctl.sh uninstall    # removes containers and image; keeps data unless --purge-data
+```
+
+- Add `--dry-run` to any command to print what it would run without changing anything.
+- `--yes` skips the prompts; `--dir DIR` picks the checkout (default `~/kitsusync`); `--tag vX.Y.Z` picks a release (default: the newest one).
+- The script creates `.env.local` and `conf.toml` only when they are missing, and it never overwrites them. Set `KITSU_HOSTNAME` in `.env.local` before the first sign-in (see the note in Route B, Step 1).
+- After install, continue at Step 3 below.
+
+## Route B — manual steps
+
 ## Step 1 — Clone and configure
 
 ```bash
@@ -138,7 +157,7 @@ Two mappings decide whether the test produces a mention — finish them first if
 <!-- PUBLIC COMPOSE ROUTE -->
 The Compose route above is the supported route for your own server. Keep the app behind a reverse proxy or tunnel (port 8090 is loopback-only by default), and back up the `data` directory as one unit (database + `runtime-secret.key`) before updating.
 
-To update: back up `data`, then `git pull` (or download the new release), then `docker compose up -d --build`, and check `/health` and the Health page. To roll back, check out the previous release tag and rebuild; if the app cannot read your data after a rollback, restore the `data` backup.
+To update: back up `data`, then `git pull` (or download the new release), then `docker compose up -d --build`, and check `/health` and the Health page. On the one-command route, `kitsusync-ctl.sh update` takes the data backup, switches the release, and checks health; the Route A section above explains it. To roll back, check out the previous release tag and rebuild; if the app cannot read your data after a rollback, restore the `data` backup.
 
 (The root-installed `/usr/local/sbin/kitsusync-deploy` wrapper described in `docs/PRODUCTION_BOOTSTRAP.md` is the original author's managed-server tooling. You do not need it to run KitsuSync.)
 <!-- END PUBLIC COMPOSE ROUTE -->
