@@ -18,6 +18,61 @@ import (
 	"gorm.io/gorm"
 )
 
+func TestParseKitsuTimestampAcceptsFractionalSecondsAndPlainLayout(t *testing.T) {
+	want := time.Date(2026, 11, 30, 9, 15, 30, 0, time.UTC)
+	for _, raw := range []string{
+		"2026-11-30T09:15:30",
+		"2026-11-30T09:15:30Z",
+		"2026-11-30T09:15:30.000000",
+		"2026-11-30T09:15:30.000000Z",
+		"2026-11-30T18:15:30+09:00",
+		" 2026-11-30T09:15:30 ",
+	} {
+		got, err := parseKitsuTimestamp(raw)
+		if err != nil || !got.Equal(want) {
+			t.Errorf("parseKitsuTimestamp(%q) = %v, %v; want %v", raw, got, err, want)
+		}
+	}
+	got, err := parseKitsuTimestamp("2026-11-30T09:15:30.123456")
+	if err != nil || got.Nanosecond() != 123456000 {
+		t.Errorf("fractional seconds lost: %v, %v", got, err)
+	}
+	for _, raw := range []string{"", "yesterday", "2026-11-30"} {
+		if _, err := parseKitsuTimestamp(raw); err == nil {
+			t.Errorf("parseKitsuTimestamp(%q) accepted garbage", raw)
+		}
+	}
+}
+
+// A task whose UpdatedAt cannot be read stays eligible for notification: it
+// must not turn into a zero time that looks years old and is dropped into the
+// baseline.
+func TestTaskTooOldToNotify(t *testing.T) {
+	start := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name      string
+		updatedAt string
+		limit     int
+		want      bool
+		wantErr   bool
+	}{
+		{name: "recent", updatedAt: "2026-11-29T12:00:00", limit: 7},
+		{name: "old", updatedAt: "2026-11-01T12:00:00", limit: 7, want: true},
+		{name: "old with fractional seconds", updatedAt: "2026-11-01T12:00:00.250000", limit: 7, want: true},
+		{name: "recent with fractional seconds", updatedAt: "2026-11-29T12:00:00.250000", limit: 7},
+		{name: "limit disabled", updatedAt: "2020-01-01T00:00:00", limit: 0},
+		{name: "unparseable stays eligible", updatedAt: "not-a-date", limit: 7, wantErr: true},
+		{name: "empty stays eligible", updatedAt: "", limit: 7, wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := taskTooOldToNotify(start, tc.updatedAt, tc.limit)
+			if got != tc.want || (err != nil) != tc.wantErr {
+				t.Fatalf("taskTooOldToNotify(%q, %d) = %v, %v; want %v (err=%v)", tc.updatedAt, tc.limit, got, err, tc.want, tc.wantErr)
+			}
+		})
+	}
+}
+
 func TestApplicationHTTPServerHasBoundedResourceTimeouts(t *testing.T) {
 	server := newApplicationHTTPServer(http.NotFoundHandler())
 	if server.ReadHeaderTimeout != 10*time.Second ||

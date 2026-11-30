@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -402,4 +403,73 @@ func TestHandoffCardLineMaskedLink(t *testing.T) {
 	if enLinked != wantEN {
 		t.Fatalf("en linked line = %q, want %q", enLinked, wantEN)
 	}
+}
+
+// A crafted task title in the morning digest cannot produce a masked link to
+// its own URL, with or without the link to the real task, and two neighbouring
+// titles cannot join into one link either.
+func TestForumDigestLinesNeutralizeMaskedLinksInTitles(t *testing.T) {
+	items := []forumDigestItem{
+		{TaskID: "t1", EntityKind: "shot", Title: "[x](https://evil.example)"},
+		{TaskID: "t2", EntityKind: "shot", Title: "[half"},
+		{TaskID: "t3", EntityKind: "shot", Title: "](https://evil.example)"},
+	}
+	for _, publicURL := range []string{"https://kitsu.example", ""} {
+		lines := forumDigestLines(items, "p1", publicURL)
+		joined := strings.Join(lines, ", ")
+		wantLive := len(items)
+		if publicURL == "" {
+			wantLive = 0
+		}
+		if got := liveMaskedLinkCount(joined); got != wantLive {
+			t.Fatalf("publicURL=%q: %d live masked links, want %d: %q", publicURL, got, wantLive, joined)
+		}
+		if strings.Contains(joined, "](https://evil.example)") && !strings.Contains(joined, `\](https://evil.example)`) {
+			t.Fatalf("publicURL=%q: crafted link target survived: %q", publicURL, joined)
+		}
+	}
+}
+
+// liveMaskedLinkCount counts "](" sequences that are not escaped, i.e. the
+// ones Discord would read as the target part of a masked link.
+func liveMaskedLinkCount(text string) int {
+	return strings.Count(text, "](") - strings.Count(text, `\](`)
+}
+
+// A Kitsu-originated name must not be able to turn the handoff line into a
+// masked link to another URL, whether it carries a whole link or only half of
+// one that the neighbouring field would complete.
+func TestHandoffCardLineNeutralizesMaskedLinksInNames(t *testing.T) {
+	wantURL := "https://kitsu.example/productions/p1/shots/tasks/task-comp-1"
+	base := model.HandoffEvent{
+		ProductionID:       "p1",
+		EntityKind:         "shot",
+		EntityName:         "sq010_sh001",
+		ProductName:        "anim",
+		ProductVersion:     "v01",
+		SourceAuthorName:   "Taro",
+		SourceTaskTypeName: "Animation",
+		NotifyTaskID:       "task-comp-1",
+	}
+	check := func(name string, mutate func(*model.HandoffEvent)) {
+		t.Run(name, func(t *testing.T) {
+			event := base
+			mutate(&event)
+			linked := handoffCardLine(event, "https://kitsu.example", "ja")
+			if !strings.HasSuffix(linked, "]("+wantURL+")") || liveMaskedLinkCount(linked) != 1 {
+				t.Fatalf("linked line carries a second masked link: %q", linked)
+			}
+			plain := handoffCardLine(event, "", "ja")
+			if liveMaskedLinkCount(plain) != 0 {
+				t.Fatalf("plain line carries a masked link: %q", plain)
+			}
+		})
+	}
+	check("entity name", func(e *model.HandoffEvent) { e.EntityName = "[x](https://evil.example)" })
+	check("author name", func(e *model.HandoffEvent) { e.SourceAuthorName = "[x](https://evil.example)" })
+	check("product name", func(e *model.HandoffEvent) { e.ProductName = "[x](https://evil.example)" })
+	check("split across fields", func(e *model.HandoffEvent) {
+		e.EntityName = "[a"
+		e.SourceAuthorName = "](https://evil.example)"
+	})
 }

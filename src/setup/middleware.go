@@ -12,6 +12,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 	"sync"
@@ -103,7 +104,12 @@ func isHTTPSRequest(r *http.Request) bool {
 	return strings.EqualFold(proto, "https")
 }
 
-const baselineContentSecurityPolicy = "frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+// baselineContentSecurityPolicy restricts script sources to this origin. The
+// pages carry many inline <script> blocks and inline event-handler attributes
+// (onchange=...), so a nonce would have to touch every template; 'unsafe-inline'
+// is therefore kept deliberately. The policy still blocks scripts from other
+// origins and eval-style execution, neither of which any page uses.
+const baselineContentSecurityPolicy = "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; script-src 'self' 'unsafe-inline'"
 
 // SecurityHeaders sets baseline browser security headers on all HTTP responses.
 func SecurityHeaders(next http.Handler) http.Handler {
@@ -370,6 +376,11 @@ func CSRFProtection(next http.Handler) http.Handler {
 				http.Error(w, "referer mismatch", http.StatusForbidden)
 				return
 			}
+		} else {
+			// Browsers send Origin on every state-changing request; with neither
+			// header there is nothing to verify the request came from our pages.
+			http.Error(w, "origin required", http.StatusForbidden)
+			return
 		}
 		next.ServeHTTP(w, r)
 	})
@@ -602,9 +613,23 @@ func makeRoomForRateKey(m map[string][]time.Time, now time.Time, window time.Dur
 	}
 }
 
+// Sources a request's client address can be classified as. Only loopback and
+// trusted_proxy peers may supply forwarded identity.
+const (
+	peerSourceLoopback     = "loopback"
+	peerSourceTrustedProxy = "trusted_proxy"
+	peerSourceDirect       = "direct"
+)
+
 func requestFromTrustedProxy(r *http.Request) bool {
+	return classifyPeerSource(r) != peerSourceDirect
+}
+
+// classifyPeerSource classifies the direct peer: loopback, a peer inside an
+// operator-configured trusted CIDR (app.trusted_proxy_cidrs), or direct.
+func classifyPeerSource(r *http.Request) string {
 	if r == nil {
-		return false
+		return peerSourceDirect
 	}
 	direct := strings.TrimSpace(r.RemoteAddr)
 	host := direct
@@ -612,7 +637,32 @@ func requestFromTrustedProxy(r *http.Request) bool {
 		host = parsed
 	}
 	ip := net.ParseIP(strings.TrimSpace(host))
-	return ip != nil && isTrustedProxyPeer(ip)
+	if ip == nil {
+		return peerSourceDirect
+	}
+	return peerSourceForIP(ip, trustedProxyCIDRs())
+}
+
+func peerSourceForIP(ip net.IP, cidrs []netip.Prefix) string {
+	if isTrustedProxyPeer(ip) {
+		return peerSourceLoopback
+	}
+	if addr, ok := netip.AddrFromSlice(ip); ok {
+		addr = addr.Unmap()
+		for _, prefix := range cidrs {
+			if prefix.Contains(addr) {
+				return peerSourceTrustedProxy
+			}
+		}
+	}
+	return peerSourceDirect
+}
+
+func trustedProxyCIDRs() []netip.Prefix {
+	sessionMu.Lock()
+	db := sessionStoreDB
+	sessionMu.Unlock()
+	return AppTrustedProxyCIDRs(db)
 }
 
 func loginPeerKey(r *http.Request) string {
@@ -632,9 +682,11 @@ func loginPeerKey(r *http.Request) string {
 	return "direct:" + host
 }
 
-// isTrustedProxyPeer is intentionally exact. Only a proxy connected through
-// host loopback is trusted to supply forwarded identity; private-address
-// classification is not sufficient to establish proxy authority.
+// isTrustedProxyPeer is the built-in rule: a proxy connected through host
+// loopback is always trusted to supply forwarded identity. Other peers are
+// trusted only when the operator lists their network in
+// app.trusted_proxy_cidrs; private-address classification alone is never
+// sufficient to establish proxy authority.
 func isTrustedProxyPeer(ip net.IP) bool {
 	return ip.IsLoopback()
 }
@@ -879,6 +931,7 @@ func loginHandlerWithPersist(kitsuHostname string, currentDisplay func() string,
 				}
 				return
 			}
+			slog.Info("admin login client address classified", "peer_source", classifyPeerSource(r))
 			runtimeHostname := authority.RuntimeHost
 			displayHostname := runtimeHostname
 			if currentDisplay != nil {

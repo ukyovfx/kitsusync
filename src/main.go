@@ -148,13 +148,7 @@ func MakeKitsuResponseContext(ctx context.Context, conf config.Config) (notifiab
 		slog.Info("Got persons: " + strconv.Itoa(len(persons.Each)))
 	}
 
-	identities := make(map[string]kitsuPersonIdentity, len(persons.Each))
-	for _, person := range persons.Each {
-		if id := strings.TrimSpace(person.ID); id != "" {
-			identities[id] = kitsuPersonIdentity{name: person.FullName, email: person.Email}
-		}
-	}
-	lastPollPersonIdentities = identities
+	setPollPersonIdentities(personIdentities(persons))
 
 	// Comments are read per task, and only for tasks whose last_comment_date
 	// moved since the previous poll (the comments LIST endpoint is admin only on
@@ -215,16 +209,16 @@ func MakeKitsuResponseContext(ctx context.Context, conf config.Config) (notifiab
 		go func(i int) {
 			defer wg.Done()
 
-			layout := "2006-01-02T15:04:05"
-			taskDate, err := time.Parse(layout, tasks.Each[i].UpdatedAt)
-			if err != nil {
-				slog.Info(err)
+			tooOld, parseErr := taskTooOldToNotify(start, tasks.Each[i].UpdatedAt, conf.IgnoreMessagesDaysOld)
+			if parseErr != nil {
+				// An unreadable timestamp must not silently turn into "very old":
+				// the task stays eligible for notification.
+				slog.Warn("Task updated_at could not be parsed; the task stays eligible for notification", "error_class", "task_updated_at_unparseable", "taskID", tasks.Each[i].ID)
 			}
-			daysCount := int(start.Sub(taskDate).Hours() / 24)
 
 			// The ledger still gets this task (see baselineOut below); only the
 			// notification path drops it.
-			if conf.IgnoreMessagesDaysOld != 0 && daysCount > conf.IgnoreMessagesDaysOld {
+			if tooOld {
 				baselineIndex[i] = true
 				response[i].Task.Task = tasks.Each[i]
 				return
@@ -265,12 +259,11 @@ func MakeKitsuResponseContext(ctx context.Context, conf config.Config) (notifiab
 
 				if len(taskComments.Each) > 0 {
 					sort.Slice(taskComments.Each, func(i, j int) bool {
-						layout := "2006-01-02T15:04:05"
-						a, err := time.Parse(layout, taskComments.Each[i].UpdatedAt)
+						a, err := parseKitsuTimestamp(taskComments.Each[i].UpdatedAt)
 						if err != nil {
 							slog.Info(err)
 						}
-						b, err := time.Parse(layout, taskComments.Each[j].UpdatedAt)
+						b, err := parseKitsuTimestamp(taskComments.Each[j].UpdatedAt)
 						if err != nil {
 							slog.Info(err)
 						}
@@ -358,6 +351,39 @@ func statusChangeComment(task kitsu.Task, comments []kitsu.Comment) (kitsu.Comme
 		}
 	}
 	return kitsu.Comment{}, false
+}
+
+// kitsuTimestampLayouts are the shapes Zou writes timestamps in: with or
+// without a zone, with or without fractional seconds.
+var kitsuTimestampLayouts = []string{time.RFC3339Nano, "2006-01-02T15:04:05.999999999", "2006-01-02T15:04:05"}
+
+// parseKitsuTimestamp reads a Kitsu timestamp, accepting fractional seconds
+// (RFC3339Nano) as well as the plain "2006-01-02T15:04:05" layout.
+func parseKitsuTimestamp(raw string) (time.Time, error) {
+	raw = strings.TrimSpace(raw)
+	var firstErr error
+	for _, layout := range kitsuTimestampLayouts {
+		parsed, err := time.Parse(layout, raw)
+		if err == nil {
+			return parsed, nil
+		}
+		if firstErr == nil {
+			firstErr = err
+		}
+	}
+	return time.Time{}, firstErr
+}
+
+// taskTooOldToNotify reports whether a task's UpdatedAt is more than limit days
+// before start (limit 0 disables the check). A timestamp that cannot be parsed
+// never makes a task too old: it is returned as an error and the task stays
+// eligible for notification instead of falling into the baseline.
+func taskTooOldToNotify(start time.Time, updatedAt string, limit int) (bool, error) {
+	taskDate, err := parseKitsuTimestamp(updatedAt)
+	if err != nil {
+		return false, err
+	}
+	return limit != 0 && int(start.Sub(taskDate).Hours()/24) > limit, nil
 }
 
 func timestampsEqual(left, right string) bool {
@@ -701,8 +727,36 @@ type kitsuPersonIdentity struct {
 // lastPollPersonIdentities holds the identity of every person seen in the last
 // successful Kitsu read, so forum assignee resolution can retry the user map
 // with a name/email instead of only the Person ID. Written by
-// MakeKitsuResponseContext, read by runForumPoll in the same poll cycle.
-var lastPollPersonIdentities map[string]kitsuPersonIdentity
+// MakeKitsuResponseContext (the poll loop) and read by the poll cycle and by
+// the /interactions handler concurrently, so every access goes through
+// personIdentitiesMu. The map itself is replaced wholesale, never mutated.
+var (
+	personIdentitiesMu       sync.RWMutex
+	lastPollPersonIdentities map[string]kitsuPersonIdentity
+)
+
+func personIdentities(persons kitsu.Persons) map[string]kitsuPersonIdentity {
+	identities := make(map[string]kitsuPersonIdentity, len(persons.Each))
+	for _, person := range persons.Each {
+		if id := strings.TrimSpace(person.ID); id != "" {
+			identities[id] = kitsuPersonIdentity{name: person.FullName, email: person.Email}
+		}
+	}
+	return identities
+}
+
+func setPollPersonIdentities(identities map[string]kitsuPersonIdentity) {
+	personIdentitiesMu.Lock()
+	lastPollPersonIdentities = identities
+	personIdentitiesMu.Unlock()
+}
+
+// pollPersonIdentitiesLoaded is false until the first poll has read persons.
+func pollPersonIdentitiesLoaded() bool {
+	personIdentitiesMu.RLock()
+	defer personIdentitiesMu.RUnlock()
+	return len(lastPollPersonIdentities) > 0
+}
 
 // lastPollTaskStatuses holds the task statuses fetched by
 // MakeKitsuResponseContext for the current poll cycle so runForumPoll does not
@@ -712,7 +766,9 @@ var lastPollTaskStatuses []kitsu.TaskStatus
 // forumAssigneeIdentity returns the name/email of an assignee, if the person
 // was fetched in this poll.
 func forumAssigneeIdentity(kitsuPersonID string) (string, string) {
+	personIdentitiesMu.RLock()
 	identity, ok := lastPollPersonIdentities[kitsuPersonID]
+	personIdentitiesMu.RUnlock()
 	if !ok {
 		return "", ""
 	}
@@ -1280,14 +1336,6 @@ func main() {
 
 	if conf.Log {
 		slog.Info("Connected to database in %s", time.Since(start))
-
-		if _, err := os.Stat("./dump"); os.IsNotExist(err) {
-			err := os.Mkdir("./dump", os.ModeDir)
-			if err != nil {
-				slog.Fatal("failed to create dir")
-				os.Exit(1)
-			}
-		}
 	}
 
 	c := cron.New(cron.WithChain(

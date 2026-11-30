@@ -18,6 +18,11 @@ const (
 	HandoffEventCancelled = "cancelled" // superseded before it was sent
 	HandoffEventAnswered  = "answered"  // the receiver accepted the delivery
 	HandoffEventRetaken   = "retaken"   // the receiver asked for a retake
+	// HandoffEventReplyUnknown is a press whose Kitsu comment write may or may
+	// not have landed (the request was sent but its outcome was lost). It is
+	// not final: a re-press first looks for the event's marker comment on the
+	// source task before writing again, so a comment is never duplicated.
+	HandoffEventReplyUnknown = "reply_unknown"
 )
 
 // HandoffEvent is one detected material handoff: a source task delivered a
@@ -200,7 +205,7 @@ func PendingHandoffEvents(db *gorm.DB) ([]HandoffEvent, error) {
 // it stays listed. A cancelled event is answered by a newer delivery.
 func UnansweredHandoffEvents(db *gorm.DB) ([]HandoffEvent, error) {
 	var events []HandoffEvent
-	err := db.Where("state IN ?", []string{HandoffEventPending, HandoffEventNotified}).Order("id asc").Find(&events).Error
+	err := db.Where("state IN ?", []string{HandoffEventPending, HandoffEventNotified, HandoffEventReplyUnknown}).Order("id asc").Find(&events).Error
 	return events, err
 }
 
@@ -243,7 +248,20 @@ func MarkHandoffReplied(db *gorm.DB, id uint, state string) (bool, error) {
 		return false, errors.New("handoff reply state is invalid")
 	}
 	claim := db.Model(&HandoffEvent{}).
-		Where("id = ? AND state IN ?", id, []string{HandoffEventPending, HandoffEventNotified}).
+		Where("id = ? AND state IN ?", id, []string{HandoffEventPending, HandoffEventNotified, HandoffEventReplyUnknown}).
 		Update("state", state)
 	return claim.RowsAffected > 0, claim.Error
+}
+
+// SetHandoffReplyState moves an event the reply flow claimed (answered) to
+// the given state: back to its earlier state when the Kitsu write definitely
+// failed, or to reply_unknown when the outcome is not known. It only acts on
+// an event still in the claimed state.
+func SetHandoffReplyState(db *gorm.DB, id uint, state string) error {
+	if db == nil || id == 0 {
+		return nil
+	}
+	return db.Model(&HandoffEvent{}).
+		Where("id = ? AND state = ?", id, HandoffEventAnswered).
+		Update("state", state).Error
 }

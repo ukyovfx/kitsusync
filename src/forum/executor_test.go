@@ -644,9 +644,16 @@ func TestExecutorSendsWithoutMentionsAfterRepeatedResolutionFailures(t *testing.
 	if calls != 1 {
 		t.Fatalf("resolver calls = %d, want 1", calls)
 	}
-	requests := fake.snapshot()
+	// This is a resend (attempts > 1), so the drain first lists the thread's
+	// messages looking for an already-posted copy; only the POST is the signal.
+	var requests []recordedRequest
+	for _, request := range fake.snapshot() {
+		if request.Method == http.MethodPost {
+			requests = append(requests, request)
+		}
+	}
 	if len(requests) != 1 {
-		t.Fatalf("requests = %d, want the unmentioned signal", len(requests))
+		t.Fatalf("posts = %d, want the unmentioned signal", len(requests))
 	}
 	content, _ := requests[0].Body["content"].(string)
 	if strings.Contains(content, "<@111111111111111111>") {
@@ -1043,6 +1050,9 @@ func TestExecutorAdoptsExistingThreadBeforeRetryingCreate(t *testing.T) {
 		switch {
 		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/threads/active"):
 			return http.StatusOK, `{"threads":[{"id":"thread-9","name":"Compositing sq010 sh002","parent_id":"forum-1"}]}`
+		case r.Method == http.MethodGet && r.URL.Path == "/channels/thread-9/messages/thread-9":
+			// The first message carries this task's marker.
+			return http.StatusOK, `{"id":"thread-9","embeds":[{"description":"card","footer":{"text":"kitsusync-task:task-1"}}]}`
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/threads"):
 			return http.StatusOK, `{"id":"thread-2","parent_id":"forum-1"}`
 		}

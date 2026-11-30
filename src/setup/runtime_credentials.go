@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -33,6 +34,11 @@ const (
 	// AppExternalURLSettingKey holds the externally reachable base URL for this
 	// KitsuSync instance, used to pin the Discord Interactions Endpoint URL.
 	AppExternalURLSettingKey = "app.external_url"
+	// AppTrustedProxyCIDRsSettingKey holds an operator-set, comma-separated list
+	// of CIDRs (e.g. a Docker bridge gateway network) whose peers may supply
+	// X-Real-IP / X-Forwarded-For / X-Forwarded-Proto, in addition to loopback.
+	// Empty means loopback only.
+	AppTrustedProxyCIDRsSettingKey = "app.trusted_proxy_cidrs"
 	// AppObservedPublicURLSettingKey holds the last public-looking scheme+host
 	// observed from an admin request, used as a fallback candidate before
 	// app.external_url is explicitly saved.
@@ -91,6 +97,28 @@ func AppExternalURL(db *gorm.DB) string {
 		return ""
 	}
 	return strings.TrimSpace(model.GetSetting(db, AppExternalURLSettingKey))
+}
+
+// AppTrustedProxyCIDRs parses the operator-set trusted proxy CIDRs. Entries
+// that are not valid CIDRs are skipped (a bare IP is read as a single-host
+// range); the result is empty when unset.
+func AppTrustedProxyCIDRs(db *gorm.DB) []netip.Prefix {
+	if db == nil {
+		return nil
+	}
+	var prefixes []netip.Prefix
+	for _, entry := range strings.Split(model.GetSetting(db, AppTrustedProxyCIDRsSettingKey), ",") {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		if prefix, err := netip.ParsePrefix(entry); err == nil {
+			prefixes = append(prefixes, prefix.Masked())
+		} else if addr, err := netip.ParseAddr(entry); err == nil {
+			prefixes = append(prefixes, netip.PrefixFrom(addr.Unmap(), addr.Unmap().BitLen()))
+		}
+	}
+	return prefixes
 }
 
 // AppObservedPublicURL returns the last observed public-looking base URL
