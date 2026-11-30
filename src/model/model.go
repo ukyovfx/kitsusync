@@ -539,6 +539,7 @@ func DeleteProductionOperationalState(db *gorm.DB, productionID string) error {
 		&ProductionForumStatusRole{},
 		&ProductionForumTag{},
 		&ProductionForumConfig{},
+		&ManagedChannelDeletion{},
 	} {
 		if !db.Migrator().HasTable(table) {
 			continue
@@ -567,6 +568,10 @@ func HasProductionOperationalState(db *gorm.DB, productionID string) bool {
 		&ProductionNotificationRoute{},
 		&ProductionNotificationConfig{},
 		&ProductionChannelMapping{},
+		&ProductionForumConfig{},
+		&ProductionForumRoute{},
+		&ProductionForumStatusRole{},
+		&ProductionForumTag{},
 	} {
 		if !db.Migrator().HasTable(table) {
 			continue

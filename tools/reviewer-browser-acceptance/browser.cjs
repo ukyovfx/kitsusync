@@ -588,18 +588,23 @@ async function assertLoginFabricGoldStandard(page, locale, viewport) {
     }
     records.push({ route: '/bot/login', locale: 'en', viewport: 'desktop', state: 'synthetic manager login', detail: 'normal form authenticated against the isolated Kitsu fixture and received a server-created HttpOnly session' });
 
-    // Production connection wizard click-through: drive the real GET forms
-    // 2→3→4→5 inside the same authenticated context.
+    // Production connection wizard click-through: drive the real GET/POST forms
+    // 2(task statuses)→3(Production)→4(Server)→5(Plan)→6(Review) inside the same
+    // authenticated context. Step 2 must be saved before Production is reachable.
     await fixture(page, 'unconnected-production');
     await page.goto(`${base}/bot/setup?wizard_step=2&lang=en`, { waitUntil: 'networkidle' });
+    await page.locator('form[action*="/bot/admin/bot/statuses"] button[type="submit"]').click();
+    await page.waitForURL(url => url.searchParams.get('wizard_step') === '2' && url.searchParams.get('msg') === 'saved', { timeout: 10000 });
+    await page.locator('a[href*="wizard_step=3"]').first().click();
+    await page.waitForURL(url => url.searchParams.get('wizard_step') === '3', { timeout: 10000 });
     await page.locator('#wizard-production').selectOption('reviewer-unconnected');
     await page.locator('form.section-stack button[type="submit"]').click();
-    await page.waitForURL(url => url.searchParams.get('wizard_step') === '3' && url.searchParams.get('project') === 'reviewer-unconnected', { timeout: 10000 });
+    await page.waitForURL(url => url.searchParams.get('wizard_step') === '4' && url.searchParams.get('project') === 'reviewer-unconnected', { timeout: 10000 });
     await page.locator('#wizard-server').selectOption(guildID);
     await page.locator('form.section-stack button[type="submit"]').click();
-    await page.waitForURL(url => url.searchParams.get('wizard_step') === '4', { timeout: 10000 });
-    await page.locator('.wizard-plan-form button[type="submit"]').click();
     await page.waitForURL(url => url.searchParams.get('wizard_step') === '5', { timeout: 10000 });
+    await page.locator('.wizard-plan-form button[type="submit"]').click();
+    await page.waitForURL(url => url.searchParams.get('wizard_step') === '6', { timeout: 10000 });
     const reviewSummary = await page.locator('.wizard-connection-summary').innerText();
     for (const expected of ['Synthetic Unconnected Production', 'Synthetic Discord']) {
       if (!reviewSummary.includes(expected)) throw new Error(`review summary is missing ${expected}`);
@@ -1585,12 +1590,12 @@ async function assertLoginFabricGoldStandard(page, locale, viewport) {
     await record(page, '/bot/admin/forum?project=reviewer-production', 'ja', 'desktop', 'forum settings stale ja notice', 'ja render kept the cached options and the チャンネル情報を再取得 action');
 
     await fixture(page, 'channels-unconnected');
-    await page.goto(`${base}/bot/setup?wizard_step=4&project=reviewer-unconnected&plan_guild=${guildID}&lang=en`, { waitUntil: 'networkidle' });
+    await page.goto(`${base}/bot/setup?wizard_step=5&project=reviewer-unconnected&plan_guild=${guildID}&lang=en`, { waitUntil: 'networkidle' });
     const wizardPlanBody = await page.locator('body').innerText();
     if (!wizardPlanBody.includes('The server channels could not be read. No changes were made.')) throw new Error('wizard plan with a cold cache under a channel rate limit must open with the unavailable note');
     if (!(await page.locator('a[href*="/bot/admin/refresh-discord-channels"]').count())) throw new Error('wizard plan under a channel rate limit must offer the manual refetch action');
     await page.screenshot({ path: path.join(output, 'wizard-channels-rate-limited-en-desktop.png'), fullPage: true });
-    await record(page, '/bot/setup?wizard_step=4', 'en', 'desktop', 'wizard plan cold under channel rate limit', 'the plan step opened with the unavailable note and the refetch action');
+    await record(page, '/bot/setup?wizard_step=5', 'en', 'desktop', 'wizard plan cold under channel rate limit', 'the plan step opened with the unavailable note and the refetch action');
     await fixture(page, 'channels-warm');
 
     // JP/EN and desktop/mobile acceptance for Production Users, User Linking, and System Status.

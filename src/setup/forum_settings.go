@@ -157,17 +157,30 @@ func forumRoleLabel(lang, role string) string {
 // role. Owner decision 2026-11-18: the mapping is decided by the status name,
 // so it is applied as a template instead of being typed by the operator.
 func forumTemplateRoleForStatus(name string) string {
+	role, _ := forumTemplateStatusClass(name)
+	return role
+}
+
+// forumTemplateStatusClass is the single name-based classifier of a status: the
+// forum role it plays, and whether it belongs to Zou's built-in concept set
+// (Neutral / Approved / Rejected) rather than the entity set. Concept statuses
+// without a forum role return an empty role.
+func forumTemplateStatusClass(name string) (role string, concept bool) {
 	switch strings.ToLower(strings.TrimSpace(name)) {
 	case "waiting for approval":
-		return model.ForumRoleWFA
+		return model.ForumRoleWFA, false
 	case "retake":
-		return model.ForumRoleRetake
-	case "done", "approved":
-		return model.ForumRoleDone
+		return model.ForumRoleRetake, false
+	case "done":
+		return model.ForumRoleDone, false
+	case "approved":
+		return model.ForumRoleDone, true
 	case "work in progress", "wip":
-		return model.ForumRoleWIP
+		return model.ForumRoleWIP, false
+	case "neutral", "rejected":
+		return "", true
 	}
-	return ""
+	return "", false
 }
 
 // forumTemplateStatusRolesFrom derives the same template from a status list
@@ -224,7 +237,7 @@ func ForumSettingsHandler(db *gorm.DB, discordSettings func() (botToken, fallbac
 				// name template fills them, the same way the create action
 				// does, so one save still finishes the setup.
 				if statuses, statusErr := forumStatusLister(db); statusErr == nil {
-					settings.StatusRoles = forumTemplateStatusRolesFrom(statuses)
+					settings.StatusRoles = studioForumStatusRoles(db, statuses)
 				}
 			}
 			// The tag mapping is derived from each routed forum's own tag names,

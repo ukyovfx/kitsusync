@@ -34,7 +34,7 @@ KitsuSync does not require a specific studio setup. It derives who to notify fro
 
 - [ ] A machine that stays on, with **Docker and Docker Compose** (a small Linux server is ideal).
 - [ ] Your **Kitsu (Zou) instance**, reachable from the KitsuSync container. Use an address the container can actually reach (for a Kitsu on the same host, `host.docker.internal` or the host's LAN IP work). Note: plain `http://` is accepted only for local / private addresses; a public hostname must use `https://`.
-- [ ] A **dedicated Kitsu bot for KitsuSync** (created on Kitsu's Bots page with the Admin role). KitsuSync acts through this bot's API token — it has no password.
+- [ ] A **dedicated Kitsu bot for KitsuSync** (created on Kitsu's Bots page, and added to the team of each Production it serves). KitsuSync acts through this bot's API token — it has no password. An Admin-role bot also works and is the safer choice when there are several Productions: a bot that is not on a Production's team sees nothing from that Production.
 - [ ] A **Discord server** where you can add a bot, and a **Discord application** created in the [Discord Developer Portal](https://discord.com/developers/applications) (you will need its bot token).
 - [ ] *Optional, for the handoff OK buttons:* a **public HTTPS address** that reaches KitsuSync (reverse proxy, tunnel, etc.). Without it, everything except the buttons works; people confirm handoffs by changing the status in Kitsu instead.
 

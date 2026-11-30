@@ -36,9 +36,12 @@ type ProjectSetupStatus struct {
 	GuildID          string      `json:"guild_id,omitempty"`
 	GuildStatus      SetupStatus `json:"guild_status"`
 	PermissionStatus SetupStatus `json:"permission_status"`
+	// WebhookStatus is the destination status. For a forum Production it is
+	// derived from the forum routes, not from webhook rows.
 	WebhookStatus    SetupStatus `json:"webhook_status"`
 	ChannelCount     int         `json:"channel_count"`
 	WebhookCount     int         `json:"webhook_count"`
+	ForumDestination bool        `json:"forum_destination"`
 	Summary          string      `json:"summary"`
 	Raw              string      `json:"raw,omitempty"`
 }
@@ -179,7 +182,7 @@ func ProjectDiscordReadiness(db *gorm.DB, botToken, fallbackGuildID string) (api
 	projects := model.ListProjects(db)
 	if len(projects) == 0 {
 		apiStatus := buildProjectAwareDiscordStatus(db, botToken, fallbackGuildID)
-		return apiStatus.BotValid && apiStatus.GuildValid && apiStatus.Permissions.ManageChannels && apiStatus.Permissions.ManageWebhooks,
+		return apiStatus.BotValid && apiStatus.GuildValid && forumDeliveryPermissionsReady(apiStatus.Permissions),
 			hasReadyProductionRouting(db)
 	}
 
@@ -260,7 +263,7 @@ func buildDiscordCheck(botToken, guildID string) SetupCheck {
 	info := checkDiscordStatus(botToken, guildID)
 	check := SetupCheck{Key: "discord", Label: "Discord connection", Summary: "Unknown"}
 	switch {
-	case info.BotValid && info.GuildValid && info.Permissions.ManageChannels && info.Permissions.ManageWebhooks:
+	case info.BotValid && info.GuildValid && forumDeliveryPermissionsReady(info.Permissions):
 		check.Status = SetupOK
 		check.Summary = "Ready"
 		check.Detail = fmt.Sprintf("Bot: %s / Guild: %s", fallbackOrText(info.BotName, "Bot"), fallbackOrText(info.GuildName, guildID))
@@ -268,7 +271,7 @@ func buildDiscordCheck(botToken, guildID string) SetupCheck {
 		check.Status = SetupWarn
 		check.Summary = "Partial"
 		check.Detail = "Bot and guild are reachable, but required permissions are missing."
-		check.Fix = "Grant Manage Channels and Manage Webhooks to the bot role."
+		check.Fix = "Grant Manage Channels, Create Public Threads, and Send Messages in Threads to the bot role."
 	case info.Error != nil:
 		check.Status = SetupError
 		check.Summary = "Failed"
@@ -291,45 +294,55 @@ func buildProjectChecks(db *gorm.DB, botToken, fallbackGuildID string) []Project
 			guildID = strings.TrimSpace(fallbackGuildID)
 		}
 		discordInfo := checkDiscordStatus(botToken, guildID)
-		webhooks := model.ListProjectWebhooks(db, p.KitsuProjectID)
+
+		// A Production with forum settings is judged by its forum routes; its
+		// webhook rows are never consulted.
+		settings, hasForum, forumErr := model.LoadProductionForumSettings(db, p.KitsuProjectID)
+		forumDestination := hasForum || forumErr != nil
 		channelCount := 0
 		webhookCount := 0
-		for _, wh := range webhooks {
-			if wh.DiscordChannelID != "" {
-				channelCount++
+		webhookStatus := SetupError
+		if forumDestination {
+			channelCount = len(forumRouteChannels(settings))
+			webhookCount = len(settings.Routes)
+			switch {
+			case forumErr != nil:
+				webhookStatus = SetupError
+			case webhookCount > 0:
+				webhookStatus = SetupOK
+			default:
+				webhookStatus = SetupWarn
 			}
-			if strings.TrimSpace(wh.WebhookURL) != "" {
-				webhookCount++
+		} else {
+			for _, wh := range model.ListProjectWebhooks(db, p.KitsuProjectID) {
+				if wh.DiscordChannelID != "" {
+					channelCount++
+				}
+				if strings.TrimSpace(wh.WebhookURL) != "" {
+					webhookCount++
+				}
+			}
+			if webhookCount > 0 {
+				webhookStatus = SetupOK
+			} else if channelCount > 0 {
+				webhookStatus = SetupWarn
 			}
 		}
 
 		guildStatus := SetupError
 		permissionStatus := SetupError
-		webhookStatus := SetupError
 		if guildID == "" {
 			guildStatus = SetupWarn
 		} else if discordInfo.GuildValid {
 			guildStatus = SetupOK
 		}
-		if discordInfo.Permissions.ManageChannels && discordInfo.Permissions.ManageWebhooks {
+		if forumDeliveryPermissionsReady(discordInfo.Permissions) {
 			permissionStatus = SetupOK
 		} else if discordInfo.GuildValid {
 			permissionStatus = SetupWarn
 		}
-		if webhookCount > 0 {
-			webhookStatus = SetupOK
-		} else if channelCount > 0 {
-			webhookStatus = SetupWarn
-		}
 
-		summary := "Not ready"
-		if guildStatus == SetupOK && permissionStatus == SetupOK && webhookStatus == SetupOK {
-			summary = "Ready"
-		} else if guildStatus == SetupOK || permissionStatus == SetupOK || webhookStatus == SetupOK {
-			summary = "Partial"
-		}
-
-		out = append(out, ProjectSetupStatus{
+		project := ProjectSetupStatus{
 			ProjectID:        p.KitsuProjectID,
 			ProjectName:      p.Name,
 			GuildID:          guildID,
@@ -338,9 +351,16 @@ func buildProjectChecks(db *gorm.DB, botToken, fallbackGuildID string) []Project
 			WebhookStatus:    webhookStatus,
 			ChannelCount:     channelCount,
 			WebhookCount:     webhookCount,
-			Summary:          summary,
+			ForumDestination: forumDestination,
 			Raw:              mustJSON(discordInfo),
-		})
+		}
+		project.Summary = "Not ready"
+		if projectSetupReady(project) {
+			project.Summary = "Ready"
+		} else if guildStatus == SetupOK || permissionStatus == SetupOK || webhookStatus == SetupOK {
+			project.Summary = "Partial"
+		}
+		out = append(out, project)
 	}
 	return out
 }
@@ -370,6 +390,42 @@ func buildTestNotificationCheck(db *gorm.DB, lang string) SetupCheck {
 	return check
 }
 
+// forumDeliveryPermissionsReady reports whether the bot can run forum delivery:
+// Manage Channels plus creating and posting in threads. Forum delivery never
+// uses webhooks, so Manage Webhooks is not required.
+func forumDeliveryPermissionsReady(p DiscordPermissionInfo) bool {
+	return p.ManageChannels && p.CreatePublicThreads && p.SendMessagesInThreads
+}
+
+// forumRouteChannels returns the distinct forum channel IDs a Production's
+// routes point at.
+func forumRouteChannels(settings model.ProductionForumSettings) map[string]bool {
+	channels := make(map[string]bool, len(settings.Routes))
+	for _, route := range settings.Routes {
+		if id := strings.TrimSpace(route.ForumChannelID); id != "" {
+			channels[id] = true
+		}
+	}
+	return channels
+}
+
+// projectSetupReady reports whether a Production's guild, permissions, and
+// destination are all ready.
+func projectSetupReady(p ProjectSetupStatus) bool {
+	return p.GuildStatus == SetupOK && p.PermissionStatus == SetupOK && p.WebhookStatus == SetupOK
+}
+
+// projectNotReadyReason is the Project copy for incomplete setup. Forum
+// Productions never need webhooks, so their copy does not mention them.
+func projectNotReadyReason(projects []ProjectSetupStatus) string {
+	for _, p := range projects {
+		if !projectSetupReady(p) && p.ForumDestination {
+			return "Project: Assign a guild, let the bot manage channels and create threads in the forum channels, and route at least one Task Type to a forum."
+		}
+	}
+	return "Project: Assign a guild and make sure the bot can create channels and webhooks."
+}
+
 func isSetupComplete(diag SetupDiagnostics) bool {
 	for _, c := range diag.Env {
 		if c.Status == SetupError {
@@ -387,7 +443,7 @@ func isSetupComplete(diag SetupDiagnostics) bool {
 	}
 	projectReady := false
 	for _, p := range diag.Projects {
-		if p.GuildStatus == SetupOK && p.PermissionStatus == SetupOK && p.WebhookStatus == SetupOK {
+		if projectSetupReady(p) {
 			projectReady = true
 			break
 		}
@@ -429,7 +485,10 @@ func nextActionForDiagnostics(diag SetupDiagnostics) string {
 		return "Select a connected Production, Task Type, and valid destination in Production Notification Routing."
 	}
 	for _, p := range diag.Projects {
-		if p.GuildStatus != SetupOK || p.PermissionStatus != SetupOK || p.WebhookStatus != SetupOK {
+		if !projectSetupReady(p) {
+			if p.ForumDestination {
+				return "Assign a guild ID, let the bot manage channels and create threads in the forum channels, and route at least one Task Type to a forum."
+			}
 			return "Assign a guild ID and make sure the bot can create channels and webhooks."
 		}
 	}
@@ -458,13 +517,13 @@ func incompleteReasons(diag SetupDiagnostics) []string {
 	}
 	projectReady := false
 	for _, p := range diag.Projects {
-		if p.GuildStatus == SetupOK && p.PermissionStatus == SetupOK && p.WebhookStatus == SetupOK {
+		if projectSetupReady(p) {
 			projectReady = true
 			break
 		}
 	}
 	if !projectReady {
-		reasons = append(reasons, "Project: Assign a guild and make sure the bot can create channels and webhooks.")
+		reasons = append(reasons, projectNotReadyReason(diag.Projects))
 	}
 	if diag.TestNotification.Status != SetupOK {
 		reasons = append(reasons, "Final health check: "+firstNonEmpty(diag.TestNotification.Fix, "Review Health to confirm the runtime and notification destination."))

@@ -277,6 +277,20 @@ func FinishProductionDeletionMutation(db *gorm.DB, productionID, token string, n
 		return nil
 	})
 }
+
+// ClearLaneTeardownBlockers removes a forum-era Production's lane-era residue
+// that no live resolver can clear any more: channel tombstones, and journal rows
+// that were never sent (pending, retryable, unknown). The Production is being
+// torn down, so those sends are cancelled. Delivered rows are kept as history.
+// In-flight rows are kept on purpose: a running send must still block teardown.
+func ClearLaneTeardownBlockers(tx *gorm.DB, productionID string) error {
+	productionID = strings.TrimSpace(productionID)
+	if err := tx.Where("production_id = ?", productionID).Delete(&ManagedChannelDeletion{}).Error; err != nil {
+		return err
+	}
+	return tx.Where("production_id = ? AND disposition IN ?", productionID, []string{DeliveryPending, DeliveryRetryable, DeliveryUnknown}).Delete(&NotificationDeliveryEvent{}).Error
+}
+
 func EnsureNoUnresolvedManagedChannelDeletions(tx *gorm.DB, productionID string) error {
 	var count int64
 	if err := tx.Model(&ManagedChannelDeletion{}).Where("production_id = ? AND disposition <> ?", strings.TrimSpace(productionID), ChannelDeletionComplete).Count(&count).Error; err != nil {

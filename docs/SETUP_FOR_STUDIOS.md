@@ -19,7 +19,7 @@ KitsuSync uses a dedicated Kitsu bot and its API token to poll for changes. Bots
 1. Log into Kitsu as an admin.
 2. Open the **Main Menu**, go to the **Admin** section, and open the **Bots** page.
 3. Click **New Bot**.
-4. Fill in the bot's name, set its role to **Admin** (so it can read every production, task, and comment, and post comments), and set departments or an expiration date if needed.
+4. Fill in the bot's name and create it, then add the bot to the team of each Production KitsuSync will serve (so it can read those Productions' tasks and comments, and post comments). Setting its role to **Admin** also works and is the safer choice when there are several Productions: a bot that is not on a Production's team sees nothing from that Production.
 5. Click **Create user**.
 6. Copy the **API token** shown in the pop-up. You will enter this token in the browser during Part 4 — do not put it in `.env.local` or any config file.
 

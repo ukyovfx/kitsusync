@@ -84,9 +84,11 @@ func nearestForumTagEmoji(color string) string {
 
 // forumRoleTagEmojis derives each role's tag emoji from the color of the Kitsu
 // status mapped to the role in the saved status_roles (role ← status name is
-// what the mapping means) and the Kitsu status list's colors. Roles without a
-// mapped status, or whose status color is unreadable, get no emoji.
-func forumRoleTagEmojis(statusRoles []model.ProductionForumStatusRole, statuses []kitsu.TaskStatus) map[string]string {
+// what the mapping means) and the Kitsu status list's colors. concept selects
+// the status kind of the forum being tagged: a role takes the color of a mapped
+// status of that kind first, and falls back to the first mapped status of the
+// role. Roles without a readable color get no emoji.
+func forumRoleTagEmojis(statusRoles []model.ProductionForumStatusRole, statuses []kitsu.TaskStatus, concept bool) map[string]string {
 	colors := make(map[string]string, len(statuses))
 	for _, status := range statuses {
 		for _, name := range []string{status.Name, status.ShortName} {
@@ -96,14 +98,34 @@ func forumRoleTagEmojis(statusRoles []model.ProductionForumStatusRole, statuses 
 		}
 	}
 	emojis := make(map[string]string, len(statusRoles))
-	for _, row := range statusRoles {
-		if emoji := nearestForumTagEmoji(colors[strings.ToLower(strings.TrimSpace(row.StatusName))]); emoji != "" {
-			if _, dup := emojis[row.Role]; !dup {
+	for pass := 0; pass < 2; pass++ {
+		for _, row := range statusRoles {
+			_, rowConcept := forumTemplateStatusClass(row.StatusName)
+			if pass == 0 && rowConcept != concept {
+				continue
+			}
+			if _, done := emojis[row.Role]; done {
+				continue
+			}
+			if emoji := nearestForumTagEmoji(colors[strings.ToLower(strings.TrimSpace(row.StatusName))]); emoji != "" {
 				emojis[row.Role] = emoji
 			}
 		}
 	}
 	return emojis
+}
+
+// forumConceptTaskTypeIDs marks the Task Types whose posts are concept tasks
+// (Kitsu for_entity "concept"); their forums take their tag colors from the
+// concept statuses.
+func forumConceptTaskTypeIDs(taskTypes []kitsu.TaskType) map[string]bool {
+	concept := make(map[string]bool, len(taskTypes))
+	for _, taskType := range taskTypes {
+		if taskType.ForEntity == "concept" {
+			concept[taskType.ID] = true
+		}
+	}
+	return concept
 }
 
 // forumRoleTags builds the tags to create or patch: the standard names in
@@ -334,9 +356,15 @@ func createForumsForTaskTypes(db *gorm.DB, productionID, botToken, fallbackGuild
 	// the saved mapping and leaves the tags without emojis.
 	statuses, statusErr := forumStatusLister(db)
 	if len(settings.StatusRoles) == 0 && statusErr == nil {
-		settings.StatusRoles = forumTemplateStatusRolesFrom(statuses)
+		settings.StatusRoles = studioForumStatusRoles(db, statuses)
 	}
-	tagPlan := forumRoleTags(forumRoleTagEmojis(settings.StatusRoles, statuses))
+	// Each forum gets the tag plan of its own task kind: concept forums take
+	// their colors from the concept statuses, the others from the entity ones.
+	tagPlans := map[bool][]forumAutoTag{
+		false: forumRoleTags(forumRoleTagEmojis(settings.StatusRoles, statuses, false)),
+		true:  forumRoleTags(forumRoleTagEmojis(settings.StatusRoles, statuses, true)),
+	}
+	conceptTaskTypes := forumConceptTaskTypeIDs(forumTaskTypeLister(db, productionID))
 	routes := make([]model.ProductionForumRoute, 0, len(settings.Routes))
 	tags := make([]model.ProductionForumTag, 0, len(settings.Routes)*len(forumAutoTagNames))
 	// Keep the forums already created in the returned settings even when a later
@@ -359,6 +387,7 @@ func createForumsForTaskTypes(db *gorm.DB, productionID, botToken, fallbackGuild
 	}
 	for _, route := range settings.Routes {
 		if strings.TrimSpace(route.ForumChannelID) == "" {
+			tagPlan := tagPlans[conceptTaskTypes[route.TaskTypeID]]
 			if !existingLoaded {
 				existingLoaded = true
 				// A forum of the same name under the same category is reused, so

@@ -3,6 +3,7 @@ package setup
 import (
 	"app/src/model"
 	"context"
+	"errors"
 	"fmt"
 	"html"
 	"net/http"
@@ -13,6 +14,12 @@ import (
 	"gorm.io/gorm"
 )
 
+// errLegacyDeleteForumProduction refuses the legacy delete route for a
+// Production with forum settings. That route deletes only webhook channels and
+// the category, so forum channels would be orphaned; the Production page's
+// delete owns forum teardown.
+var errLegacyDeleteForumProduction = errors.New("legacy delete refused: production has forum settings")
+
 func DeleteProject(kitsuProjectID, botToken string, db *gorm.DB) ([]string, error) {
 	kitsuProjectID = strings.TrimSpace(kitsuProjectID)
 	if kitsuProjectID == "" {
@@ -20,6 +27,14 @@ func DeleteProject(kitsuProjectID, botToken string, db *gorm.DB) ([]string, erro
 	}
 	unlockApply := lockProductionNotificationApply(kitsuProjectID)
 	defer unlockApply()
+
+	hasForum, err := model.HasProductionForumConfig(db, kitsuProjectID)
+	if err != nil {
+		return nil, fmt.Errorf("check forum settings: %w", err)
+	}
+	if hasForum {
+		return nil, errLegacyDeleteForumProduction
+	}
 
 	var logs []string
 
@@ -96,6 +111,17 @@ func deleteProjectConnectionOnlyForMutation(kitsuProjectID string, db *gorm.DB, 
 		}
 		if err := model.EnsureProductionNotificationMutationIdle(tx, kitsuProjectID, allowedMutationToken); err != nil {
 			return err
+		}
+		// Lane-era residue has no resolver on a forum Production, so it is
+		// cleared here, in the same transaction, before the Ensure checks.
+		hasForum, err := model.HasProductionForumConfig(tx, kitsuProjectID)
+		if err != nil {
+			return fmt.Errorf("check forum settings: %w", err)
+		}
+		if hasForum {
+			if err := model.ClearLaneTeardownBlockers(tx, kitsuProjectID); err != nil {
+				return fmt.Errorf("db clear lane teardown blockers: %w", err)
+			}
 		}
 		if err := model.EnsureNoUnresolvedNotificationDeliveries(tx, kitsuProjectID); err != nil {
 			return err
@@ -224,6 +250,10 @@ func Handler(kitsuHost, fallbackGuildID, botToken string, db *gorm.DB, runtimeRe
 				return
 			}
 			logs, err := DeleteProject(pid, botToken, db)
+			if errors.Is(err, errLegacyDeleteForumProduction) {
+				fmt.Fprint(w, renderLegacyDeleteForumRefused(lang, projectName, r))
+				return
+			}
 			if err != nil {
 				logs = append(logs, "cleanup warning: "+connectionErrorClass(err))
 				slog.Error("Project delete completed with cleanup errors", "kitsuProjectID", pid, "projectName", projectName, "err", err)
@@ -276,8 +306,8 @@ func renderDeleteReauthPage(lang, pid, projectName string, r *http.Request) stri
 		`<p style="color:#ff6a50;font-weight:600;margin-bottom:8px">⚠️ %s</p>`+
 			`<p style="color:var(--muted);font-size:.88rem;margin-bottom:16px">%s</p>`,
 		esc(t(lang, projectName+" を完全に削除します。この操作は取り消せません。", "Permanently deleting "+projectName+". This cannot be undone.")),
-		esc(t(lang, "Discord カテゴリとすべてのチャンネルも削除されます。Kitsu 管理者の認証情報を入力して確認してください。",
-			"The Discord category and all channels will also be deleted. Enter Kitsu admin credentials to confirm.")))
+		esc(t(lang, "連携済みの Discord Webhook チャンネルと Discord カテゴリも削除されます。Kitsu 管理者の認証情報を入力して確認してください。",
+			"The linked Discord webhook channels and the Discord category will also be deleted. Enter Kitsu admin credentials to confirm.")))
 	form := `<form method="POST" class="section-stack">` +
 		`<input type="hidden" name="action" value="delete_final">` +
 		`<input type="hidden" name="kitsu_project_id" value="` + esc(pid) + `">` +
@@ -300,6 +330,18 @@ func renderDeleteReauthPage(lang, pid, projectName string, r *http.Request) stri
 		esc(t(lang, "プロジェクト削除の確認", "Confirm project deletion")),
 		warning, form)
 	return appShell("KitsuSync", "", lang, nil, "", body)
+}
+
+// renderLegacyDeleteForumRefused tells the operator that a forum Production must
+// be deleted from its Production page, before any Discord or database mutation.
+func renderLegacyDeleteForumRefused(lang, projectName string, r *http.Request) string {
+	return page(lang,
+		t(lang, "この画面では削除できません", "This screen cannot delete this Production"),
+		"#ff6a50", projectName,
+		`<li>`+esc(t(lang,
+			"この Production にはフォーラム設定があります。この画面はフォーラムチャンネルを削除しないため、削除すると Discord 上にフォーラムが残ります。Production ページの削除から実行してください。",
+			"This Production has forum settings. This screen does not delete forum channels, so they would be left on Discord. Delete it from the Production page instead."))+`</li>`,
+		`<a href="`+withLang("/bot/setup", r)+`">`+t(lang, "戻る", "Back")+`</a>`)
 }
 
 func renderDeleteResult(lang, projectName string, logs []string) string {
