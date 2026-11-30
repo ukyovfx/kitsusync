@@ -112,10 +112,85 @@ func stubReplyWrite(t *testing.T) *capturedReplyWrite {
 	return captured
 }
 
+// capturedWebhooks records what the detached reply work sent back to Discord
+// through the interaction webhook: the message edit on success and the
+// ephemeral follow-up on failure.
+type capturedWebhooks struct {
+	edits     []map[string]interface{}
+	followups []string
+}
+
+func stubInteractionWebhooks(t *testing.T) *capturedWebhooks {
+	t.Helper()
+	captured := &capturedWebhooks{}
+	oldEdit, oldFollowup := editHandoffInteractionMessage, sendHandoffInteractionFollowup
+	editHandoffInteractionMessage = func(_ context.Context, _, _ string, data map[string]interface{}) error {
+		captured.edits = append(captured.edits, data)
+		return nil
+	}
+	sendHandoffInteractionFollowup = func(_ context.Context, _, _, text string) error {
+		captured.followups = append(captured.followups, text)
+		return nil
+	}
+	t.Cleanup(func() {
+		editHandoffInteractionMessage, sendHandoffInteractionFollowup = oldEdit, oldFollowup
+	})
+	return captured
+}
+
+// waitHandoffReplyWork blocks until the detached reply work of the press just
+// served has finished, failing the test when it does not settle in time.
+func waitHandoffReplyWork(t *testing.T) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() {
+		handoffReplyWork.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("detached handoff reply work did not settle")
+	}
+}
+
+// pressOK serves one OK press and waits for the detached work it started.
+func pressOK(t *testing.T, db *gorm.DB, private ed25519.PrivateKey, body []byte) interactionResponseForTest {
+	t.Helper()
+	code, response := serveInteraction(t, db, private, body)
+	if code != http.StatusOK {
+		t.Fatalf("press code=%d", code)
+	}
+	waitHandoffReplyWork(t)
+	return response
+}
+
+// stubLivePersonIdentities replaces the cold-start identity seam with the
+// persons the seeded handoff implies, and restores both the seam and the poll
+// identity map afterwards (the handler stores what the seam returns there).
+func stubLivePersonIdentities(t *testing.T, identities map[string]kitsuPersonIdentity, err error) {
+	t.Helper()
+	oldLoad := loadPersonIdentitiesLive
+	personIdentitiesMu.RLock()
+	oldMap := lastPollPersonIdentities
+	personIdentitiesMu.RUnlock()
+	setPollPersonIdentities(nil)
+	loadPersonIdentitiesLive = func(context.Context) (map[string]kitsuPersonIdentity, error) {
+		return identities, err
+	}
+	t.Cleanup(func() {
+		loadPersonIdentitiesLive = oldLoad
+		setPollPersonIdentities(oldMap)
+	})
+}
+
 // interactionEventDB seeds one notified handoff for person-comp and the
 // message rows its buttons ride on.
 func interactionEventDB(t *testing.T) (*gorm.DB, ed25519.PrivateKey, []discord.ActionRow) {
 	t.Helper()
+	stubLivePersonIdentities(t, map[string]kitsuPersonIdentity{
+		"person-comp": {name: "Comp Artist"},
+	}, nil)
 	db := handoffReplyDB(t, model.HandoffTimingMixed)
 	handoffEvent(t, db, "comment-1", model.HandoffFallbackNone, "person-comp")
 	event, err := model.FindHandoffEvent(db, "comment-1")
@@ -253,17 +328,19 @@ func TestHandoffInteractionsTimestampReplayWindow(t *testing.T) {
 	}
 }
 
-// The OK press of the addressed receiver writes the ghostwritten comment on
-// the source task, moves the event to answered, and returns the message
-// with the handoff's row disabled and marked.
+// The OK press of the addressed receiver is acknowledged at once with a
+// deferred update; the detached work then writes the ghostwritten comment on
+// the source task, moves the event to answered, and edits the message with
+// the handoff's row disabled and marked.
 func TestHandoffInteractionsOKWritesTheReply(t *testing.T) {
 	db, private, rows := interactionEventDB(t)
 	captured := stubReplyWrite(t)
+	webhooks := stubInteractionWebhooks(t)
 
 	body := componentInteractionBody(t, okCustomID(rows), "222222222222222222", rows)
-	code, response := serveInteraction(t, db, private, body)
-	if code != http.StatusOK || response.Type != interactionResponseUpdateMessage {
-		t.Fatalf("code=%d response=%+v", code, response)
+	response := pressOK(t, db, private, body)
+	if response.Type != interactionResponseDeferredUpdate {
+		t.Fatalf("response = %+v", response)
 	}
 	if captured.calls != 1 || captured.taskID != "task-lay-1" {
 		t.Fatalf("write = %+v", captured)
@@ -275,10 +352,14 @@ func TestHandoffInteractionsOKWritesTheReply(t *testing.T) {
 	if got := handoffState(t, db, "comment-1"); got != model.HandoffEventAnswered {
 		t.Fatalf("state = %q", got)
 	}
-	if len(response.Data.Components) != 1 || len(response.Data.Components[0].Components) != 1 {
-		t.Fatalf("components = %+v", response.Data.Components)
+	if len(webhooks.followups) != 0 || len(webhooks.edits) != 1 {
+		t.Fatalf("webhooks = %+v", webhooks)
 	}
-	button := response.Data.Components[0].Components[0]
+	components, ok := webhooks.edits[0]["components"].([]discord.ActionRow)
+	if !ok || len(components) != 1 || len(components[0].Components) != 1 {
+		t.Fatalf("components = %+v", webhooks.edits[0]["components"])
+	}
+	button := components[0].Components[0]
 	if !button.Disabled {
 		t.Fatalf("answered button must be disabled: %+v", button)
 	}
@@ -291,9 +372,11 @@ func TestHandoffInteractionsOKWritesTheReply(t *testing.T) {
 func TestHandoffInteractionsRefuseNonRecipients(t *testing.T) {
 	db, private, rows := interactionEventDB(t)
 	captured := stubReplyWrite(t)
+	webhooks := stubInteractionWebhooks(t)
 
 	body := componentInteractionBody(t, okCustomID(rows), "333333333333333333", rows)
 	code, response := serveInteraction(t, db, private, body)
+	waitHandoffReplyWork(t)
 	if code != http.StatusOK || response.Type != interactionResponseMessage || response.Data.Flags != interactionEphemeralFlag {
 		t.Fatalf("code=%d response=%+v", code, response)
 	}
@@ -302,6 +385,9 @@ func TestHandoffInteractionsRefuseNonRecipients(t *testing.T) {
 	}
 	if captured.calls != 0 {
 		t.Fatalf("write calls = %d", captured.calls)
+	}
+	if len(webhooks.edits) != 0 || len(webhooks.followups) != 0 {
+		t.Fatalf("webhooks = %+v", webhooks)
 	}
 	if got := handoffState(t, db, "comment-1"); got != model.HandoffEventNotified {
 		t.Fatalf("state = %q", got)
@@ -345,12 +431,14 @@ func TestHandoffInteractionsRefuseRetakeAndModal(t *testing.T) {
 func TestHandoffInteractionsSecondPressWritesNothing(t *testing.T) {
 	db, private, rows := interactionEventDB(t)
 	captured := stubReplyWrite(t)
+	stubInteractionWebhooks(t)
 
 	body := componentInteractionBody(t, okCustomID(rows), "222222222222222222", rows)
-	if code, _ := serveInteraction(t, db, private, body); code != http.StatusOK {
-		t.Fatalf("first press code=%d", code)
+	if response := pressOK(t, db, private, body); response.Type != interactionResponseDeferredUpdate {
+		t.Fatalf("first press response = %+v", response)
 	}
 	code, response := serveInteraction(t, db, private, body)
+	waitHandoffReplyWork(t)
 	if code != http.StatusOK || response.Type != interactionResponseMessage || response.Data.Flags != interactionEphemeralFlag {
 		t.Fatalf("second press: code=%d response=%+v", code, response)
 	}
@@ -362,31 +450,116 @@ func TestHandoffInteractionsSecondPressWritesNothing(t *testing.T) {
 	}
 }
 
-// When the Kitsu write fails, the claim is handed back: the event waits
-// again and the next press can complete the reply.
+// When the Kitsu write fails BEFORE the comment POST (the task could not be
+// read), nothing was written: the claim is handed back, the event waits again
+// and the next press can complete the reply.
 func TestHandoffInteractionsWriteFailureReturnsTheClaim(t *testing.T) {
 	db, private, rows := interactionEventDB(t)
 	captured := stubReplyWrite(t)
+	webhooks := stubInteractionWebhooks(t)
 	captured.err = errors.New("kitsu unreachable")
 
 	body := componentInteractionBody(t, okCustomID(rows), "222222222222222222", rows)
-	code, response := serveInteraction(t, db, private, body)
-	if code != http.StatusOK || response.Data.Flags != interactionEphemeralFlag {
-		t.Fatalf("code=%d response=%+v", code, response)
+	if response := pressOK(t, db, private, body); response.Type != interactionResponseDeferredUpdate {
+		t.Fatalf("response = %+v", response)
 	}
-	if !strings.Contains(response.Data.Content, "失敗しました") {
-		t.Fatalf("content = %q", response.Data.Content)
+	if len(webhooks.edits) != 0 || len(webhooks.followups) != 1 || !strings.Contains(webhooks.followups[0], "失敗しました") {
+		t.Fatalf("webhooks = %+v", webhooks)
 	}
 	if got := handoffState(t, db, "comment-1"); got != model.HandoffEventNotified {
 		t.Fatalf("state after failure = %q", got)
 	}
 
 	captured.err = nil
-	if code, response := serveInteraction(t, db, private, body); code != http.StatusOK || response.Type != interactionResponseUpdateMessage {
-		t.Fatalf("retry: code=%d response=%+v", code, response)
+	if response := pressOK(t, db, private, body); response.Type != interactionResponseDeferredUpdate {
+		t.Fatalf("retry response = %+v", response)
 	}
 	if got := handoffState(t, db, "comment-1"); got != model.HandoffEventAnswered {
 		t.Fatalf("state after retry = %q", got)
+	}
+	if captured.calls != 2 || len(webhooks.edits) != 1 {
+		t.Fatalf("calls=%d webhooks=%+v", captured.calls, webhooks)
+	}
+}
+
+// A comment POST whose outcome is lost (network error, 5xx) may have landed
+// in Kitsu. The event is NOT returned to its earlier state: it becomes
+// reply_unknown and the presser is told to press again.
+func TestHandoffInteractionsLostPostOutcomeMovesToReplyUnknown(t *testing.T) {
+	db, private, rows := interactionEventDB(t)
+	captured := stubReplyWrite(t)
+	webhooks := stubInteractionWebhooks(t)
+	captured.err = &handoffReplyOutcomeUnknownError{err: errors.New("connection reset")}
+
+	body := componentInteractionBody(t, okCustomID(rows), "222222222222222222", rows)
+	if response := pressOK(t, db, private, body); response.Type != interactionResponseDeferredUpdate {
+		t.Fatalf("response = %+v", response)
+	}
+	if got := handoffState(t, db, "comment-1"); got != model.HandoffEventReplyUnknown {
+		t.Fatalf("state after lost outcome = %q", got)
+	}
+	if len(webhooks.edits) != 0 || len(webhooks.followups) != 1 || !strings.Contains(webhooks.followups[0], "確認できませんでした") {
+		t.Fatalf("webhooks = %+v", webhooks)
+	}
+}
+
+// A re-press on a reply_unknown event first looks for the event's marker
+// comment on the source task. When it is already there, nothing new is
+// written and the event settles as answered.
+func TestHandoffInteractionsRepressFindsTheMarkerAndWritesNothing(t *testing.T) {
+	db, private, rows := interactionEventDB(t)
+	captured := stubReplyWrite(t)
+	webhooks := stubInteractionWebhooks(t)
+	captured.err = &handoffReplyOutcomeUnknownError{err: errors.New("connection reset")}
+
+	body := componentInteractionBody(t, okCustomID(rows), "222222222222222222", rows)
+	pressOK(t, db, private, body)
+	if got := handoffState(t, db, "comment-1"); got != model.HandoffEventReplyUnknown {
+		t.Fatalf("state after lost outcome = %q", got)
+	}
+	if captured.calls != 1 {
+		t.Fatalf("write calls = %d", captured.calls)
+	}
+
+	// The lost POST had in fact landed: the task carries the event's marker.
+	event, err := model.FindHandoffEvent(db, "comment-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	landed := handoffReplyCommentText(event, "Comp Artist", "ja")
+	checks := 0
+	oldFind := findHandoffReplyComment
+	findHandoffReplyComment = func(_ context.Context, e model.HandoffEvent) (bool, error) {
+		checks++
+		return handoffCommentHasReplyMarker(landed, e.ID), nil
+	}
+	t.Cleanup(func() { findHandoffReplyComment = oldFind })
+
+	if response := pressOK(t, db, private, body); response.Type != interactionResponseDeferredUpdate {
+		t.Fatalf("re-press response = %+v", response)
+	}
+	if checks != 1 {
+		t.Fatalf("marker checks = %d", checks)
+	}
+	if captured.calls != 1 {
+		t.Fatalf("a second comment was written: calls = %d", captured.calls)
+	}
+	if got := handoffState(t, db, "comment-1"); got != model.HandoffEventAnswered {
+		t.Fatalf("state after re-press = %q", got)
+	}
+	if len(webhooks.edits) != 1 {
+		t.Fatalf("webhooks = %+v", webhooks)
+	}
+}
+
+// The marker only matches the event that wrote it.
+func TestHandoffCommentReplyMarkerIsEventScoped(t *testing.T) {
+	text := handoffReplyCommentText(model.HandoffEvent{ID: 7}, "Comp Artist", "ja")
+	if !handoffCommentHasReplyMarker(text, 7) {
+		t.Fatalf("marker not found in %q", text)
+	}
+	if handoffCommentHasReplyMarker(text, 8) || handoffCommentHasReplyMarker("OK", 7) {
+		t.Fatal("marker matched a different event")
 	}
 }
 

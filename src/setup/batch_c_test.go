@@ -96,8 +96,8 @@ func TestBatchC_LoginCSRFEnforcesOriginAndReferer(t *testing.T) {
 		reqNoOrigin.Host = "sync.example.com"
 		rr := httptest.NewRecorder()
 		handler.ServeHTTP(rr, reqNoOrigin)
-		if rr.Code != http.StatusOK {
-			t.Fatalf("POST %s without Origin/Referer = %d, want 200", path, rr.Code)
+		if rr.Code != http.StatusForbidden {
+			t.Fatalf("POST %s without Origin/Referer = %d, want 403", path, rr.Code)
 		}
 
 		reqBadOrigin := httptest.NewRequest(http.MethodPost, "http://sync.example.com"+path, strings.NewReader("email=a&password=b"))

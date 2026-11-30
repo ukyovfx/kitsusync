@@ -153,7 +153,7 @@ assert len(mounts)==2 and actual==expected
 ' "$fixture/conf.toml" || die PRODUCTION_STATE_MOUNTED
 curl --silent --show-error --max-time 5 http://127.0.0.1:8091/bot/login >"$fixture/login-page.html" || die LOGIN_PAGE_FAILED
 ! grep -Fq 'Kitsu authentication authority is not configured' "$fixture/login-page.html" || die LOGIN_AUTHORITY_MISSING
-login_code="$(curl --silent --output "$fixture/login-post.html" --write-out '%{http_code}' --max-time 10 --data-urlencode 'email=fixture@example.invalid' --data-urlencode 'password=fixture-only' http://127.0.0.1:8091/bot/login)" || die LOGIN_POST_TRANSPORT_FAILED
+login_code="$(curl --silent --output "$fixture/login-post.html" --write-out '%{http_code}' --max-time 10 --header 'Origin: http://127.0.0.1:8091' --data-urlencode 'email=fixture@example.invalid' --data-urlencode 'password=fixture-only' http://127.0.0.1:8091/bot/login)" || die LOGIN_POST_TRANSPORT_FAILED
 [[ "$login_code" == 401 ]] || die LOGIN_POST_DID_NOT_REACH_KITSU
 for _ in $(seq 1 10); do grep -Fq 'AUTH_LOGIN_REACHED' "$mock_log" && break; sleep 1; done
 grep -Fq 'AUTH_LOGIN_REACHED' "$mock_log" || die KITSU_AUTH_ENDPOINT_NOT_REACHED

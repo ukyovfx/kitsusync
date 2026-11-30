@@ -148,11 +148,20 @@ func ListForumThreadMessages(botToken, threadID string, limit int) ([]ForumMessa
 	return messages, err
 }
 
+// GetForumThreadStarterMessage reads the first message of a forum thread. In a
+// forum the starter message shares its ID with the thread.
+func GetForumThreadStarterMessage(botToken, threadID string) (ForumMessage, error) {
+	var message ForumMessage
+	err := forumRequest(http.MethodGet, fmt.Sprintf("/channels/%s/messages/%s", threadID, threadID), botToken, nil, &message, "get forum thread starter message")
+	return message, err
+}
+
 // ForumMessage is the subset of a message stage D reads.
 type ForumMessage struct {
-	ID        string `json:"id"`
-	Content   string `json:"content"`
-	Timestamp string `json:"timestamp"`
+	ID        string  `json:"id"`
+	Content   string  `json:"content"`
+	Embeds    []Embed `json:"embeds"`
+	Timestamp string  `json:"timestamp"`
 	Author    struct {
 		ID  string `json:"id"`
 		Bot bool   `json:"bot"`

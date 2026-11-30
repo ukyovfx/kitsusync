@@ -44,6 +44,70 @@ func TestTestKitsuSuccessDoesNotChangeSavedHostname(t *testing.T) {
 	if got := model.GetSetting(db, "kitsu.hostname"); got != saved {
 		t.Fatalf("kitsu.hostname changed by test-kitsu: %q", got)
 	}
+	// The tested host is not the configured connection target: verified, but
+	// nothing is saved, and the response says so.
+	if !strings.Contains(rr.Body.String(), `"test_only":true`) || !strings.Contains(rr.Body.String(), `"saved":false`) {
+		t.Fatalf("response must mark the probe test-only: %s", rr.Body.String())
+	}
+	if got := model.GetSetting(db, "kitsu.runtime_email"); got != "" {
+		t.Fatalf("credentials were saved for a non-configured host: %q", got)
+	}
+	if got := model.GetSetting(db, "kitsu.runtime_password_encrypted"); got != "" {
+		t.Fatal("password was saved for a non-configured host")
+	}
+}
+
+// When the tested host IS the configured connection target the credentials are
+// saved, as before, and the response says so.
+func TestTestKitsuSavesCredentialsOnlyForTheConfiguredTarget(t *testing.T) {
+	db := newSetupStateTestDB(t)
+	t.Setenv(RuntimeKitsuEmailEnv, "")
+	t.Setenv(RuntimeKitsuPasswordEnv, "")
+	t.Setenv("KITSU_HOSTNAME", "")
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/status":
+			_, _ = w.Write([]byte(validZouStatus))
+		case "/api/auth/login":
+			_, _ = w.Write([]byte(`{"access_token":"runtime-token","user":{"role":"admin"}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	pinTryKitsuLoginToLoopback(t, func(context.Context, string) ([]netip.Addr, error) {
+		return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
+	})
+	host := tryKitsuLoginHost(t, server.URL)
+	model.SetSetting(db, "kitsu.hostname", host)
+
+	body := `{"hostname":"` + host + `","email":"admin@example.test","password":"pw"}`
+	req := httptest.NewRequest(http.MethodPost, "/api/setup/test-kitsu", strings.NewReader(body))
+	rr := httptest.NewRecorder()
+	TestKitsuHandler(db)(rr, req)
+	if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), `"authenticated":true`) ||
+		!strings.Contains(rr.Body.String(), `"saved":true`) || !strings.Contains(rr.Body.String(), `"test_only":false`) {
+		t.Fatalf("configured target should be saved: %d %s", rr.Code, rr.Body.String())
+	}
+	if got := model.GetSetting(db, "kitsu.runtime_email"); got != "admin@example.test" {
+		t.Fatalf("kitsu.runtime_email = %q, want the tested email", got)
+	}
+
+	// A different host with the same credentials is test-only even though it
+	// authenticates.
+	model.SetSetting(db, "kitsu.runtime_email", "")
+	model.SetSetting(db, "kitsu.hostname", "http://other-kitsu.test:9999")
+	req = httptest.NewRequest(http.MethodPost, "/api/setup/test-kitsu", strings.NewReader(body))
+	rr = httptest.NewRecorder()
+	TestKitsuHandler(db)(rr, req)
+	if !strings.Contains(rr.Body.String(), `"test_only":true`) {
+		t.Fatalf("other host should be test-only: %s", rr.Body.String())
+	}
+	if got := model.GetSetting(db, "kitsu.runtime_email"); got != "" {
+		t.Fatalf("kitsu.runtime_email = %q, want it untouched for a non-configured host", got)
+	}
 }
 
 func TestTestKitsuRejectsNonManagerAndPersistsNothing(t *testing.T) {

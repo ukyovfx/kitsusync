@@ -135,12 +135,15 @@ func handoffCardLine(event model.HandoffEvent, taskURL, lang string) string {
 	} else {
 		line = fmt.Sprintf("%s: %s ← %s の %s", event.EntityName, handoffProduct(event), event.SourceAuthorName, event.SourceTaskTypeName)
 	}
+	// The line carries Kitsu-originated names (entity, product, author). Run the
+	// composed line through the sanitizer so none of them can add a masked link
+	// of its own, and escape brackets inside the label of ours.
 	if taskURL != "" {
 		if link := handoffTaskURL(taskURL, event); link != "" {
-			return "[" + line + "](" + link + ")"
+			return "[" + discord.EscapeLinkText(line) + "](" + link + ")"
 		}
 	}
-	return line
+	return discord.SanitizeText(line)
 }
 
 func handoffProduct(event model.HandoffEvent) string {

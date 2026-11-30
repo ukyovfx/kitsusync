@@ -304,6 +304,8 @@ location /bot/ {
 }
 ```
 
+KitsuSync trusts `X-Real-IP`, `X-Forwarded-For` and `X-Forwarded-Proto` only from a peer on loopback. With the Docker bridge network the proxy usually reaches the container from the bridge gateway (for example `172.17.0.1`), which is not loopback, so every visitor would share one login rate-limit slot. In that case set the operator setting `app.trusted_proxy_cidrs` to the proxy's network, comma-separated (for example `172.17.0.0/16`); leaving it empty keeps the loopback-only behavior. The login log line `admin login client address classified` shows whether a request was seen as `loopback`, `trusted_proxy` or `direct`. Only list networks that contain nothing but your own reverse proxy.
+
 ## Preview Images
 
 Discord preview thumbnails require Kitsu preview files to be reachable without interactive browser auth. If your Kitsu deployment protects preview files differently, add a reverse-proxy rule for the preview endpoint.

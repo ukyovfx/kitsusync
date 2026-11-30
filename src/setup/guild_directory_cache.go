@@ -27,14 +27,19 @@ type guildDirectoryCacheEntry struct {
 	fetchedAt   time.Time
 	lastErr     error
 	rateLimited bool
+	// tokenHash binds the body to the bot token it was fetched with: a snapshot
+	// from a replaced bot is never served for the new one. An entry without a
+	// hash (refresh always sets one) matches any token.
+	tokenHash string
 }
 
 // guildDirectoryLoad shares one in-flight fetch between concurrent callers.
 type guildDirectoryLoad struct {
-	done   chan struct{}
-	body   []byte
-	status int
-	err    error
+	done      chan struct{}
+	tokenHash string
+	body      []byte
+	status    int
+	err       error
 }
 
 type guildDirectoryCache struct {
@@ -44,6 +49,12 @@ type guildDirectoryCache struct {
 	loads   map[string]*guildDirectoryLoad
 	fetch   func(guildID, botToken string) ([]byte, int, error)
 	now     func() time.Time
+	// epoch and generations count invalidations (all entries / one guild). A
+	// fetch remembers the generation it started under and discards its result
+	// when an invalidation happened meanwhile, so it cannot write pre-
+	// invalidation data back.
+	epoch       uint64
+	generations map[string]uint64
 	// inflight counts the background refreshes that may call fetch, so a test
 	// can wait for them before it restores fetch or swaps a shared seam.
 	inflight sync.WaitGroup
@@ -91,38 +102,61 @@ func init() {
 	reviewerDiscordRolesForGuild = ListGuildRoles
 }
 
+// generationLocked is the invalidation generation of a guild; c.mu must be held.
+func (c *guildDirectoryCache) generationLocked(guildID string) uint64 {
+	return c.epoch + c.generations[guildID]
+}
+
+// entryForLocked returns the guild's entry only when it was fetched with the
+// same bot token; c.mu must be held.
+func (c *guildDirectoryCache) entryForLocked(guildID, tokenHash string) *guildDirectoryCacheEntry {
+	entry := c.entries[guildID]
+	if entry != nil && entry.tokenHash != "" && entry.tokenHash != tokenHash {
+		return nil
+	}
+	return entry
+}
+
 // refresh fetches now, or joins a fetch already in flight. It reports what
 // botDo would so the callers' existing error mapping works.
 func (c *guildDirectoryCache) refresh(guildID, botToken string) ([]byte, int, error) {
 	guildID = strings.TrimSpace(guildID)
+	tokenHash := botGuildCacheKey(botToken)
 	c.mu.Lock()
-	if load := c.loads[guildID]; load != nil {
+	if load := c.loads[guildID]; load != nil && load.tokenHash == tokenHash {
 		c.mu.Unlock()
 		<-load.done
 		return load.body, load.status, load.err
 	}
-	load := &guildDirectoryLoad{done: make(chan struct{})}
-	c.loads[guildID] = load
+	load := &guildDirectoryLoad{done: make(chan struct{}), tokenHash: tokenHash}
+	if c.loads[guildID] == nil {
+		c.loads[guildID] = load
+	}
+	generation := c.generationLocked(guildID)
 	c.mu.Unlock()
 	body, status, err := c.fetch(guildID, botToken)
 	load.body, load.status, load.err = body, status, err
 	c.mu.Lock()
-	delete(c.loads, guildID)
-	entry := c.entries[guildID]
-	if entry == nil {
-		entry = &guildDirectoryCacheEntry{}
-		c.entries[guildID] = entry
+	if c.loads[guildID] == load {
+		delete(c.loads, guildID)
 	}
-	if err == nil && status < http.StatusBadRequest {
-		entry.body, entry.fetchedAt, entry.lastErr, entry.rateLimited = body, c.now(), nil, false
-	} else {
-		// Keep the previous body: a later render can still show it with a
-		// stale notice.
-		fetchErr := err
-		if fetchErr == nil {
-			fetchErr = discordBotAPIError("discord guild directory refresh failed", status, body)
+	if c.generationLocked(guildID) == generation {
+		entry := c.entries[guildID]
+		if entry == nil {
+			entry = &guildDirectoryCacheEntry{}
+			c.entries[guildID] = entry
 		}
-		entry.lastErr, entry.rateLimited = fetchErr, status == http.StatusTooManyRequests
+		if err == nil && status < http.StatusBadRequest {
+			entry.body, entry.fetchedAt, entry.lastErr, entry.rateLimited, entry.tokenHash = body, c.now(), nil, false, tokenHash
+		} else {
+			// Keep the previous body: a later render can still show it with a
+			// stale notice.
+			fetchErr := err
+			if fetchErr == nil {
+				fetchErr = discordBotAPIError("discord guild directory refresh failed", status, body)
+			}
+			entry.lastErr, entry.rateLimited = fetchErr, status == http.StatusTooManyRequests
+		}
 	}
 	c.mu.Unlock()
 	close(load.done)
@@ -145,7 +179,7 @@ func (c *guildDirectoryCache) view(guildID, botToken string) guildDirectoryView 
 	guildID = strings.TrimSpace(guildID)
 	c.mu.Lock()
 	var v guildDirectoryView
-	entry := c.entries[guildID]
+	entry := c.entryForLocked(guildID, botGuildCacheKey(botToken))
 	if entry != nil {
 		v.body = entry.body
 		v.fresh = !entry.fetchedAt.Before(c.now().Add(-c.ttl))
@@ -182,7 +216,7 @@ func (c *guildDirectoryCache) bypass() bool {
 func (c *guildDirectoryCache) getOrRefresh(key, botToken string) ([]byte, int, error) {
 	key = strings.TrimSpace(key)
 	c.mu.Lock()
-	entry := c.entries[key]
+	entry := c.entryForLocked(key, botGuildCacheKey(botToken))
 	if entry != nil && len(entry.body) > 0 {
 		body := entry.body
 		fresh := !entry.fetchedAt.Before(c.now().Add(-c.ttl))
@@ -204,6 +238,10 @@ func (c *guildDirectoryCache) getOrRefresh(key, botToken string) ([]byte, int, e
 func (c *guildDirectoryCache) invalidateAll() {
 	c.mu.Lock()
 	c.entries = map[string]*guildDirectoryCacheEntry{}
+	// Forget in-flight loads so the next reader starts a fresh fetch, and bump
+	// the epoch so the ones already running discard their result.
+	c.loads = map[string]*guildDirectoryLoad{}
+	c.epoch++
 	c.mu.Unlock()
 }
 
@@ -249,6 +287,13 @@ func (c *guildDirectoryCache) invalidate(guildID string) {
 	}
 	c.mu.Lock()
 	delete(c.entries, guildID)
+	// A fetch that started before this call must not write its (older) result
+	// back, and the next reader must not join it.
+	delete(c.loads, guildID)
+	if c.generations == nil {
+		c.generations = map[string]uint64{}
+	}
+	c.generations[guildID]++
 	c.mu.Unlock()
 }
 

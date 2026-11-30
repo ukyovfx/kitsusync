@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"encoding/hex"
@@ -10,8 +11,11 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"gorm.io/gorm"
@@ -28,9 +32,10 @@ const (
 	interactionTypePing             = 1
 	interactionTypeMessageComponent = 3
 
-	interactionResponsePong          = 1
-	interactionResponseMessage       = 4
-	interactionResponseUpdateMessage = 7
+	interactionResponsePong           = 1
+	interactionResponseMessage        = 4
+	interactionResponseDeferredUpdate = 6
+	interactionResponseUpdateMessage  = 7
 
 	interactionEphemeralFlag = 64
 
@@ -45,7 +50,11 @@ const (
 // discordInteraction is the subset of Discord's interaction callback body
 // the handoff reply flow reads.
 type discordInteraction struct {
-	ID        string `json:"id"`
+	ID            string `json:"id"`
+	ApplicationID string `json:"application_id"`
+	// Token authorizes follow-up webhook calls for this one interaction.
+	// It is a credential: never log it.
+	Token     string `json:"token"`
 	Type      int    `json:"type"`
 	GuildID   string `json:"guild_id"`
 	ChannelID string `json:"channel_id"`
@@ -144,7 +153,7 @@ func handoffInteractionsHandler(db *gorm.DB) http.HandlerFunc {
 			}
 			writeInteractionResponse(w, interactionResponse{Type: interactionResponsePong})
 		case interactionTypeMessageComponent:
-			handleHandoffButton(db, w, r, interaction)
+			handleHandoffButton(db, w, interaction)
 		default:
 			http.Error(w, "unsupported interaction type", http.StatusBadRequest)
 		}
@@ -190,8 +199,23 @@ func handoffForInteraction(db *gorm.DB, interaction discordInteraction, eventID 
 		return model.HandoffEvent{}, "ja", handoffInteractionText("ja", "not_found")
 	}
 	lang := productionLanguage(db, event.ProductionID)
-	if event.State != model.HandoffEventPending && event.State != model.HandoffEventNotified {
+	if event.State != model.HandoffEventPending && event.State != model.HandoffEventNotified && event.State != model.HandoffEventReplyUnknown {
 		return model.HandoffEvent{}, lang, handoffInteractionText(lang, "already_answered")
+	}
+	// Right after a restart the person identities are empty until the first
+	// poll finishes; judging the presser against that empty map would refuse a
+	// real recipient whose user map matches by name/email only. Read the
+	// persons live instead, and refuse as unverified (not as "not a
+	// recipient") when even that fails.
+	if !pollPersonIdentitiesLoaded() {
+		ctx, cancel := context.WithTimeout(context.Background(), handoffIdentityLookupTimeout)
+		identities, err := loadPersonIdentitiesLive(ctx)
+		cancel()
+		if err != nil {
+			slog.Warn("handoff recipient identity lookup failed", "event_id", event.ID, "error_class", fmt.Sprintf("%T", err))
+			return model.HandoffEvent{}, lang, handoffInteractionText(lang, "recipient_unverified")
+		}
+		setPollPersonIdentities(identities)
 	}
 	clicker := interaction.clicker()
 	for _, recipientID := range handoffRecipients(db, event) {
@@ -203,7 +227,7 @@ func handoffForInteraction(db *gorm.DB, interaction discordInteraction, eventID 
 }
 
 // handleHandoffButton answers an OK press.
-func handleHandoffButton(db *gorm.DB, w http.ResponseWriter, r *http.Request, interaction discordInteraction) {
+func handleHandoffButton(db *gorm.DB, w http.ResponseWriter, interaction discordInteraction) {
 	if interaction.Data == nil {
 		http.Error(w, "invalid interaction payload", http.StatusBadRequest)
 		return
@@ -218,15 +242,26 @@ func handleHandoffButton(db *gorm.DB, w http.ResponseWriter, r *http.Request, in
 		ephemeralInteractionMessage(w, refusal)
 		return
 	}
-	answerHandoff(db, w, r, interaction, event, lang)
+	answerHandoff(db, w, interaction, event, lang)
 }
 
-// answerHandoff claims the reply, ghostwrites it to Kitsu, and updates the
-// pressed message. The claim (MarkHandoffReplied's CAS) comes first, as the
-// model intends: a double press never writes a second comment. When the
-// Kitsu write fails the claim is returned, so the receiver can press again
-// instead of believing a reply landed that never did.
-func answerHandoff(db *gorm.DB, w http.ResponseWriter, r *http.Request, interaction discordInteraction, event model.HandoffEvent, lang string) {
+// Bounds of the detached reply work. The Kitsu read+write must outlive the
+// HTTP request (Discord wants its first answer within 3 seconds), so it runs
+// under its own timeout instead of r.Context().
+const (
+	handoffReplyWriteTimeout     = 2 * time.Minute
+	handoffIdentityLookupTimeout = 2 * time.Second
+	handoffWebhookTimeout        = 10 * time.Second
+)
+
+// handoffReplyWork lets tests wait for the detached reply work.
+var handoffReplyWork sync.WaitGroup
+
+// answerHandoff claims the reply and acknowledges the press at once with a
+// deferred update (type 6); the Kitsu write and the message update then run
+// detached. The claim (MarkHandoffReplied's CAS) comes first, as the model
+// intends: a double press never writes a second comment.
+func answerHandoff(db *gorm.DB, w http.ResponseWriter, interaction discordInteraction, event model.HandoffEvent, lang string) {
 	claimed, err := model.MarkHandoffReplied(db, event.ID, model.HandoffEventAnswered)
 	if err != nil {
 		slog.Warn("handoff reply claim failed", "event_id", event.ID, "err", err)
@@ -237,38 +272,78 @@ func answerHandoff(db *gorm.DB, w http.ResponseWriter, r *http.Request, interact
 		ephemeralInteractionMessage(w, handoffInteractionText(lang, "already_answered"))
 		return
 	}
+	writeInteractionResponse(w, interactionResponse{Type: interactionResponseDeferredUpdate})
+	handoffReplyWork.Add(1)
+	go func() {
+		defer handoffReplyWork.Done()
+		completeHandoffReply(db, interaction, event, lang)
+	}()
+}
+
+// completeHandoffReply ghostwrites the reply to Kitsu and updates the pressed
+// message through the interaction webhook. When the write definitely failed
+// the claim is returned, so the receiver can press again. When the outcome is
+// unknown (the POST was sent but its result was lost) the event is NOT
+// returned to its earlier state: it becomes reply_unknown, and a re-press
+// first looks for this event's marker comment before writing again.
+func completeHandoffReply(db *gorm.DB, interaction discordInteraction, event model.HandoffEvent, lang string) {
+	ctx, cancel := context.WithTimeout(context.Background(), handoffReplyWriteTimeout)
+	defer cancel()
 	replierName := handoffReplierName(db, interaction)
 	text := handoffReplyCommentText(event, replierName, lang)
-	if err := writeHandoffReplyComment(r.Context(), event, text); err != nil {
-		slog.Warn("handoff reply comment write failed", "event_id", event.ID, "err", err)
-		if revertErr := db.Model(&model.HandoffEvent{}).
-			Where("id = ? AND state = ?", event.ID, model.HandoffEventAnswered).
-			Update("state", event.State).Error; revertErr != nil {
-			slog.Warn("handoff reply claim revert failed", "event_id", event.ID, "err", revertErr)
-		}
+	audit := func(status string, success bool) {
 		model.WriteAuditLog(db, model.AuditLog{
 			TaskID:     event.SourceTaskID,
 			ProjectID:  event.ProductionID,
 			EntityName: event.EntityName,
 			TaskType:   event.SourceTaskTypeName,
-			NewStatus:  fmt.Sprintf("handoff reply comment write failed: event %d", event.ID),
-			Success:    false,
+			NewStatus:  fmt.Sprintf("%s: event %d", status, event.ID),
+			Success:    success,
 			ActorKind:  model.AuditActorHuman,
 			ActorName:  replierName,
 		})
-		ephemeralInteractionMessage(w, handoffInteractionText(lang, "failed"))
-		return
 	}
-	model.WriteAuditLog(db, model.AuditLog{
-		TaskID:     event.SourceTaskID,
-		ProjectID:  event.ProductionID,
-		EntityName: event.EntityName,
-		TaskType:   event.SourceTaskTypeName,
-		NewStatus:  fmt.Sprintf("handoff replied answered: event %d", event.ID),
-		Success:    true,
-		ActorKind:  model.AuditActorHuman,
-		ActorName:  replierName,
-	})
+	followup := func(key string) {
+		if err := sendHandoffInteractionFollowup(context.Background(), interaction.ApplicationID, interaction.Token, handoffInteractionText(lang, key)); err != nil {
+			slog.Warn("handoff interaction follow-up failed", "event_id", event.ID, "err", err)
+		}
+	}
+	markUnknown := func(reason string, err error) {
+		slog.Warn("handoff reply comment outcome unknown", "event_id", event.ID, "reason", reason, "err", err)
+		if setErr := model.SetHandoffReplyState(db, event.ID, model.HandoffEventReplyUnknown); setErr != nil {
+			slog.Warn("handoff reply unknown-state write failed", "event_id", event.ID, "err", setErr)
+		}
+		audit("handoff reply comment outcome unknown", false)
+		followup("unknown")
+	}
+
+	alreadyWritten := false
+	if event.State == model.HandoffEventReplyUnknown {
+		// An earlier press may have landed its comment. Never write a second.
+		found, err := findHandoffReplyComment(ctx, event)
+		if err != nil {
+			markUnknown("marker check failed", err)
+			return
+		}
+		alreadyWritten = found
+	}
+	if !alreadyWritten {
+		if err := writeHandoffReplyComment(ctx, event, text); err != nil {
+			var unknown *handoffReplyOutcomeUnknownError
+			if errors.As(err, &unknown) {
+				markUnknown("post sent without a confirmed result", err)
+				return
+			}
+			slog.Warn("handoff reply comment write failed", "event_id", event.ID, "err", err)
+			if revertErr := model.SetHandoffReplyState(db, event.ID, event.State); revertErr != nil {
+				slog.Warn("handoff reply claim revert failed", "event_id", event.ID, "err", revertErr)
+			}
+			audit("handoff reply comment write failed", false)
+			followup("failed")
+			return
+		}
+	}
+	audit("handoff replied answered", true)
 	data := map[string]interface{}{
 		"components":       handoffAnsweredRows(interaction, event.ID, lang),
 		"allowed_mentions": map[string]interface{}{"parse": []string{}},
@@ -279,18 +354,29 @@ func answerHandoff(db *gorm.DB, w http.ResponseWriter, r *http.Request, interact
 			data["embeds"] = interaction.Message.Embeds
 		}
 	}
-	writeInteractionResponse(w, interactionResponse{Type: interactionResponseUpdateMessage, Data: data})
+	if err := editHandoffInteractionMessage(context.Background(), interaction.ApplicationID, interaction.Token, data); err != nil {
+		slog.Warn("handoff interaction message update failed", "event_id", event.ID, "err", err)
+	}
 }
 
 // errHandoffSourceStatusUnknown marks a source task whose current status
 // could not be read; the ghostwrite must not guess a status.
 var errHandoffSourceStatusUnknown = errors.New("handoff source task status unknown")
 
+// handoffReplyOutcomeUnknownError wraps a failure of the comment POST itself:
+// the request may have been accepted even though no result came back.
+type handoffReplyOutcomeUnknownError struct{ err error }
+
+func (e *handoffReplyOutcomeUnknownError) Error() string { return e.err.Error() }
+func (e *handoffReplyOutcomeUnknownError) Unwrap() error { return e.err }
+
 // writeHandoffReplyComment posts the ghostwritten reply on the SOURCE task
 // (core v2 §5): the thread the source artist reads lives there. The comment
 // carries the source task's CURRENT status only — episode-era handoffs
 // have no delivery comment to fall back to — so writing it never moves the
-// task: kitsusync reports, Kitsu decides.
+// task: kitsusync reports, Kitsu decides. A failure before the POST is
+// returned as is (nothing was written); a failure of the POST is wrapped in
+// handoffReplyOutcomeUnknownError.
 var writeHandoffReplyComment = func(ctx context.Context, event model.HandoffEvent, text string) error {
 	task, err := kitsu.GetTaskWithContext(ctx, event.SourceTaskID)
 	if err != nil {
@@ -300,22 +386,122 @@ var writeHandoffReplyComment = func(ctx context.Context, event model.HandoffEven
 	if statusID == "" {
 		return errHandoffSourceStatusUnknown
 	}
-	_, err = kitsu.PostTaskCommentWithContext(ctx, event.SourceTaskID, text, statusID)
-	return err
+	if _, err = kitsu.PostTaskCommentWithContext(ctx, event.SourceTaskID, text, statusID); err != nil {
+		return &handoffReplyOutcomeUnknownError{err: err}
+	}
+	return nil
+}
+
+// findHandoffReplyComment reports whether the source task already carries the
+// reply comment of this event (its replier marker line).
+var findHandoffReplyComment = func(ctx context.Context, event model.HandoffEvent) (bool, error) {
+	comments, err := kitsu.GetTaskCommentsWithContext(ctx, event.SourceTaskID)
+	if err != nil {
+		return false, err
+	}
+	for _, comment := range comments.Each {
+		if handoffCommentHasReplyMarker(comment.Text, event.ID) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// handoffReplyEventTag is the part of the marker line that names the event, so
+// the marker identifies this event's reply and not just any reply by the same
+// person.
+func handoffReplyEventTag(eventID uint) string {
+	return fmt.Sprintf("[event %d]", eventID)
+}
+
+func handoffCommentHasReplyMarker(commentText string, eventID uint) bool {
+	for _, line := range strings.Split(commentText, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, handoffReplierMarkerPrefix) && strings.HasSuffix(line, handoffReplyEventTag(eventID)) {
+			return true
+		}
+	}
+	return false
 }
 
 // handoffReplyCommentText builds the ghostwritten comment. The reply itself
 // comes first; the replier marker closes it, the same shape the Web
-// Publisher's submitter marker uses.
+// Publisher's submitter marker uses. The marker always carries the event tag
+// (even without a replier name) so a re-press can recognize its own comment.
 func handoffReplyCommentText(event model.HandoffEvent, replierName, lang string) string {
 	body := "OK（受け取りを確認しました）"
 	if discord.NotificationLanguage(lang) == "en" {
 		body = "OK — received."
 	}
-	if strings.TrimSpace(replierName) != "" {
-		body += "\n" + handoffReplierMarkerPrefix + " " + strings.TrimSpace(replierName)
+	marker := handoffReplierMarkerPrefix
+	if name := strings.TrimSpace(replierName); name != "" {
+		marker += " " + name
 	}
-	return body
+	return body + "\n" + marker + " " + handoffReplyEventTag(event.ID)
+}
+
+// handoffDiscordAPIBase is the Discord REST root used for interaction
+// webhook calls; tests point it at a fake.
+var handoffDiscordAPIBase = "https://discord.com/api/v10"
+
+// editHandoffInteractionMessage updates the pressed (original) message after
+// a deferred acknowledgement.
+var editHandoffInteractionMessage = func(ctx context.Context, applicationID, token string, data map[string]interface{}) error {
+	return callInteractionWebhook(ctx, http.MethodPatch, applicationID, token, "/messages/@original", data)
+}
+
+// sendHandoffInteractionFollowup tells only the presser what happened.
+var sendHandoffInteractionFollowup = func(ctx context.Context, applicationID, token, text string) error {
+	return callInteractionWebhook(ctx, http.MethodPost, applicationID, token, "", map[string]interface{}{
+		"content": text,
+		"flags":   interactionEphemeralFlag,
+	})
+}
+
+var interactionWebhookID = regexp.MustCompile(`^[0-9A-Za-z._-]+$`)
+
+func callInteractionWebhook(ctx context.Context, method, applicationID, token, suffix string, body map[string]interface{}) error {
+	if !interactionWebhookID.MatchString(applicationID) || !interactionWebhookID.MatchString(token) {
+		return errors.New("interaction webhook identity missing")
+	}
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, handoffWebhookTimeout)
+	defer cancel()
+	target := handoffDiscordAPIBase + "/webhooks/" + applicationID + "/" + token + suffix
+	req, err := http.NewRequestWithContext(ctx, method, target, bytes.NewReader(payload))
+	if err != nil {
+		return errors.New("interaction webhook request invalid")
+	}
+	req.Header.Set("Content-Type", "application/json")
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := client.Do(req)
+	if err != nil {
+		// The URL carries the interaction token; keep it out of the error.
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) {
+			err = urlErr.Err
+		}
+		return fmt.Errorf("interaction webhook %s failed: %w", method, err)
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("interaction webhook %s returned status %d", method, resp.StatusCode)
+	}
+	return nil
+}
+
+// loadPersonIdentitiesLive reads the person directory from Kitsu for the
+// cold-start case where no poll has filled the identity map yet.
+var loadPersonIdentitiesLive = func(ctx context.Context) (map[string]kitsuPersonIdentity, error) {
+	persons, err := kitsu.GetPersonsWithContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return personIdentities(persons), nil
 }
 
 // handoffReplierName names the pressing human for the ghostwrite marker:
@@ -396,6 +582,16 @@ func handoffInteractionText(lang, key string) string {
 			return "This handoff is not addressed to you."
 		}
 		return "この受け渡しの宛先ではありません。"
+	case "unknown":
+		if en {
+			return "Kitsu did not confirm the reply. Press again: kitsusync checks for an existing reply first, so it is never written twice."
+		}
+		return "Kitsuへの書き込み結果を確認できませんでした。もう一度押してください（既に書き込まれていないか確認してから書くので、二重にはなりません）。"
+	case "recipient_unverified":
+		if en {
+			return "Could not verify who this handoff is addressed to. Please try again shortly."
+		}
+		return "宛先を確認できませんでした。しばらくしてからもう一度押してください。"
 	case "failed":
 		if en {
 			return "Writing the reply to Kitsu failed. Please press again."

@@ -167,6 +167,47 @@ Admin UI latency and poll-loop performance fixes:
   and record the task type name in `status.review.admin_fallback` decisions.
 - Fixed guild member roles being dropped when caching the guild directory (`DiscordGuildMember` omitted `roles` during `guildMemberListBody` round-trip), which emptied the administrator fallback; roles are now preserved.
 
+Audit fix batch (2026-11-30 audit):
+
+- Handoff OK button: the press is acknowledged at once with a deferred update
+  (type 6), and the Kitsu write runs detached with its own timeout instead of
+  inside the HTTP request, then edits the message through the interaction
+  webhook. A comment POST whose outcome is lost moves the event to the new
+  `reply_unknown` state instead of returning the claim; a re-press first looks
+  for the event's `kitsusync-replier:` marker comment, so a reply is never
+  written twice.
+- The person-identity map shared by the poll loop and the button handler is
+  now guarded by a read/write lock, and the handler reads the persons live
+  when the map is still empty after a restart.
+- New operator setting `app.trusted_proxy_cidrs` (comma-separated CIDRs): peers
+  inside these ranges, like loopback, may supply `X-Real-IP` /
+  `X-Forwarded-For` / `X-Forwarded-Proto`, so the login rate limit is per client
+  behind a Docker bridge proxy. Empty keeps the previous loopback-only
+  behavior. The login log records how the client address was classified
+  (`loopback` / `trusted_proxy` / `direct`).
+- Kitsu-derived names placed in masked Discord links (digest task titles,
+  handoff entity / product / author names) are sanitized and have `[` `]` `\`
+  escaped, so a crafted name can no longer form a link to another URL.
+- Forum: the thread's first message and every signal carry a footer marker
+  (`kitsusync-task:<task id>` / `kitsusync-send:<outbox id>`). A resend after
+  the nonce window first looks for its marker in the thread and skips the post
+  if it is already there; a retried thread create adopts a same-named thread
+  only when its first message carries the task's marker.
+- `POST /api/setup/test-kitsu` saves the tested credentials only when the host
+  is the already-configured connection target; any other host is verified and
+  discarded, and the response reports `saved` / `test_only`.
+- Admin CSRF: a state-changing request with neither `Origin` nor `Referer` is
+  rejected. The CSP gains `script-src 'self' 'unsafe-inline'` (no external
+  script origins; inline scripts stay because the pages use many inline
+  scripts and event-handler attributes).
+- Guild member / role cache: a snapshot is bound to the hash of the bot token it
+  was fetched with, and invalidation bumps a generation so a fetch started
+  before it cannot write its result back.
+- Task `UpdatedAt` parsing accepts fractional seconds (RFC3339Nano); a value
+  that cannot be parsed no longer drops the task into the baseline: it stays
+  eligible for notification and a warning with an `error_class` is logged.
+- Removed the unused `./dump` directory creation at startup.
+
 ## v0.9.11
 
 - WFA notification recipients restored to the department-supervisor chain:

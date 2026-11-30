@@ -63,8 +63,8 @@ type Payload struct {
 // ActionRow is one row of message components; Discord allows five rows per
 // message and five buttons per row.
 type ActionRow struct {
-	Type       int        `json:"type"` // 1 = action row
-	Components []Button   `json:"components"`
+	Type       int      `json:"type"` // 1 = action row
+	Components []Button `json:"components"`
 }
 
 // Button is an interaction button (type 2). A non-empty CustomID makes it
@@ -217,6 +217,20 @@ func sanitizeDiscordText(value string) string {
 // outside this package (aggregated summaries, digest cards).
 func SanitizeText(value string) string {
 	return sanitizeDiscordText(value)
+}
+
+// linkTextEscaper makes text safe to place between "[" and "](url)": the
+// backslash goes first so a trailing "\" cannot cancel the escapes after it.
+var linkTextEscaper = strings.NewReplacer(`\`, `\\`, "[", `\[`, "]", `\]`)
+
+// EscapeLinkText prepares Kitsu-originated text for the label of a masked
+// Discord link. It neutralizes embedded masked links like SanitizeText and
+// then escapes backslashes and square brackets, so the text can neither carry
+// a link of its own nor close the surrounding one early. Call it on the whole
+// composed label (not on fragments that are joined afterwards) and after any
+// length trimming, so a cut cannot split an escape sequence.
+func EscapeLinkText(value string) string {
+	return linkTextEscaper.Replace(sanitizeDiscordText(value))
 }
 
 // discordRateLimitedUntil marks a hard rate-limit window reported by Discord.
@@ -1086,7 +1100,6 @@ func EditBotMessage(botToken, channelID, messageID string, payload Payload) bool
 	}
 	return true
 }
-
 
 // NotificationCardTemplate builds the card template for one task: assignee
 // names, labels, links and colors. The forum first message shares it so the

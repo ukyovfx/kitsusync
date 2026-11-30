@@ -100,7 +100,8 @@ func sendForumMorningDigests(conf config.Config, db *gorm.DB, now time.Time, tod
 				continue
 			}
 			card := renderForumDigestCard(project.Name, project.KitsuProjectID, recipient, publicURL, language)
-			if err := sendDigestDirectMessage(botToken, recipient.DiscordID, discord.Payload{Embeds: []discord.Embed{card}, Components: handoffReplyRows(db, recipient.Handoffs, language)}); err != nil {				projectErrs++
+			if err := sendDigestDirectMessage(botToken, recipient.DiscordID, discord.Payload{Embeds: []discord.Embed{card}, Components: handoffReplyRows(db, recipient.Handoffs, language)}); err != nil {
+				projectErrs++
 				digestErrs = append(digestErrs, fmt.Sprintf("%s/%s: %v", project.KitsuProjectID, recipient.DiscordID, err))
 				continue
 			}
@@ -363,6 +364,10 @@ func forumDigestLines(items []forumDigestItem, productionID, publicURL string) [
 	}
 	titles = prefixItems(titles, digestMaxTasksPerSection)
 	for i := range titles {
+		// Task titles come from Kitsu: neutralize any link syntax of their own
+		// (also in the unlinked case, where neighbouring items could otherwise
+		// join into one) and escape brackets before wrapping.
+		titles[i] = discord.EscapeLinkText(titles[i])
 		if url := discord.KitsuTaskURL(publicURL, productionID, items[i].EntityKind, items[i].TaskID); url != "" {
 			// A markdown link keeps the raw length near plain text while the
 			// task name itself becomes the path to Kitsu.

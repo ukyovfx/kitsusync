@@ -145,6 +145,10 @@ func (e Executor) executeCreateThread(row model.ForumOutbox, token string) error
 		// title instead of failing the creation for good.
 		card = discord.Payload{Embeds: []discord.Embed{{Title: payload.Name}}}
 	}
+	// The first message names its task, so a retried create can tell this
+	// task's thread from another task's thread with the same (truncated) title.
+	taskMarker := discord.ForumTaskMarker(row.TaskID)
+	card.Embeds = discord.StampForumMarker(card.Embeds, taskMarker)
 	body := discord.ForumThreadCreate{
 		Name:                payload.Name,
 		AutoArchiveDuration: payload.ArchiveMinutes,
@@ -156,7 +160,7 @@ func (e Executor) executeCreateThread(row model.ForumOutbox, token string) error
 	// A retried create may already have succeeded before the crash: adopt the
 	// existing thread instead of opening a duplicate.
 	if row.Attempts > 1 {
-		if existingID, found := e.findExistingThread(token, payload.ForumID, payload.Name); found {
+		if existingID, found := e.findExistingThread(token, payload.ForumID, payload.Name, taskMarker); found {
 			e.recordSend(row, 1, 0, "")
 			return model.SetForumTaskThread(e.DB, row.TaskID, payload.ForumID, existingID, row.ID)
 		}
@@ -169,9 +173,12 @@ func (e Executor) executeCreateThread(row model.ForumOutbox, token string) error
 	return model.SetForumTaskThread(e.DB, row.TaskID, payload.ForumID, thread.ID, row.ID)
 }
 
-// findExistingThread looks for a thread this Bot already opened with the same
-// name, so a create retried after a crash does not post the card twice.
-func (e Executor) findExistingThread(token, forumID, name string) (string, bool) {
+// findExistingThread looks for a thread this Bot already opened for the task,
+// so a create retried after a crash does not post the card twice. A matching
+// name is only a candidate: titles are truncated, so another task's thread can
+// share one. The thread is adopted only when its first message also carries
+// this task's marker.
+func (e Executor) findExistingThread(token, forumID, name, taskMarker string) (string, bool) {
 	guildID := e.guildForForum(forumID)
 	if guildID == "" {
 		// Without a resolvable guild the duplicate search cannot run: skip it
@@ -182,7 +189,7 @@ func (e Executor) findExistingThread(token, forumID, name string) (string, bool)
 	threads, err := discord.ListActiveGuildThreads(token, guildID)
 	if err == nil {
 		for _, thread := range threads {
-			if thread.ParentID == forumID && thread.Name == name {
+			if thread.ParentID == forumID && thread.Name == name && e.threadStartsWithMarker(token, thread.ID, taskMarker) {
 				return thread.ID, true
 			}
 		}
@@ -192,8 +199,40 @@ func (e Executor) findExistingThread(token, forumID, name string) (string, bool)
 		return "", false
 	}
 	for _, thread := range archived {
-		if thread.Name == name {
+		if thread.Name == name && e.threadStartsWithMarker(token, thread.ID, taskMarker) {
 			return thread.ID, true
+		}
+	}
+	return "", false
+}
+
+// threadStartsWithMarker reports whether the thread's first message carries the
+// marker. A first message that cannot be read does not prove the thread is
+// ours, so it is not adopted.
+func (e Executor) threadStartsWithMarker(token, threadID, marker string) bool {
+	starter, err := discord.GetForumThreadStarterMessage(token, threadID)
+	if err != nil {
+		slog.Warn("forum thread starter message unreadable", "thread_id", threadID, "error_class", fmt.Sprintf("%T", err))
+		return false
+	}
+	return discord.ForumMessageHasMarker(starter, marker)
+}
+
+// alreadyPostedMessage looks through the thread's recent messages for this
+// row's send marker. Discord's nonce dedupe lasts only a few minutes, so a
+// resend scheduled later (backoff up to 10 minutes, or a restart) must check
+// the thread itself. A listing that fails is logged and the send goes ahead:
+// the nonce still covers the short window.
+func (e Executor) alreadyPostedMessage(token, threadID string, row model.ForumOutbox) (string, bool) {
+	messages, err := discord.ListForumThreadMessages(token, threadID, 50)
+	if err != nil {
+		slog.Warn("forum thread messages unreadable before resend", "task_id", row.TaskID, "row_id", row.ID, "error_class", fmt.Sprintf("%T", err))
+		return "", false
+	}
+	marker := discord.ForumSendMarker(row.ID)
+	for _, message := range messages {
+		if discord.ForumMessageHasMarker(message, marker) {
+			return message.ID, true
 		}
 	}
 	return "", false
@@ -367,9 +406,16 @@ func (e Executor) executePostMessage(row model.ForumOutbox, token string) error 
 		HandoffEpisodeLabel:   payload.HandoffEpisodeLabel,
 		Components:            handoffComponents(payload),
 	})
+	signal.Embeds = discord.StampForumMarker(signal.Embeds, discord.ForumSendMarker(row.ID))
 	body := discord.ForumSignalMessage(signal, discord.ForumNonce(row.TaskID, row.ID))
 	if err := model.StoreForumOutboxRendered(e.DB, row.ID, signal.Content); err != nil {
 		return err
+	}
+	if row.Attempts > 1 {
+		if postedID, posted := e.alreadyPostedMessage(token, *task.ThreadID, row); posted {
+			e.recordSend(row, 1, 0, "")
+			return model.FinishForumOutboxRow(e.DB, row.ID, "message="+postedID)
+		}
 	}
 	msg, err := discord.PostForumMessage(token, *task.ThreadID, body)
 	if err != nil {

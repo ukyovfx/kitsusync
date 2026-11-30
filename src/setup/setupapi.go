@@ -252,9 +252,27 @@ type TestKitsuRequest struct {
 
 // TestKitsuResponse is the response body for POST /api/setup/test-kitsu.
 type TestKitsuResponse struct {
-	Reachable     bool    `json:"reachable"`
-	Authenticated bool    `json:"authenticated"`
-	Error         *string `json:"error"`
+	Reachable     bool `json:"reachable"`
+	Authenticated bool `json:"authenticated"`
+	// Saved is true when the credentials were stored for runtime use. TestOnly
+	// is true when the tested host is not the configured connection target, so
+	// the credentials were verified and then discarded.
+	Saved    bool    `json:"saved"`
+	TestOnly bool    `json:"test_only"`
+	Error    *string `json:"error"`
+}
+
+// isConfiguredKitsuTarget reports whether hostname is the connection target
+// already configured by the operator: the pinned KITSU_HOSTNAME when there is
+// one, otherwise the saved kitsu.hostname. Nothing configured means no match.
+func isConfiguredKitsuTarget(db *gorm.DB, hostname string) bool {
+	configured, pinned := operatorPinnedKitsuHost()
+	if !pinned && db != nil {
+		configured = model.GetSetting(db, "kitsu.hostname")
+	}
+	configured = normalizeKitsuHostname(configured)
+	candidate := normalizeKitsuHostname(hostname)
+	return configured != "" && candidate != "" && sameKitsuEndpoint(configured, candidate)
 }
 
 var setupProbeLimiter = struct {
@@ -595,6 +613,15 @@ func TestKitsuHandler(db *gorm.DB, onRuntimeConfigured ...func()) http.HandlerFu
 			return
 		}
 
+		// Credentials are saved only when the tested host is the connection target
+		// the operator already configured, the same rule sign-in follows (the
+		// browser's input never becomes an authentication authority). Any other
+		// host is a test only: nothing is saved and the response says so.
+		if !isConfiguredKitsuTarget(db, hostname) {
+			json.NewEncoder(w).Encode(TestKitsuResponse{Reachable: true, Authenticated: true, TestOnly: true})
+			return
+		}
+
 		setRuntimeKitsuEmail(db, email)
 		if err := setRuntimeKitsuPassword(db, password); err != nil {
 			writeTestKitsuError(w, "could not safely store runtime credentials")
@@ -604,7 +631,7 @@ func TestKitsuHandler(db *gorm.DB, onRuntimeConfigured ...func()) http.HandlerFu
 			onRuntimeConfigured[0]()
 		}
 
-		json.NewEncoder(w).Encode(TestKitsuResponse{Reachable: true, Authenticated: true})
+		json.NewEncoder(w).Encode(TestKitsuResponse{Reachable: true, Authenticated: true, Saved: true})
 	})
 }
 
@@ -897,11 +924,11 @@ func tryKitsuLogin(hostname, email, password string) (bool, string) {
 
 // MappingStateResponse is the response body for GET /api/setup/mapping.
 type MappingStateResponse struct {
-	ProjectRowID uint                  `json:"project_row_id"`
-	ProjectID    string                `json:"project_id"`
-	ProjectName  string                `json:"project_name"`
-	Persons      []MappingPerson       `json:"persons"`
-	TaskTypes    []string              `json:"task_types"`
+	ProjectRowID uint               `json:"project_row_id"`
+	ProjectID    string             `json:"project_id"`
+	ProjectName  string             `json:"project_name"`
+	Persons      []MappingPerson    `json:"persons"`
+	TaskTypes    []string           `json:"task_types"`
 	UserMaps     []MappingUserEntry `json:"user_maps"`
 }
 

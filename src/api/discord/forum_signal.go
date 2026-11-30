@@ -326,6 +326,57 @@ func ForumNonce(taskID string, outboxID uint) string {
 	return nonce + "-" + trimmed
 }
 
+// Markers kitsusync stamps into the footer of the messages it posts to a forum
+// so a retried send can tell from the thread itself that an earlier attempt
+// already landed. Discord only deduplicates by nonce for a few minutes, and a
+// listed message does not reliably echo its nonce.
+const (
+	forumSendMarkerPrefix = "kitsusync-send:"
+	forumTaskMarkerPrefix = "kitsusync-task:"
+	forumMarkerSeparator  = " · "
+)
+
+// ForumSendMarker identifies one outbox row's message.
+func ForumSendMarker(outboxID uint) string {
+	return fmt.Sprintf("%s%d", forumSendMarkerPrefix, outboxID)
+}
+
+// ForumTaskMarker identifies the thread opened for one Kitsu task.
+func ForumTaskMarker(taskID string) string {
+	return forumTaskMarkerPrefix + strings.TrimSpace(taskID)
+}
+
+// StampForumMarker returns the embeds with marker added to the first embed's
+// footer. The input slice is not modified.
+func StampForumMarker(embeds []Embed, marker string) []Embed {
+	if len(embeds) == 0 || marker == "" {
+		return embeds
+	}
+	stamped := make([]Embed, len(embeds))
+	copy(stamped, embeds)
+	if text := strings.TrimSpace(stamped[0].Footer.Text); text != "" {
+		marker = text + forumMarkerSeparator + marker
+	}
+	stamped[0].Footer = EmbedFooter{Text: marker}
+	return stamped
+}
+
+// ForumMessageHasMarker reports whether a posted message carries exactly the
+// marker (not merely a marker that has it as a prefix, like task 12 and 123).
+func ForumMessageHasMarker(message ForumMessage, marker string) bool {
+	if marker == "" {
+		return false
+	}
+	for _, embed := range message.Embeds {
+		for _, part := range strings.Split(embed.Footer.Text, forumMarkerSeparator) {
+			if strings.TrimSpace(part) == marker {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // ForumArchiveMinutes returns the archive duration for a role.
 func ForumArchiveMinutes(role string) int {
 	if role == "done" {
