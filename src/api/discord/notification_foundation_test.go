@@ -46,8 +46,8 @@ func TestNotificationLanguageIsProductionScopedAndNormalized(t *testing.T) {
 	if NotificationLanguage("en") != "en" || NotificationLanguage(" EN ") != "en" {
 		t.Fatal("English Production language was not normalized")
 	}
-	if NotificationLanguage("ja") != "ja" || NotificationLanguage("fr") != "ja" || NotificationLanguage("") != "ja" {
-		t.Fatal("unsupported or missing Production language did not fail closed to Japanese")
+	if NotificationLanguage("ja") != "ja" || NotificationLanguage("fr") != "fr" || NotificationLanguage("") != "ja" {
+		t.Fatal("registered Production language did not resolve, or a missing one did not fail closed to Japanese")
 	}
 }
 

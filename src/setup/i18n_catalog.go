@@ -1,6 +1,10 @@
 package setup
 
-import "fmt"
+import (
+	"fmt"
+
+	"app/locales"
+)
 
 // uiText is the shared catalog for user-facing copy that appears in more
 // than one route or in dynamic results. Product data and technical identifiers
@@ -393,8 +397,46 @@ func init() {
 	uiText["en"]["wizard.execute_started"] = "Starting the connection."
 }
 
+// textLang maps a stored or ?lang= value to its registered code. Unknown
+// values resolve to ja, as they always have.
+func textLang(value string) string {
+	if lang, ok := locales.Lookup(value); ok {
+		return lang.Code
+	}
+	return "ja"
+}
+
+// embeddedUIText holds the embedded locale packs (locales/<code>.json). A pack
+// that fails to load is a build defect that the parity test catches, so it
+// panics at startup instead of degrading at runtime.
+var embeddedUIText = loadEmbeddedUIText()
+
+func loadEmbeddedUIText() map[string]map[string]string {
+	out := map[string]map[string]string{}
+	for _, lang := range locales.All() {
+		if !lang.Embedded {
+			continue
+		}
+		values, err := locales.Catalog(lang.Code)
+		if err != nil {
+			panic(err)
+		}
+		out[lang.Code] = values
+	}
+	return out
+}
+
+// tr returns the catalog text for key. ja and en read uiText only. Embedded
+// languages read their locale pack, then fall back to en, then ja.
 func tr(lang, key string) string {
-	if lang != "en" {
+	lang = textLang(lang)
+	if values, embedded := embeddedUIText[lang]; embedded {
+		if value := values[key]; value != "" {
+			return value
+		}
+		if value, ok := uiText["en"][key]; ok {
+			return value
+		}
 		lang = "ja"
 	}
 	if value, ok := uiText[lang][key]; ok {

@@ -19,7 +19,7 @@ func TestAdminHeaderKeepsGlobalActionsInPrimaryHeader(t *testing.T) {
 	if strings.Count(body[:main], `<nav class="primary-nav" aria-label="Primary navigation">`) != 1 {
 		t.Fatal("unexpected duplicate primary navigation")
 	}
-	for _, label := range []string{"Productions", "User Linking", "Connections", "System Status", "Audit Log", "JP", "EN"} {
+	for _, label := range []string{"Productions", "User Linking", "Connections", "System Status", "Audit Log", "日本語", "English"} {
 		if !strings.Contains(body, label) {
 			t.Fatalf("header is missing %q", label)
 		}
@@ -33,11 +33,14 @@ func TestAdminHeaderKeepsGlobalActionsInPrimaryHeader(t *testing.T) {
 	}
 }
 
-func TestLanguageToggleCentersBothLabels(t *testing.T) {
+func TestLanguageSelectIsFlatPullDown(t *testing.T) {
 	body := adminPage("ja", "KitsuSync", httptest.NewRequest("GET", "/bot/admin?lang=ja", nil), "<p>content</p>")
-	for _, want := range []string{".lang-toggle{", "align-items:center;", "min-height:56px;", ".lang-thumb{", "top:6px;", "bottom:6px;", ".lang-option{", "display:flex;", "justify-content:center;", "line-height:1;", "min-height:44px;"} {
+	for _, want := range []string{".lang-select{", "min-height:44px;", "color-scheme:dark;", `<select class="lang-select"`} {
 		if !strings.Contains(body, want) {
-			t.Fatalf("language toggle is missing centered-label styling %q", want)
+			t.Fatalf("language select is missing %q", want)
 		}
+	}
+	if strings.Contains(body, "lang-toggle") || strings.Contains(body, "lang-thumb") {
+		t.Fatal("the retired ja/en toggle markup is still rendered")
 	}
 }

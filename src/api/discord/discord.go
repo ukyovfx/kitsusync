@@ -1,6 +1,7 @@
 package discord
 
 import (
+	"app/locales"
 	"app/src/api/kitsu"
 	"app/src/model"
 	"app/src/utils/config"
@@ -178,9 +179,15 @@ type SendResult struct {
 	AlreadyDelivered bool   // deterministic event already has a committed delivery record
 }
 
+// normalizeNotificationLang resolves a stored language code through the locales
+// registry. A registered code returns itself in registry spelling; anything
+// else is Japanese.
 func normalizeNotificationLang(lang string) string {
-	if strings.EqualFold(strings.TrimSpace(lang), "en") {
-		return "en"
+	trimmed := strings.TrimSpace(lang)
+	for _, registered := range locales.All() {
+		if strings.EqualFold(trimmed, registered.Code) {
+			return registered.Code
+		}
 	}
 	return "ja"
 }
@@ -261,7 +268,11 @@ func markDiscordRateLimited(wait time.Duration) {
 }
 
 func localizedTemplatePreset(tplPreset, notifLang string) string {
-	if strings.EqualFold(tplPreset, "rich") && normalizeNotificationLang(notifLang) == "en" {
+	code := normalizeNotificationLang(notifLang)
+	if lang, ok := locales.Lookup(code); ok && lang.Embedded {
+		return lang.TplPreset
+	}
+	if strings.EqualFold(tplPreset, "rich") && code == "en" {
 		return "eng"
 	}
 	return tplPreset
@@ -270,35 +281,17 @@ func localizedTemplatePreset(tplPreset, notifLang string) string {
 func localizedStatusMessageInfo(status, lang string) (string, string) {
 	switch strings.ToUpper(status) {
 	case "WFA":
-		if normalizeNotificationLang(lang) == "en" {
-			return "Please review", "👀"
-		}
-		return "チェックをお願いします", "👀"
+		return notificationText(lang, "notifications.status_wfa", "Please review", "チェックをお願いします"), "👀"
 	case "RETAKE":
-		if normalizeNotificationLang(lang) == "en" {
-			return "A revision is needed", "🔄"
-		}
-		return "修正をお願いします", "🔄"
+		return notificationText(lang, "notifications.status_retake", "A revision is needed", "修正をお願いします"), "🔄"
 	case "DONE":
-		if normalizeNotificationLang(lang) == "en" {
-			return "Completed.", "✅"
-		}
-		return "完了しました。", "✅"
+		return notificationText(lang, "notifications.status_done", "Completed.", "完了しました。"), "✅"
 	case "READY":
-		if normalizeNotificationLang(lang) == "en" {
-			return "Ready for the next step", "🟢"
-		}
-		return "次工程の作業準備ができました", "🟢"
+		return notificationText(lang, "notifications.status_ready", "Ready for the next step", "次工程の作業準備ができました"), "🟢"
 	case "TODO":
-		if normalizeNotificationLang(lang) == "en" {
-			return "A task has been assigned", "📋"
-		}
-		return "タスクがアサインされました", "📋"
+		return notificationText(lang, "notifications.status_todo", "A task has been assigned", "タスクがアサインされました"), "📋"
 	case "WIP":
-		if normalizeNotificationLang(lang) == "en" {
-			return "Work is now in progress", "🚧"
-		}
-		return "作業を開始しました", "🚧"
+		return notificationText(lang, "notifications.status_wip", "Work is now in progress", "作業を開始しました"), "🚧"
 	default:
 		return "", "ℹ️"
 	}
@@ -311,85 +304,38 @@ func localizedStatusTransitionMessage(prev, current, lang string) string {
 	key := strings.ToUpper(prev) + "->" + strings.ToUpper(current)
 	switch key {
 	case "RETAKE->WFA":
-		if normalizeNotificationLang(lang) == "en" {
-			return "The revision is ready for review"
-		}
-		return "修正が完了しました。再チェックをお願いします"
+		return notificationText(lang, "notifications.transition_retake_to_wfa", "The revision is ready for review", "修正が完了しました。再チェックをお願いします")
 	case "RETAKE->DONE":
-		if normalizeNotificationLang(lang) == "en" {
-			return "Revision completed"
-		}
-		return "修正対応が完了しました"
+		return notificationText(lang, "notifications.transition_retake_to_done", "Revision completed", "修正対応が完了しました")
 	case "WFA->RETAKE":
-		if normalizeNotificationLang(lang) == "en" {
-			return "A revision is required after review"
-		}
-		return "レビュー結果により修正が必要です"
+		return notificationText(lang, "notifications.transition_wfa_to_retake", "A revision is required after review", "レビュー結果により修正が必要です")
 	case "WFA->WIP":
-		if normalizeNotificationLang(lang) == "en" {
-			return "Returned to rework"
-		}
-		return "修正作業に戻りました"
+		return notificationText(lang, "notifications.transition_wfa_to_wip", "Returned to rework", "修正作業に戻りました")
 	case "WFA->READY":
-		if normalizeNotificationLang(lang) == "en" {
-			return "Review is complete. Ready for the next step"
-		}
-		return "確認が完了しました。次工程に進めます"
+		return notificationText(lang, "notifications.transition_wfa_to_ready", "Review is complete. Ready for the next step", "確認が完了しました。次工程に進めます")
 	case "READY->WIP":
-		if normalizeNotificationLang(lang) == "en" {
-			return "Work has started"
-		}
-		return "作業を開始しました"
+		return notificationText(lang, "notifications.transition_ready_to_wip", "Work has started", "作業を開始しました")
 	case "READY->DONE":
-		if normalizeNotificationLang(lang) == "en" {
-			return "Completed without additional work"
-		}
-		return "作業完了・承認されました"
+		return notificationText(lang, "notifications.transition_ready_to_done", "Completed without additional work", "作業完了・承認されました")
 	case "WIP->WFA":
-		if normalizeNotificationLang(lang) == "en" {
-			return "Ready for review"
-		}
-		return "チェック依頼が送られました"
+		return notificationText(lang, "notifications.transition_wip_to_wfa", "Ready for review", "チェック依頼が送られました")
 	case "WFA->DONE":
-		if normalizeNotificationLang(lang) == "en" {
-			return "Review completed"
-		}
-		return "レビューが完了しました"
+		return notificationText(lang, "notifications.transition_wfa_to_done", "Review completed", "レビューが完了しました")
 	case "RETAKE->WIP":
-		if normalizeNotificationLang(lang) == "en" {
-			return "Revision work has started"
-		}
-		return "リテイク対応を開始しました"
+		return notificationText(lang, "notifications.transition_retake_to_wip", "Revision work has started", "リテイク対応を開始しました")
 	case "WIP->RETAKE":
-		if normalizeNotificationLang(lang) == "en" {
-			return "A retake was requested"
-		}
-		return "リテイクが入りました"
-	case "TODO->WIP":
-		if normalizeNotificationLang(lang) == "en" {
-			return "Work has started"
-		}
-		return "作業を開始しました"
-	case "NONE->WIP":
-		if normalizeNotificationLang(lang) == "en" {
-			return "Work has started"
-		}
-		return "作業を開始しました"
+		return notificationText(lang, "notifications.transition_wip_to_retake", "A retake was requested", "リテイクが入りました")
+	case "TODO->WIP", "NONE->WIP":
+		return notificationText(lang, "notifications.transition_to_wip", "Work has started", "作業を開始しました")
 	case "TODO->DONE", "NONE->DONE", "WIP->DONE":
-		if normalizeNotificationLang(lang) == "en" {
-			return "Work completed and approved"
-		}
-		return "作業完了・承認されました"
+		return notificationText(lang, "notifications.transition_to_done", "Work completed and approved", "作業完了・承認されました")
 	default:
 		return ""
 	}
 }
 
 func localizedCommentOnlyMessage(status, lang string) string {
-	if normalizeNotificationLang(lang) == "en" {
-		return "Revision details were updated"
-	}
-	return "修正内容が更新されました"
+	return notificationText(lang, "notifications.comment_only_updated", "Revision details were updated", "修正内容が更新されました")
 }
 
 func parseKitsuStatusColor(raw string) int {
@@ -1140,10 +1086,8 @@ func NotificationCardTemplate(conf config.Config, elem kitsu.MessagePayload, web
 	}
 	if len(assigneeNames) > 0 {
 		placeholders.AssigneesStr = strings.Join(assigneeNames, ", ")
-	} else if normalizeNotificationLang(notifLang) == "en" {
-		placeholders.AssigneesStr = "Unassigned"
 	} else {
-		placeholders.AssigneesStr = "未割り当て"
+		placeholders.AssigneesStr = notificationText(notifLang, "notifications.assignees_unassigned", "Unassigned", "未割り当て")
 	}
 
 	currentStatus := strings.ToUpper(elem.TaskStatus.ShortName)
@@ -1165,15 +1109,9 @@ func NotificationCardTemplate(conf config.Config, elem kitsu.MessagePayload, web
 	placeholders.IsCommentOnly = elem.IsCommentOnly
 	placeholders.IsAssignNotification = elem.IsAssignNotification
 	placeholders.CommentOnlyMessage = localizedCommentOnlyMessage(currentStatus, notifLang)
-	if normalizeNotificationLang(notifLang) == "en" {
-		placeholders.CommentLabel = "Comment"
-		placeholders.CommentAuthorLabel = "Comment by"
-		placeholders.AssigneeLabel = "Assignee"
-	} else {
-		placeholders.CommentLabel = "コメント"
-		placeholders.CommentAuthorLabel = "コメント投稿者"
-		placeholders.AssigneeLabel = "担当"
-	}
+	placeholders.CommentLabel = notificationText(notifLang, "notifications.label_comment", "Comment", "コメント")
+	placeholders.CommentAuthorLabel = notificationText(notifLang, "notifications.label_comment_by", "Comment by", "コメント投稿者")
+	placeholders.AssigneeLabel = notificationText(notifLang, "notifications.label_assignee", "Assignee", "担当")
 	if elem.IsCommentOnly {
 		placeholders.StatusTransitionMessage = ""
 	} else {

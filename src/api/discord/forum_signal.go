@@ -58,18 +58,13 @@ type ForumCardInput struct {
 // footerLabels returns the localized footer prefixes so the forum signal
 // cards and the notification card footer never drift apart.
 func footerLabels(lang string) (status, assignees string) {
-	if normalizeNotificationLang(lang) == "en" {
-		return "Status: ", "Assignees: "
-	}
-	return "ステータス：", "担当："
+	return notificationText(lang, "notifications.footer_status_prefix", "Status: ", "ステータス："),
+		notificationText(lang, "notifications.footer_assignees_prefix", "Assignees: ", "担当：")
 }
 
 // submitLabel is the WFA submitter line's localized prefix.
 func submitLabel(lang string) string {
-	if normalizeNotificationLang(lang) == "en" {
-		return "Submitted by: "
-	}
-	return "提出："
+	return notificationText(lang, "notifications.submit_prefix", "Submitted by: ", "提出：")
 }
 
 // forumCardHeading builds the embed title in the card shape
@@ -108,10 +103,7 @@ func forumStatusBlock(intent, lang string) string {
 		return block
 	case model.ForumIntentAssign:
 		_, emoji := localizedStatusMessageInfo("TODO", lang)
-		if normalizeNotificationLang(lang) == "en" {
-			return emoji + " You have been assigned to this task."
-		}
-		return emoji + " このタスクの担当になりました。"
+		return emoji + " " + notificationText(lang, "notifications.forum_task_assigned", "You have been assigned to this task.", "このタスクの担当になりました。")
 	default:
 		return ""
 	}

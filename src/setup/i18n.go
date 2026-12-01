@@ -10,11 +10,7 @@ func currentLang(r *http.Request) string {
 	if r == nil {
 		return "ja"
 	}
-	lang := r.URL.Query().Get("lang")
-	if lang == "en" {
-		return "en"
-	}
-	return "ja"
+	return textLang(r.URL.Query().Get("lang"))
 }
 
 func withLang(path string, r *http.Request) string {
@@ -49,19 +45,8 @@ func langURL(r *http.Request, lang string) string {
 	return appendLang(target, lang)
 }
 
-func nextLang(lang string) string {
-	if lang == "en" {
-		return "ja"
-	}
-	return "en"
-}
-
-func toggleLangURL(r *http.Request) string {
-	return langURL(r, nextLang(currentLang(r)))
-}
-
 func canonicalText(lang, en string) (string, bool) {
-	if lang == "en" {
+	if textLang(lang) == "en" {
 		return en, true
 	}
 	keys := map[string]string{
@@ -131,6 +116,11 @@ func canonicalText(lang, en string) (string, bool) {
 	}
 	if key, ok := keys[en]; ok {
 		return tr(lang, key), true
+	}
+	// Embedded languages have no literal translations yet: EN until a
+	// native pack entry exists.
+	if textLang(lang) != "ja" {
+		return en, true
 	}
 	ja := map[string]string{
 		"Task Type for dry-run":                 "確認するTask Type",
@@ -262,10 +252,10 @@ func t(lang, ja, en string) string {
 	case "Resume routing":
 		ja, en = "通知を再開", "Resume notifications"
 	}
-	if lang == "en" {
-		return en
+	if textLang(lang) == "ja" {
+		return ja
 	}
-	return ja
+	return en
 }
 
 func appendLang(path, lang string) string {

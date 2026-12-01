@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"app/src/api/discord"
 	"app/src/model"
 	"gorm.io/gorm"
 )
@@ -122,10 +123,7 @@ func validateFirstTimeConnectionRequest(r *http.Request, kitsuHost, botToken str
 	if project.ID == "" {
 		return firstTimeConnectionPlan{}, fmt.Errorf("The selected Production could not be verified")
 	}
-	notificationLanguage := strings.TrimSpace(r.FormValue("notification_language"))
-	if notificationLanguage != "en" {
-		notificationLanguage = "ja"
-	}
+	notificationLanguage := normalizedProductionNotificationLanguage(r.FormValue("notification_language"))
 	if strings.TrimSpace(botToken) == "" {
 		return firstTimeConnectionPlan{}, fmt.Errorf("Discord Bot is not configured")
 	}
@@ -177,11 +175,10 @@ func firstTimeGuildName(lang, guildName string) string {
 	return tr(lang, "wizard.server_summary")
 }
 
+// normalizedProductionNotificationLanguage accepts any language registered in
+// the locales registry; unknown values are Japanese.
 func normalizedProductionNotificationLanguage(value string) string {
-	if strings.EqualFold(strings.TrimSpace(value), "en") {
-		return "en"
-	}
-	return "ja"
+	return discord.NotificationLanguage(value)
 }
 
 func renderWizardExecutionCard(lang string, r *http.Request, plan firstTimeConnectionPlan) string {

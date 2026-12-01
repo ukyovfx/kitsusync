@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	"app/locales"
 	"app/src/utils/truncate"
 )
 
@@ -29,11 +30,10 @@ func SupportedNotificationEvents() []NotificationEventKind {
 
 // NotificationLanguage normalizes the Production-level language setting.
 // Admin UI language is deliberately not an input to this function.
+// Registered codes (ja, en, ko, zh-Hans, zh-Hant, fr, es) return themselves in
+// registry spelling; unknown values return "ja".
 func NotificationLanguage(projectLanguage string) string {
-	if strings.EqualFold(strings.TrimSpace(projectLanguage), "en") {
-		return "en"
-	}
-	return "ja"
+	return normalizeNotificationLang(projectLanguage)
 }
 
 // RenderNotificationPayload is the network-free rendering boundary used by
@@ -87,15 +87,16 @@ func renderCurrentNotificationCardPayload(data Template) Payload {
 	}
 }
 
+// sanitizeTemplatePreset accepts the TplPreset of any registered language and
+// maps everything else to "rich".
 func sanitizeTemplatePreset(preset string) string {
-	switch strings.ToLower(strings.TrimSpace(preset)) {
-	case "rich":
-		return "rich"
-	case "eng":
-		return "eng"
-	default:
-		return "rich"
+	trimmed := strings.TrimSpace(preset)
+	for _, registered := range locales.All() {
+		if strings.EqualFold(trimmed, registered.TplPreset) {
+			return registered.TplPreset
+		}
 	}
+	return "rich"
 }
 
 func renderTemplateNotificationPayload(data Template, preset string) Payload {
@@ -163,14 +164,11 @@ func notificationCardDescription(data Template) string {
 	if strings.TrimSpace(data.CommentContent) != "" {
 		commentLabel := strings.TrimSpace(data.CommentLabel)
 		if commentLabel == "" {
-			commentLabel = "Comment"
-			if normalizeNotificationLang(data.NotificationLanguage) == "ja" {
-				commentLabel = "コメント"
-			}
+			commentLabel = notificationText(data.NotificationLanguage, "notifications.label_comment", "Comment", "コメント")
 		}
 		comment := "**" + commentLabel + "**\n> " + strings.TrimSpace(data.CommentContent)
 		if author := strings.TrimSpace(data.CommentAuthor); author != "" {
-			comment += "\nby " + author
+			comment += "\n" + notificationText(data.NotificationLanguage, "notifications.label_comment_by", "by", "by") + " " + author
 		}
 		parts = append(parts, comment)
 	}

@@ -68,13 +68,13 @@ func TestPR206UserLinkingRejectsNonSnowflakeGuildQueryWithoutReflection(t *testi
 	}
 }
 
-func TestPR206LanguageToggleEscapesQuerySeparatorsInHref(t *testing.T) {
+func TestPR206LanguageSelectEscapesQuerySeparatorsInHref(t *testing.T) {
 	r := httptest.NewRequest(http.MethodGet, "/bot/admin/users?discord_guild_id=123456789012345678&filter=active&lang=en", nil)
-	body := langToggleHTML(r, "en")
+	body := langSelectHTML(r, "en")
 	if strings.Contains(body, `&lang=ja`) {
-		t.Fatal("language toggle emitted unescaped query separators in an HTML attribute")
+		t.Fatal("language select emitted unescaped query separators in an HTML attribute")
 	}
 	if !strings.Contains(body, `&amp;lang=ja`) {
-		t.Fatal("language toggle did not HTML-escape the query separators")
+		t.Fatal("language select did not HTML-escape the query separators")
 	}
 }
