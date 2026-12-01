@@ -217,11 +217,11 @@ func MakeKitsuResponseContext(ctx context.Context, conf config.Config) (notifiab
 			}
 
 			// The ledger still gets this task (see baselineOut below); only the
-			// notification path drops it.
+			// notification path drops it. An old task keeps the full enrichment
+			// below (the forum and handoff paths key on it); only the comment
+			// reads are skipped.
 			if tooOld {
 				baselineIndex[i] = true
-				response[i].Task.Task = tasks.Each[i]
-				return
 			}
 
 			response[i].Task.Task = tasks.Each[i]
@@ -250,7 +250,7 @@ func MakeKitsuResponseContext(ctx context.Context, conf config.Config) (notifiab
 				response[i].TaskType.TaskType = elem
 			}
 
-			if conf.Kitsu.SkipComments == false {
+			if conf.Kitsu.SkipComments == false && !tooOld {
 				taskComments, commentsOK := loadTaskComments(ctx, tasks.Each[i], previousComments, nextComments, &nextCommentsMu)
 				if !commentsOK {
 					// Keep the stored comment checkpoint; the next poll retries.

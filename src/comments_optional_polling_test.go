@@ -43,7 +43,7 @@ func forumBKitsuMock(t *testing.T, tasksByProject map[string]string, commentStat
 			}
 			_, _ = w.Write([]byte("[" + strings.Join(ids, ",") + "]"))
 		case path == "/api/data/task-types/":
-			_, _ = w.Write([]byte(`[{"id":"tt1","name":"Animation"}]`))
+			_, _ = w.Write([]byte(`[{"id":"tt1","name":"Animation"},{"id":"tt-lay","name":"Layout"},{"id":"tt-comp","name":"Compositing"}]`))
 		case path == "/api/data/persons/":
 			_, _ = w.Write([]byte(`[{"id":"person-1","full_name":"Artist A"}]`))
 		case strings.HasPrefix(path, "/api/data/projects/") && strings.HasSuffix(path, "/tasks"):
@@ -123,6 +123,13 @@ func TestMakeKitsuResponseBaselinesTasksOlderThanTheAgeFilter(t *testing.T) {
 	}
 	if len(baseline) != 1 || baseline[0].Task.ID != "task-old" || baseline[0].Task.TaskTypeID != "tt1" {
 		t.Fatalf("an old task must still reach the baseline, got %+v", baseline)
+	}
+	// The forum poll and the handoff watcher read these fields, so an old task
+	// must carry them too.
+	old := baseline[0]
+	if old.Project.Project.ID != "p1" || old.TaskType.TaskType.ID != "tt1" || old.Entity.Entity.ID != "entity-1" || old.TaskStatus.TaskStatus.ID != "ts1" || len(old.Assignees) != 1 {
+		t.Fatalf("an old task must be enriched like any other task: project=%q taskType=%q entity=%q status=%q assignees=%d",
+			old.Project.Project.ID, old.TaskType.TaskType.ID, old.Entity.Entity.ID, old.TaskStatus.TaskStatus.ID, len(old.Assignees))
 	}
 }
 
