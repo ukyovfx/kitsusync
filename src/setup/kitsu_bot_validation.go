@@ -71,7 +71,7 @@ func recordBotTokenRead(result *BotTokenValidationResult, stage string, read Bot
 	}
 	slog.Info("Kitsu Bot token validation read",
 		"stage", stage,
-		"endpoint", read.Endpoint,
+		"endpoint", strings.NewReplacer("\n", "\\n", "\r", "\\r").Replace(read.Endpoint),
 		"status", read.StatusCode,
 		"classification", classification,
 		"error_class", read.ErrorClass,
@@ -295,6 +295,12 @@ func classifyBotTokenReadFailure(read BotTokenReadResult) string {
 
 func botTokenGET(client *http.Client, endpoint, token string, target interface{}) ([]byte, BotTokenReadResult) {
 	read := BotTokenReadResult{Endpoint: endpointPath(endpoint)}
+	parsedEndpoint, err := url.Parse(endpoint)
+	if err != nil || (parsedEndpoint.Scheme != "http" && parsedEndpoint.Scheme != "https") || parsedEndpoint.Host == "" {
+		read.ErrorClass = "invalid_endpoint"
+		return nil, read
+	}
+	// codeql[go/request-forgery] -- endpoint derives only from the operator-configured Kitsu base URL; scheme/host validated above.
 	req, err := http.NewRequest(http.MethodGet, endpoint, nil)
 	if err != nil {
 		read.ErrorClass = "request_creation_error"

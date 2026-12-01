@@ -84,10 +84,10 @@ func renderDiagnosticsPanel(
 	groupHTML := renderDiagGroups(lang, checks)
 
 	actions := fmt.Sprintf(`<div class="button-row"><a class="btn" href="%s">%s</a>`,
-		rerunURL, esc(tr(lang, "common.refresh_status")))
+		html.EscapeString(rerunURL), esc(tr(lang, "common.refresh_status")))
 	if includeBackButton {
 		actions += fmt.Sprintf(`<a class="btn-ghost" href="%s">%s</a>`,
-			withLang("/bot/admin", r), esc(tr(lang, "diagnostics.back_to_admin")))
+			html.EscapeString(withLang("/bot/admin", r)), esc(tr(lang, "diagnostics.back_to_admin")))
 	}
 	actions += `</div>`
 
@@ -939,7 +939,7 @@ func renderProjectDeliverySelectorCard(lang string, state projectDeliveryState) 
 		esc(tr(lang, "diagnostics.production_to_verify")),
 		strings.Join(options, ""),
 		esc(tr(lang, "diagnostics.test_destination")),
-		tr(lang, "production_routing.select_destination"),
+		html.EscapeString(tr(lang, "production_routing.select_destination")),
 		esc(tr(lang, "diagnostics.sends_one_test_notification_only_to")),
 		esc(tr(lang, "diagnostics.last_verified")),
 		esc(selectedLastVerified),
@@ -949,7 +949,7 @@ func renderProjectDeliverySelectorCard(lang string, state projectDeliveryState) 
 		map[bool]string{true: "", false: " disabled"}[selectedCanSend],
 		esc(tr(lang, "diagnostics.send_test_notification")),
 		destinationJSONText,
-		tr(lang, "production_routing.select_destination"),
+		html.EscapeString(tr(lang, "production_routing.select_destination")),
 		tr(lang, "diagnostics.last_verified"),
 		tr(lang, "diagnostics.sending"),
 		state.APIPath,
