@@ -13,6 +13,7 @@ import (
 	"app/src/api/discord"
 	"app/src/api/kitsu"
 	"app/src/model"
+	"app/src/utils/commenttext"
 )
 
 // Planner turns one poll of Kitsu tasks into ledger updates and outbox rows.
@@ -546,7 +547,7 @@ func (p Planner) flapEpisode(taskID, fromStatusID, toStatusID string) (time.Time
 // publish comments open with an empty "| | |" row, which must not become the
 // quote. A table-only comment quotes nothing.
 func commentQuote(text string) string {
-	for _, line := range strings.Split(strings.ReplaceAll(text, "\r", ""), "\n") {
+	for _, line := range strings.Split(commenttext.ForDisplay(text), "\n") {
 		trimmed := strings.TrimLeft(strings.TrimSpace(line), "># ")
 		if trimmed == "" || strings.HasPrefix(trimmed, "|") {
 			continue
@@ -837,7 +838,7 @@ func commentCreatedAt(value string) (time.Time, bool) {
 
 // submitterMarkerPrefix starts the machine-readable submitter line a Web
 // publish writes into its comment: "kitsusync-submitter: <display name>".
-const submitterMarkerPrefix = "kitsusync-submitter:"
+const submitterMarkerPrefix = commenttext.SubmitterMarkerPrefix
 
 // submitterServiceAuthor is the Kitsu account that publishes through the web
 // form. Only its comments may carry a trusted submitter marker.
@@ -858,7 +859,7 @@ func submitterMarker(intent string, comment CommentInput, now time.Time) string 
 	if !ok || now.Sub(created) > model.ForumCommentQuoteLookback {
 		return ""
 	}
-	for _, line := range strings.Split(strings.ReplaceAll(comment.Text, "\r", ""), "\n") {
+	for _, line := range strings.Split(commenttext.Normalize(comment.Text), "\n") {
 		if !strings.HasPrefix(line, submitterMarkerPrefix) {
 			continue
 		}

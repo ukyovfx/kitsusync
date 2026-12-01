@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"app/src/model"
+	"app/src/utils/commenttext"
 	"app/src/utils/truncate"
 )
 
@@ -58,18 +59,13 @@ type ForumCardInput struct {
 // footerLabels returns the localized footer prefixes so the forum signal
 // cards and the notification card footer never drift apart.
 func footerLabels(lang string) (status, assignees string) {
-	if normalizeNotificationLang(lang) == "en" {
-		return "Status: ", "Assignees: "
-	}
-	return "ステータス：", "担当："
+	return notificationText(lang, "notifications.footer_status_prefix", "Status: ", "ステータス："),
+		notificationText(lang, "notifications.footer_assignees_prefix", "Assignees: ", "担当：")
 }
 
 // submitLabel is the WFA submitter line's localized prefix.
 func submitLabel(lang string) string {
-	if normalizeNotificationLang(lang) == "en" {
-		return "Submitted by: "
-	}
-	return "提出："
+	return notificationText(lang, "notifications.submit_prefix", "Submitted by: ", "提出：")
 }
 
 // forumCardHeading builds the embed title in the card shape
@@ -108,10 +104,7 @@ func forumStatusBlock(intent, lang string) string {
 		return block
 	case model.ForumIntentAssign:
 		_, emoji := localizedStatusMessageInfo("TODO", lang)
-		if normalizeNotificationLang(lang) == "en" {
-			return emoji + " You have been assigned to this task."
-		}
-		return emoji + " このタスクの担当になりました。"
+		return emoji + " " + notificationText(lang, "notifications.forum_task_assigned", "You have been assigned to this task.", "このタスクの担当になりました。")
 	default:
 		return ""
 	}
@@ -128,8 +121,8 @@ func forumCardDescription(in ForumCardInput) string {
 	}
 	switch in.Intent {
 	case model.ForumIntentComment:
-		if in.Quote != "" {
-			parts = append(parts, "💬 "+in.Quote)
+		if quote := firstDisplayLine(in.Quote); quote != "" {
+			parts = append(parts, "💬 "+quote)
 		}
 	case model.ForumIntentHandoff:
 		parts = append(parts, handoffSignalLines(in)...)
@@ -143,12 +136,12 @@ func forumCardDescription(in ForumCardInput) string {
 		}
 	}
 	if in.Intent == model.ForumIntentStatusWFA {
-		if trimmed := strings.TrimSpace(in.Submitter); trimmed != "" {
+		if trimmed := strings.TrimSpace(firstDisplayLine(in.Submitter)); trimmed != "" {
 			parts = append(parts, submitLabel(in.Language)+sanitizeDiscordText(trimmed))
 		}
 	}
 	if in.Intent == model.ForumIntentStatusRetake {
-		if trimmed := strings.TrimSpace(in.Quote); trimmed != "" {
+		if trimmed := strings.TrimSpace(firstDisplayLine(in.Quote)); trimmed != "" {
 			parts = append(parts, "> "+sanitizeDiscordText(trimmed))
 		}
 	}
@@ -160,6 +153,18 @@ func forumCardDescription(in ForumCardInput) string {
 		parts = append(parts, footer)
 	}
 	return strings.Join(parts, "\n\n")
+}
+
+// firstDisplayLine returns the human first line of comment-derived text (a
+// quote or submitter). Text with no publish-note parts is returned unchanged,
+// so ordinary comments render exactly as before.
+func firstDisplayLine(raw string) string {
+	display := commenttext.ForDisplay(raw)
+	if display == raw {
+		return raw
+	}
+	first, _, _ := strings.Cut(display, "\n")
+	return strings.TrimSpace(first)
 }
 
 // handoffSignalLines renders the delivery lines of a handoff signal: what

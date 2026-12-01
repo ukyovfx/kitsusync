@@ -4,6 +4,9 @@ import (
 	"fmt"
 	"html"
 	"net/http"
+	"strings"
+
+	"app/locales"
 )
 
 const adminThemeCSS = `
@@ -73,6 +76,12 @@ const adminThemeCSS = `
 *{box-sizing:border-box}
 html{scrollbar-gutter:stable;background:#070707}
 html,body{min-height:100%;overflow-x:hidden}
+/* Per-language stacks for the CJK locales. Specificity beats the per-component
+   family rules below. fr/es keep the Latin stack; ja keeps the body stack. No
+   font files are bundled: the stacks fall back to the platform's own fonts. */
+html[lang="ko"] body,html[lang="ko"] body *{font-family:"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif}
+html[lang="zh-Hans"] body,html[lang="zh-Hans"] body *{font-family:"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif}
+html[lang="zh-Hant"] body,html[lang="zh-Hant"] body *{font-family:"PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif}
 body{
   margin:0;
   color:var(--text);
@@ -278,45 +287,23 @@ button,input,select{font:inherit}
   background:linear-gradient(180deg, rgba(255,255,255,.14), rgba(255,255,255,.05));
   box-shadow:inset 0 1px 0 rgba(255,255,255,.12);
 }
-.lang-toggle{
-  position:relative;
-  display:inline-grid;
-  grid-template-columns:1fr 1fr;
-  gap:4px;
-  align-items:center;
-  min-width:104px;
-  min-height:56px;
-  padding:4px;
-  border-radius:999px;
-}
-.lang-thumb{
-  position:absolute;
-  top:6px;
-  bottom:6px;
-  width:calc(50% - 4px);
-  left:4px;
-  border-radius:999px;
-  background:linear-gradient(135deg, rgba(232,90,26,.94), rgba(255,141,72,.88));
-  box-shadow:none;
-  transition:left .18s ease;
-}
-.lang-toggle[data-lang="en"] .lang-thumb{left:calc(50%);}
-.lang-option{
-  position:relative;
-  z-index:1;
-  display:flex;
-  align-items:center;
-  justify-content:center;
-  text-align:center;
-  font-size:10px;
-  line-height:1;
-  padding:0 10px;
+.lang-select{
+  width:auto;
+  flex:0 0 auto;
+  min-width:132px;
+  max-width:min(240px,100%);
   min-height:44px;
-  color:var(--muted);
-  border-radius:999px;
-  font-family:"Space Grotesk","Outfit",sans-serif;
+  padding:0 34px 0 12px;
+  border:1px solid var(--line);
+  border-radius:var(--radius-pill);
+  background-color:var(--panel-soft);
+  color:var(--text);
+  color-scheme:dark;
+  font-size:14px;
+  cursor:pointer;
 }
-.lang-option.active{color:#120804;font-weight:700}
+.lang-select:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.lang-select option{background:#191a1e;color:#f7f7f4}
 .page-card{border-radius:var(--radius-xl);padding:var(--page-padding-standard);}
 .login-page{min-height:calc(100vh - 100px);display:flex;align-items:center;justify-content:center;padding:24px 0}
 .login-card{margin:0!important}
@@ -521,13 +508,13 @@ code{background:rgba(255,255,255,.06);padding:4px 8px;border-radius:10px;color:#
 @media (max-width:1100px){.dashboard-menu-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media (max-width:760px){.top-actions{align-items:flex-start}}
 @media (max-width:960px){.topbar{flex-wrap:wrap}.top-actions{flex:1 1 100%;justify-content:flex-end}.page-card{padding:14px}.page-heading{flex-direction:column}.dashboard-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.dashboard-summary-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.dashboard-lower-grid{grid-template-columns:1fr}.dashboard-menu-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.workflow-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media (max-width:640px){.shell{padding:12px 9px 32px}.topbar{gap:10px;align-items:flex-start}.top-actions{width:100%;gap:6px;justify-content:flex-start;align-items:stretch}.top-actions nav{flex:1 1 100%;width:100%}.brand-title{font-size:21px}.page-heading h1{font-size:22px}.dashboard-intro{flex-direction:column;gap:8px}.dashboard-cta{align-items:stretch;flex-direction:column;padding:15px}.dashboard-cta-action{width:100%}.dashboard-menu-grid{grid-template-columns:1fr}.dashboard-summary-grid{grid-template-columns:1fr}.dashboard-queue-row{grid-template-columns:1fr;gap:8px}.dashboard-queue-row .btn-ghost{justify-self:start}.page-card{width:auto!important;max-width:100%!important;margin-left:0!important;margin-right:0!important}.section-card{padding:12px;min-width:0}.dashboard-grid,.metric-grid,.form-grid,.workflow-grid{grid-template-columns:1fr}.form-span-2{grid-column:auto}.nav-card{width:100%;justify-content:flex-start}.nav-chip{flex:1 1 auto;justify-content:center}.lang-toggle{min-width:100px}.btn,.btn-sm,.btn-ghost,.btn-danger{max-width:100%;white-space:normal}.accordion{border-radius:16px}.accordion summary{padding:11px}.accordion-body{padding:0 9px 11px}.accordion-summary-main{flex-basis:100%}.accordion-summary-side{width:100%;justify-content:flex-start}.accordion-trigger{width:100%;justify-content:space-between}.project-panel-head{flex-direction:column}.project-panel-meta{width:100%;gap:8px}.project-panel-meta .tag{max-width:100%;white-space:normal}.project-panel-meta form,.project-panel-meta .btn-danger{width:100%}.table-wrap{margin:0 -2px}.project-channel-table{overflow:visible;background:transparent;border:none}.project-channel-table thead{display:none}.project-channel-table table,.project-channel-table tbody,.project-channel-table tr,.project-channel-table td{display:block;width:100%}.project-channel-table tr{margin:0 0 8px;padding:8px;border:1px solid rgba(255,255,255,.08);border-radius:14px;background:rgba(255,255,255,.035)}.project-channel-table td{padding:5px 0;border-bottom:none}.project-channel-table td::before{content:attr(data-label);display:block;margin-bottom:4px;color:var(--muted-2);font-size:10px;text-transform:uppercase;letter-spacing:.14em;font-family:"Space Grotesk","Outfit",sans-serif}.project-channel-table td:last-child{white-space:normal}.project-channel-table .delete-form{justify-content:stretch}.project-channel-table .delete-form .btn-danger{width:100%}.delete-modal{padding:9px}.delete-box{padding:12px;border-radius:15px}.delete-result-summary>div{grid-template-columns:1fr;gap:4px}.delete-result-summary>div{padding:9px 0}.delete-result-summary dd{font-size:14px}.metric-value-host{font-size:14px}.workflow-overview{padding:12px}.workflow-card{min-height:auto}.setup-steps{flex-wrap:wrap;row-gap:9px}}
+@media (max-width:640px){.shell{padding:12px 9px 32px}.topbar{gap:10px;align-items:flex-start}.top-actions{width:100%;gap:6px;justify-content:flex-start;align-items:stretch}.top-actions nav{flex:1 1 100%;width:100%}.brand-title{font-size:21px}.page-heading h1{font-size:22px}.dashboard-intro{flex-direction:column;gap:8px}.dashboard-cta{align-items:stretch;flex-direction:column;padding:15px}.dashboard-cta-action{width:100%}.dashboard-menu-grid{grid-template-columns:1fr}.dashboard-summary-grid{grid-template-columns:1fr}.dashboard-queue-row{grid-template-columns:1fr;gap:8px}.dashboard-queue-row .btn-ghost{justify-self:start}.page-card{width:auto!important;max-width:100%!important;margin-left:0!important;margin-right:0!important}.section-card{padding:12px;min-width:0}.dashboard-grid,.metric-grid,.form-grid,.workflow-grid{grid-template-columns:1fr}.form-span-2{grid-column:auto}.nav-card{width:100%;justify-content:flex-start}.nav-chip{flex:1 1 auto;justify-content:center}.lang-select{min-width:100px}.btn,.btn-sm,.btn-ghost,.btn-danger{max-width:100%;white-space:normal}.accordion{border-radius:16px}.accordion summary{padding:11px}.accordion-body{padding:0 9px 11px}.accordion-summary-main{flex-basis:100%}.accordion-summary-side{width:100%;justify-content:flex-start}.accordion-trigger{width:100%;justify-content:space-between}.project-panel-head{flex-direction:column}.project-panel-meta{width:100%;gap:8px}.project-panel-meta .tag{max-width:100%;white-space:normal}.project-panel-meta form,.project-panel-meta .btn-danger{width:100%}.table-wrap{margin:0 -2px}.project-channel-table{overflow:visible;background:transparent;border:none}.project-channel-table thead{display:none}.project-channel-table table,.project-channel-table tbody,.project-channel-table tr,.project-channel-table td{display:block;width:100%}.project-channel-table tr{margin:0 0 8px;padding:8px;border:1px solid rgba(255,255,255,.08);border-radius:14px;background:rgba(255,255,255,.035)}.project-channel-table td{padding:5px 0;border-bottom:none}.project-channel-table td::before{content:attr(data-label);display:block;margin-bottom:4px;color:var(--muted-2);font-size:10px;text-transform:uppercase;letter-spacing:.14em;font-family:"Space Grotesk","Outfit",sans-serif}.project-channel-table td:last-child{white-space:normal}.project-channel-table .delete-form{justify-content:stretch}.project-channel-table .delete-form .btn-danger{width:100%}.delete-modal{padding:9px}.delete-box{padding:12px;border-radius:15px}.delete-result-summary>div{grid-template-columns:1fr;gap:4px}.delete-result-summary>div{padding:9px 0}.delete-result-summary dd{font-size:14px}.metric-value-host{font-size:14px}.workflow-overview{padding:12px}.workflow-card{min-height:auto}.setup-steps{flex-wrap:wrap;row-gap:9px}}
 @media (max-height:640px){.login-page{align-items:flex-start;min-height:auto}}
 @media (max-width:480px){.setup-steps{display:grid;grid-template-columns:1fr;gap:6px}.setup-steps .step-connector{width:2px;height:8px;min-width:2px;margin:0 0 0 12px}.setup-step{min-height:28px}}
 @media (max-width:480px){.section-card{padding:9px;box-shadow:none}.glass{box-shadow:none}.shell{padding:7px 6px 28px}.hint{font-size:.76rem}.metric-label{font-size:.7rem}.metric-value{font-size:1.05rem}.section-card h3{font-size:.92rem}.table-wrap table{font-size:.75rem}.field-help,.field-label{font-size:.76rem}}
 @media (max-width:960px){.primary-nav{min-width:0;max-width:100%;overflow:hidden}.primary-nav .nav-card{flex-wrap:nowrap;max-width:100%;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;overscroll-behavior-x:contain}.primary-nav .nav-chip{flex:0 0 auto}}
 .dashboard-status-chip.warn{border-color:rgba(255,200,80,.34);background:rgba(255,200,80,.12);color:#ffd978}.dashboard-status-chip.bad{border-color:rgba(255,106,80,.28);background:rgba(255,106,80,.08);color:#ffd3ca}
-@media (max-width:640px){.top-actions{flex-direction:column;align-items:stretch}.top-actions nav{width:100%;flex:0 0 auto}.lang-toggle{align-self:flex-start}}
+@media (max-width:640px){.top-actions{flex-direction:column;align-items:stretch}.top-actions nav{width:100%;flex:0 0 auto}.lang-select{align-self:flex-start}}
 @media (max-width:760px){.primary-nav>.nav-card{display:none}.primary-nav>.mobile-nav{display:block;max-width:100%;overflow:visible}.primary-nav>.mobile-nav .nav-card{display:grid;grid-template-columns:1fr;max-width:none;overflow:visible}}
  :root{--space-1:4px;--space-2:8px;--space-3:12px;--space-4:16px;--space-5:24px;--space-6:32px;--space-action-section:24px}.dashboard-menu-card{min-height:226px;padding:20px}.dashboard-menu-status{display:flex;flex-wrap:wrap;gap:6px;margin-top:auto}.dashboard-status-chip{display:inline-flex;align-items:center;min-height:24px;padding:3px 8px;border:1px solid rgba(255,255,255,.14);border-radius:999px;background:rgba(255,255,255,.06);color:var(--muted);font-size:11px;font-weight:700;line-height:1.2}.dashboard-status-chip.ok{border-color:rgba(142,207,139,.28);background:rgba(142,207,139,.12);color:#a6e0a2}.dashboard-status-chip.warning{border-color:rgba(255,200,80,.34);background:rgba(255,200,80,.12);color:#ffd978}.dashboard-status-chip.muted{color:var(--muted-2)}.dashboard-menu-card .dashboard-menu-arrow{margin-top:0}.wizard-connection-summary{grid-template-columns:1fr}.wizard-plan-table table{min-width:650px}.wizard-plan-actions{justify-content:flex-start}
  .dashboard-menu-status{display:flex;align-items:center;flex-wrap:wrap;row-gap:4px;gap:6px;margin-top:auto;min-width:0}.dashboard-status-chip{white-space:nowrap}.dashboard-service-status{display:flex;align-items:center;justify-content:flex-start;gap:24px;width:100%;min-width:0}.dashboard-service-status>span{display:flex;align-items:center;gap:8px;min-width:0;flex:0 0 auto}.dashboard-service-status strong{font-size:11px;color:var(--muted)}.api-observation-card{display:grid;gap:8px}.api-observation-summary{display:flex;align-items:center;justify-content:space-between;gap:8px}.api-observation-latency{display:grid;gap:2px;font-variant-numeric:tabular-nums;color:var(--muted)}.api-observation-latency strong{font-size:20px;line-height:1.1;color:var(--text)}.api-observation-label{font-size:12px;color:var(--muted)}.api-observation-meta{font-size:11px;color:var(--muted-2)}.api-observation-not-checked{padding:20px 0;color:var(--muted)}.api-sparkline{display:block;width:100%;height:104px;border-radius:8px;background:rgba(255,255,255,.025)}.system-live-indicator{display:inline-flex;align-items:center;gap:6px;color:var(--muted-2);font-size:11px;white-space:nowrap}.system-live-indicator i{width:7px;height:7px;border-radius:50%;background:#8ecf8b;box-shadow:0 0 0 3px rgba(142,207,139,.1)}.telemetry-window-actions{display:flex;align-items:center;gap:12px}.telemetry-window-control{display:inline-flex;align-items:center;gap:6px;color:var(--muted-2);font-size:11px;white-space:nowrap}.telemetry-window-control select{width:auto;min-width:8rem;padding:6px 28px 6px 9px;border-radius:8px;font-size:12px}.system-observability,.pipeline-health,.system-issues{margin-top:0}.system-observability-grid{gap:16px}.pipeline-health-grid{gap:16px;margin-top:16px}.system-status-sections{gap:24px}.connections-edit-grid{gap:16px}.dashboard-menu-wrap,.section-stack{gap:24px}.button-row.connections-actions,.button-row.connections-navigation{gap:12px;margin-top:var(--space-action-section,24px)}.connections-edit-grid .connections-actions{margin-top:var(--space-action-section,24px)}.status-pill.success{color:#d7f4d4;border-color:rgba(142,207,139,.28);background:rgba(142,207,139,.08)}.status-pill.warning{color:#fff1c4;border-color:rgba(255,200,80,.3);background:rgba(255,200,80,.1)}.status-pill.danger,.status-pill.blocked{color:#ffd3ca;border-color:rgba(255,106,80,.28);background:rgba(255,106,80,.08)}.status-pill.neutral{color:var(--muted);border-color:rgba(255,255,255,.12);background:rgba(255,255,255,.04)}
@@ -560,7 +547,7 @@ code{background:rgba(255,255,255,.06);padding:4px 8px;border-radius:10px;color:#
   @media (prefers-reduced-motion: reduce){
    body::before{animation:none!important}
    .tile,.section-card,.page-card{animation:none!important}
-   .nav-chip,.home-link,.action-link,.tile,.dashboard-menu-card,.accordion-caret,.lang-thumb,.wizard-plan-table tbody tr,input:not([type="checkbox"]):not([type="radio"]),select,textarea,.btn,.btn-sm,.btn-ghost,.btn-danger{transition:none!important}
+   .nav-chip,.home-link,.action-link,.tile,.dashboard-menu-card,.accordion-caret,.wizard-plan-table tbody tr,input:not([type="checkbox"]):not([type="radio"]),select,textarea,.btn,.btn-sm,.btn-ghost,.btn-danger{transition:none!important}
    .nav-chip:hover,.home-link:hover,.action-link:hover,.tile:hover,.dashboard-menu-card:hover,.dashboard-menu-card:focus-visible{transform:none!important}
   }
   html[lang="ja"] label,html[lang="ja"] th,html[lang="ja"] .metric-label,html[lang="ja"] .accordion-trigger,html[lang="ja"] .preview-title,html[lang="ja"] .inventory-label,html[lang="ja"] .connection-state-label{text-transform:none;letter-spacing:0}
@@ -1307,14 +1294,19 @@ func shellHeadExtras() string {
 </script><style>.wizard-plan-table tbody tr{cursor:grab}.wizard-plan-table tbody tr:focus-visible{outline:2px solid var(--accent-2);outline-offset:-2px}.wizard-plan-table tbody tr.drag-over{box-shadow:inset 0 -3px 0 var(--accent-2)}.wizard-exclude{width:28px;height:28px;border:0;border-radius:7px;background:transparent;color:var(--muted);cursor:pointer;white-space:nowrap;word-break:keep-all}.wizard-exclude:hover,.wizard-exclude:focus-visible{color:#ffae8b;background:rgba(255,141,72,.12);outline:2px solid rgba(255,141,72,.5);outline-offset:2px}.wizard-add-task-type{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.wizard-add-task-type-options{display:flex;align-items:end;gap:8px;flex-wrap:wrap}.wizard-add-task-type-options label{width:100%;margin:0}.wizard-add-task-type-options select{min-width:220px;max-width:100%}.wizard-add-toggle[disabled]{cursor:not-allowed;opacity:.6}.production-routing-editor .routing-destination-select{color-scheme:dark}.production-routing-editor .routing-destination-select option{background:#191a1e;color:#f7f7f4}.production-routing-editor .routing-destination-select:focus{outline:2px solid rgba(255,141,72,.35);outline-offset:1px}.routing-delete-dialog{z-index:1001;background:#17181c;border-color:rgba(255,106,80,.72);box-shadow:0 24px 70px rgba(0,0,0,.62)}.routing-delete-dialog::backdrop{background:rgba(0,0,0,.84)}.routing-delete-dialog .btn-danger{background:#b63b2d;border-color:#ef6a59;color:#fff8f5;box-shadow:none}.routing-delete-dialog .btn-danger:disabled{opacity:.5;filter:saturate(.45);cursor:not-allowed}.production-list-link{display:block;min-width:0;padding:2px 6px;border-radius:8px;color:inherit;text-decoration:none}.production-list-link:hover .production-list-open,.production-list-link:focus-visible .production-list-open{text-decoration:underline}.production-list-link:focus-visible{outline:2px solid var(--accent-2);outline-offset:2px}.production-list-open{color:var(--muted);font-size:12px;white-space:nowrap}.wizard-confirm-control{text-transform:none;letter-spacing:normal;font-family:inherit}</style>`
 }
 
-func langToggleHTML(r *http.Request, lang string) string {
-	return fmt.Sprintf(
-		`<a class="lang-toggle glass" data-lang="%s" href="%s" aria-label="Toggle language"><span class="lang-thumb"></span><span class="lang-option %s">JP</span><span class="lang-option %s">EN</span></a>`,
-		lang,
-		html.EscapeString(toggleLangURL(r)),
-		map[bool]string{true: "active", false: ""}[lang == "ja"],
-		map[bool]string{true: "active", false: ""}[lang == "en"],
-	)
+// langSelectHTML renders the UI language pull-down. Each option carries the
+// page URL for its language (page state kept, flash params dropped), so the
+// onchange handler only navigates.
+func langSelectHTML(r *http.Request, lang string) string {
+	var options strings.Builder
+	for _, language := range locales.Selectable(uiText["en"]) {
+		selected := ""
+		if language.Code == lang {
+			selected = " selected"
+		}
+		options.WriteString(`<option value="` + html.EscapeString(language.Code) + `" data-href="` + html.EscapeString(langURL(r, language.Code)) + `"` + selected + `>` + html.EscapeString(language.NativeName) + `</option>`)
+	}
+	return `<select class="lang-select" aria-label="` + html.EscapeString(tr(lang, "copy.language")) + `" onchange="location.href=this.options[this.selectedIndex].getAttribute('data-href')">` + options.String() + `</select>`
 }
 
 func baseAdminJS(lang string) string {
@@ -1580,5 +1572,5 @@ func appShellWithSurface(title, subtitle, lang string, r *http.Request, nav, bod
 </div>
 %s
 </body>
-</html>`, lang, title, adminThemeCSS, shellHeadExtras(), bodyClass, background, t(lang, "本文へ移動", "Skip to content"), homeHref, title, subHTML, navHTML, langToggleHTML(r, lang), body, backgroundScript)
+</html>`, lang, title, adminThemeCSS, shellHeadExtras(), bodyClass, background, t(lang, "本文へ移動", "Skip to content"), homeHref, title, subHTML, navHTML, langSelectHTML(r, lang), body, backgroundScript)
 }

@@ -1,6 +1,8 @@
 package setup
 
 import (
+	"app/locales"
+	"app/src/api/discord"
 	"app/src/api/kitsu"
 	"app/src/model"
 	"errors"
@@ -3054,7 +3056,7 @@ func renderWizardPlan(lang string, r *http.Request, db *gorm.DB, botToken string
 	if !view.fresh && view.fetchFailed {
 		staleNotice = `<p class="field-help" role="status">` + esc(guildChannelStaleNoticeText(lang, view.rateLimited)) + `</p>` + refetchButton
 	}
-	languageControl := `<div class="wizard-notification-language"><label for="wizard-notification-language">` + esc(t(lang, "Discord通知の言語", "Discord notification language")) + `</label><select id="wizard-notification-language" name="notification_language"><option value="ja"` + selectedAttr(notificationLanguage == "ja") + `>` + esc(t(lang, "日本語", "Japanese")) + `</option><option value="en"` + selectedAttr(notificationLanguage == "en") + `>English</option></select><p class="field-help">` + esc(t(lang, "このProductionの今後のDiscord通知に使う言語です。管理画面の言語とは別に設定できます。", "Used for future Discord notifications for this Production. It is independent of the admin UI language.")) + `</p></div>`
+	languageControl := `<div class="wizard-notification-language"><label for="wizard-notification-language">` + esc(t(lang, "Discord通知の言語", "Discord notification language")) + `</label><select id="wizard-notification-language" name="notification_language">` + notificationLanguageOptions(lang, notificationLanguage) + `</select><p class="field-help">` + esc(t(lang, "このProductionの今後のDiscord通知に使う言語です。管理画面の言語とは別に設定できます。", "Used for future Discord notifications for this Production. It is independent of the admin UI language.")) + `</p></div>`
 	return `<section class="section-card glass wizard-plan-card" aria-labelledby="wizard-plan-title"><div class="page-heading"><div><h2 id="wizard-plan-title">` + esc(tr(lang, "wizard.plan_title")) + `</h2><p class="hint">` + esc(tr(lang, "wizard.plan_hint")) + `</p></div></div><form method="GET" class="wizard-plan-form" action="/bot/setup"><input type="hidden" name="project" value="` + esc(project.ID) + `"><input type="hidden" name="plan_guild" value="` + esc(guildID) + `"><input type="hidden" name="lang" value="` + esc(lang) + `">` + repairInput(r) + staleNotice + `<label for="wizard-plan-category">` + esc(t(lang, "Discordカテゴリ", "Discord category")) + `</label><select id="wizard-plan-category" name="plan_category">` + categoryOptions + `</select><p class="field-help">` + esc(t(lang, "既存カテゴリを確認するか、新しい管理対象カテゴリを作成します。", "Choose an existing category or explicitly create a new managed category.")) + `</p>` + languageControl + `<div class="button-row wizard-plan-actions"><a class="btn-ghost" href="` + esc(setupWizardURL(r, wizardStepServer, project.ID, "", false)) + `">` + esc(tr(lang, "wizard.back")) + `</a><button class="btn" type="submit" name="wizard_step" value="` + strconv.Itoa(wizardStepReview) + `">` + esc(tr(lang, "wizard.review")) + `</button></div></form></section>`
 }
 
@@ -3088,10 +3090,26 @@ func auditLocale(lang string) string {
 // notificationLanguageLabel shows the notification language the way step 4
 // offers it, instead of a bare code such as "JA".
 func notificationLanguageLabel(lang, code string) string {
-	if strings.EqualFold(strings.TrimSpace(code), "ja") {
+	language, ok := locales.Lookup(discord.NotificationLanguage(code))
+	if !ok || language.Code == "ja" {
 		return t(lang, "日本語", "Japanese")
 	}
-	return "English"
+	return language.NativeName
+}
+
+// notificationLanguageOptions lists the languages the Production notification
+// picker offers: every registered language whose UI catalog is complete, in
+// registry order. ja keeps its translated label; the rest use their native names.
+func notificationLanguageOptions(lang, selected string) string {
+	var out strings.Builder
+	for _, language := range locales.Selectable(uiText["en"]) {
+		label := language.NativeName
+		if language.Code == "ja" {
+			label = t(lang, "日本語", "Japanese")
+		}
+		out.WriteString(`<option value="` + esc(language.Code) + `"` + selectedAttr(selected == language.Code) + `>` + esc(label) + `</option>`)
+	}
+	return out.String()
 }
 
 func renderWizardFrame(lang string, step int, body string) string {

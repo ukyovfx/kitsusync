@@ -2098,7 +2098,7 @@ async function assertLoginFabricGoldStandard(page, locale, viewport) {
         const alignment = await page.evaluate(() => {
           const menu = document.querySelector('.primary-nav>.mobile-nav');
           const summary = menu ? menu.querySelector('summary') : null;
-          const toggle = document.querySelector('.top-actions .lang-toggle');
+          const toggle = document.querySelector('.top-actions .lang-select');
           return {
             open: !!(menu && menu.open),
             summaryTop: summary ? Math.round(summary.getBoundingClientRect().top) : -1,
