@@ -288,8 +288,10 @@ button,input,select{font:inherit}
   box-shadow:inset 0 1px 0 rgba(255,255,255,.12);
 }
 .lang-select{
+  width:auto;
+  flex:0 0 auto;
   min-width:132px;
-  max-width:100%;
+  max-width:min(240px,100%);
   min-height:44px;
   padding:0 34px 0 12px;
   border:1px solid var(--line);
