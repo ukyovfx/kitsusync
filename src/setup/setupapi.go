@@ -544,38 +544,28 @@ func testNotificationForum(settings model.ProductionForumSettings, requested str
 // testNotificationThreadName is the visible title of the test post, so the
 // operator can find and delete it in Discord.
 func testNotificationThreadName(project model.Project) string {
-	name := "KitsuSync test notification"
-	if discord.NotificationLanguage(project.Language) != "en" {
-		name = "KitsuSync テスト通知"
-	}
-	return "[KitsuSync] " + name
+	lang := discord.NotificationLanguage(project.Language)
+	return "[KitsuSync] " + discord.NotificationText(lang, "notifications.test_thread_name", "KitsuSync test notification", "KitsuSync テスト通知")
 }
 
 func testNotificationPayload(project model.Project, message string) discord.Payload {
 	notificationLanguage := discord.NotificationLanguage(project.Language)
+	text := func(key, english, japanese string) string {
+		return discord.NotificationText(notificationLanguage, key, english, japanese)
+	}
 	comment := strings.TrimSpace(message)
 	comment = strings.ReplaceAll(comment, "@", "＠")
-	if notificationLanguage == "en" {
-		if comment == "" {
-			comment = "KitsuSync test notification"
-		}
-		return discord.RenderNotificationPayload(discord.Template{
-			ProjectName: project.Name, EntityType: "Production", ParentName: project.Name,
-			TaskType: "Animation", CardContext: "Test notification",
-			CurrentStatus: "WFA", StatusUpper: "WFA", StatusEmoji: "👀", StatusMessage: "Please review this test notification.",
-			CommentContent: comment, CommentLabel: "Comment", AssigneesStr: "Unassigned", AssigneeLabel: "Assignee",
-			NotificationLanguage: notificationLanguage, AllowedUserIDs: []string{}, Color: 0xD4A72C,
-		}, "rich")
-	}
 	if comment == "" {
-		comment = "KitsuSync テスト通知"
+		comment = text("notifications.test_thread_name", "KitsuSync test notification", "KitsuSync テスト通知")
 	}
 	return discord.RenderNotificationPayload(discord.Template{
-		ProjectName: project.Name, EntityType: "プロダクション", ParentName: project.Name,
-		TaskType: "アニメーション", CardContext: "テスト通知",
-		CurrentStatus: "WFA", StatusUpper: "WFA", StatusEmoji: "👀", StatusMessage: "テスト通知を確認してください。",
-		CommentContent: comment, CommentLabel: "コメント", AssigneesStr: "未割り当て", AssigneeLabel: "担当",
-		NotificationLanguage: notificationLanguage, AllowedUserIDs: []string{}, Color: 0xD4A72C,
+		ProjectName: project.Name, EntityType: text("notifications.test_entity_type", "Production", "プロダクション"), ParentName: project.Name,
+		TaskType: text("notifications.test_task_type", "Animation", "アニメーション"), CardContext: text("notifications.test_card_context", "Test notification", "テスト通知"),
+		CurrentStatus: "WFA", StatusUpper: "WFA", StatusEmoji: "👀",
+		StatusMessage: text("notifications.test_status_message", "Please review this test notification.", "テスト通知を確認してください。"), CommentContent: comment,
+		CommentLabel: text("notifications.label_comment", "Comment", "コメント"), AssigneesStr: text("notifications.assignees_unassigned", "Unassigned", "未割り当て"),
+		AssigneeLabel: text("notifications.label_assignee", "Assignee", "担当"), NotificationLanguage: notificationLanguage,
+		AllowedUserIDs: []string{}, Color: 0xD4A72C,
 	}, "rich")
 }
 

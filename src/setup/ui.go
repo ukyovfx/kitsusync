@@ -1297,14 +1297,14 @@ func shellHeadExtras() string {
 // onchange handler only navigates.
 func langSelectHTML(r *http.Request, lang string) string {
 	var options strings.Builder
-	for _, language := range locales.All() {
+	for _, language := range locales.Selectable(uiText["en"]) {
 		selected := ""
 		if language.Code == lang {
 			selected = " selected"
 		}
 		options.WriteString(`<option value="` + html.EscapeString(language.Code) + `" data-href="` + html.EscapeString(langURL(r, language.Code)) + `"` + selected + `>` + html.EscapeString(language.NativeName) + `</option>`)
 	}
-	return `<select class="lang-select" aria-label="` + html.EscapeString(t(lang, "表示言語", "Language")) + `" onchange="location.href=this.options[this.selectedIndex].getAttribute('data-href')">` + options.String() + `</select>`
+	return `<select class="lang-select" aria-label="` + html.EscapeString(tr(lang, "copy.language")) + `" onchange="location.href=this.options[this.selectedIndex].getAttribute('data-href')">` + options.String() + `</select>`
 }
 
 func baseAdminJS(lang string) string {

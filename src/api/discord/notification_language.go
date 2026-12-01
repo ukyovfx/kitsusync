@@ -27,6 +27,12 @@ func notificationPack(code string) map[string]string {
 	return pack
 }
 
+// NotificationText exposes notificationText to the setup and handoff code, so
+// their literals follow the same ja/en/pack/English fallback as delivery.
+func NotificationText(lang, key, english, japanese string) string {
+	return notificationText(lang, key, english, japanese)
+}
+
 // notificationText picks one notification string for a stored language code.
 // ja and en return the Go literals unchanged. Other registered languages return
 // their own pack entry for key, then the English literal, then the Japanese one.

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"app/src/model"
+	"app/src/utils/commenttext"
 	"app/src/utils/truncate"
 )
 
@@ -120,8 +121,8 @@ func forumCardDescription(in ForumCardInput) string {
 	}
 	switch in.Intent {
 	case model.ForumIntentComment:
-		if in.Quote != "" {
-			parts = append(parts, "💬 "+in.Quote)
+		if quote := firstDisplayLine(in.Quote); quote != "" {
+			parts = append(parts, "💬 "+quote)
 		}
 	case model.ForumIntentHandoff:
 		parts = append(parts, handoffSignalLines(in)...)
@@ -135,12 +136,12 @@ func forumCardDescription(in ForumCardInput) string {
 		}
 	}
 	if in.Intent == model.ForumIntentStatusWFA {
-		if trimmed := strings.TrimSpace(in.Submitter); trimmed != "" {
+		if trimmed := strings.TrimSpace(firstDisplayLine(in.Submitter)); trimmed != "" {
 			parts = append(parts, submitLabel(in.Language)+sanitizeDiscordText(trimmed))
 		}
 	}
 	if in.Intent == model.ForumIntentStatusRetake {
-		if trimmed := strings.TrimSpace(in.Quote); trimmed != "" {
+		if trimmed := strings.TrimSpace(firstDisplayLine(in.Quote)); trimmed != "" {
 			parts = append(parts, "> "+sanitizeDiscordText(trimmed))
 		}
 	}
@@ -152,6 +153,18 @@ func forumCardDescription(in ForumCardInput) string {
 		parts = append(parts, footer)
 	}
 	return strings.Join(parts, "\n\n")
+}
+
+// firstDisplayLine returns the human first line of comment-derived text (a
+// quote or submitter). Text with no publish-note parts is returned unchanged,
+// so ordinary comments render exactly as before.
+func firstDisplayLine(raw string) string {
+	display := commenttext.ForDisplay(raw)
+	if display == raw {
+		return raw
+	}
+	first, _, _ := strings.Cut(display, "\n")
+	return strings.TrimSpace(first)
 }
 
 // handoffSignalLines renders the delivery lines of a handoff signal: what

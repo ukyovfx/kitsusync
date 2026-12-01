@@ -429,10 +429,7 @@ func handoffCommentHasReplyMarker(commentText string, eventID uint) bool {
 // Publisher's submitter marker uses. The marker always carries the event tag
 // (even without a replier name) so a re-press can recognize its own comment.
 func handoffReplyCommentText(event model.HandoffEvent, replierName, lang string) string {
-	body := "OK（受け取りを確認しました）"
-	if discord.NotificationLanguage(lang) == "en" {
-		body = "OK — received."
-	}
+	body := discord.NotificationText(lang, "notifications.handoff_reply_comment", "OK — received.", "OK（受け取りを確認しました）")
 	marker := handoffReplierMarkerPrefix
 	if name := strings.TrimSpace(replierName); name != "" {
 		marker += " " + name
@@ -539,10 +536,7 @@ func handoffAnsweredRows(interaction discordInteraction, eventID uint, lang stri
 	}
 	rows := make([]discord.ActionRow, len(interaction.Message.Components))
 	copy(rows, interaction.Message.Components)
-	suffix := "（回答済み）"
-	if discord.NotificationLanguage(lang) == "en" {
-		suffix = " (answered)"
-	}
+	suffix := discord.NotificationText(lang, "notifications.handoff_answered_suffix", " (answered)", "（回答済み）")
 	target := handoffReplyCustomID(eventID)
 	for i, row := range rows {
 		matched := false
@@ -565,38 +559,23 @@ func handoffAnsweredRows(interaction discordInteraction, eventID uint, lang stri
 
 // handoffInteractionText localizes the endpoint's own messages.
 func handoffInteractionText(lang, key string) string {
-	en := discord.NotificationLanguage(lang) == "en"
+	var english, japanese string
 	switch key {
 	case "not_found":
-		if en {
-			return "This handoff could not be found."
-		}
-		return "この受け渡しが見つかりませんでした。"
+		english, japanese = "This handoff could not be found.", "この受け渡しが見つかりませんでした。"
 	case "already_answered":
-		if en {
-			return "This handoff has already been answered."
-		}
-		return "この受け渡しはすでに回答済みです。"
+		english, japanese = "This handoff has already been answered.", "この受け渡しはすでに回答済みです。"
 	case "not_recipient":
-		if en {
-			return "This handoff is not addressed to you."
-		}
-		return "この受け渡しの宛先ではありません。"
+		english, japanese = "This handoff is not addressed to you.", "この受け渡しの宛先ではありません。"
 	case "unknown":
-		if en {
-			return "Kitsu did not confirm the reply. Press again: kitsusync checks for an existing reply first, so it is never written twice."
-		}
-		return "Kitsuへの書き込み結果を確認できませんでした。もう一度押してください（既に書き込まれていないか確認してから書くので、二重にはなりません）。"
+		english = "Kitsu did not confirm the reply. Press again: kitsusync checks for an existing reply first, so it is never written twice."
+		japanese = "Kitsuへの書き込み結果を確認できませんでした。もう一度押してください（既に書き込まれていないか確認してから書くので、二重にはなりません）。"
 	case "recipient_unverified":
-		if en {
-			return "Could not verify who this handoff is addressed to. Please try again shortly."
-		}
-		return "宛先を確認できませんでした。しばらくしてからもう一度押してください。"
+		english, japanese = "Could not verify who this handoff is addressed to. Please try again shortly.", "宛先を確認できませんでした。しばらくしてからもう一度押してください。"
 	case "failed":
-		if en {
-			return "Writing the reply to Kitsu failed. Please press again."
-		}
-		return "Kitsuへの書き込みに失敗しました。もう一度押してください。"
+		english, japanese = "Writing the reply to Kitsu failed. Please press again.", "Kitsuへの書き込みに失敗しました。もう一度押してください。"
+	default:
+		return ""
 	}
-	return ""
+	return discord.NotificationText(lang, "notifications.handoff_error_"+key, english, japanese)
 }

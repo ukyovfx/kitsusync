@@ -2,6 +2,7 @@ package setup
 
 import (
 	"fmt"
+	"strings"
 
 	"app/locales"
 )
@@ -400,8 +401,11 @@ func init() {
 // textLang maps a stored or ?lang= value to its registered code. Unknown
 // values resolve to ja, as they always have.
 func textLang(value string) string {
-	if lang, ok := locales.Lookup(value); ok {
-		return lang.Code
+	trimmed := strings.TrimSpace(value)
+	for _, lang := range locales.All() {
+		if strings.EqualFold(trimmed, lang.Code) {
+			return lang.Code
+		}
 	}
 	return "ja"
 }

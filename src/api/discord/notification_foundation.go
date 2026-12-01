@@ -2,6 +2,8 @@ package discord
 
 import (
 	"encoding/json"
+	"log/slog"
+	"os"
 	"strings"
 
 	"app/locales"
@@ -99,8 +101,31 @@ func sanitizeTemplatePreset(preset string) string {
 	return "rich"
 }
 
+// templatePresetFor returns the preset whose card templates can be read: the
+// resolved preset, or the English preset when its files are missing. Without
+// this, a missing file rendered an empty embed.
+func templatePresetFor(preset string) string {
+	if templatePresetReadable(preset) {
+		return preset
+	}
+	if !templatePresetReadable("eng") {
+		return preset
+	}
+	slog.Warn("notification template preset unreadable; using English preset", "preset", preset)
+	return "eng"
+}
+
+func templatePresetReadable(preset string) bool {
+	for _, name := range []string{"author", "title", "description", "footer"} {
+		if _, err := os.ReadFile("tpl/" + preset + "/" + name + ".tpl"); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
 func renderTemplateNotificationPayload(data Template, preset string) Payload {
-	preset = sanitizeTemplatePreset(preset)
+	preset = templatePresetFor(sanitizeTemplatePreset(preset))
 	author := parseTaskTemplate("tpl/"+preset+"/author.tpl", data)
 	title := parseTaskTemplate("tpl/"+preset+"/title.tpl", data)
 	description := parseTaskTemplate("tpl/"+preset+"/description.tpl", data)

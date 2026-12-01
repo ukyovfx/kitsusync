@@ -337,5 +337,10 @@
   "notifications.assignees_unassigned": "未分配",
   "notifications.label_comment": "评论",
   "notifications.label_comment_by": "评论者",
-  "notifications.label_assignee": "负责人"
+  "notifications.label_assignee": "负责人",
+  "notifications.test_card_context": "测试通知",
+  "notifications.test_entity_type": "项目",
+  "notifications.test_status_message": "请查看此测试通知。",
+  "notifications.test_task_type": "动画",
+  "notifications.test_thread_name": "KitsuSync 测试通知"
 }

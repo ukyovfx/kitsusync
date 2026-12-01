@@ -337,5 +337,10 @@
   "notifications.assignees_unassigned": "미배정",
   "notifications.label_comment": "댓글",
   "notifications.label_comment_by": "작성자",
-  "notifications.label_assignee": "담당자"
+  "notifications.label_assignee": "담당자",
+  "notifications.test_card_context": "테스트 알림",
+  "notifications.test_entity_type": "프로덕션",
+  "notifications.test_status_message": "이 테스트 알림을 확인해 주세요.",
+  "notifications.test_task_type": "애니메이션",
+  "notifications.test_thread_name": "KitsuSync 테스트 알림"
 }

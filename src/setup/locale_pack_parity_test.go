@@ -65,8 +65,8 @@ func TestLocalePackParity(t *testing.T) {
 		} else if joined != firstNotificationKeys {
 			t.Errorf("%s: notifications.* key set differs from %s", lang.Code, firstCode)
 		}
-		if len(notificationKeys) != 49 {
-			t.Errorf("%s: expected 49 notifications.* keys, got %d", lang.Code, len(notificationKeys))
+		if len(notificationKeys) != 54 {
+			t.Errorf("%s: expected 54 notifications.* keys, got %d", lang.Code, len(notificationKeys))
 		}
 	}
 }
@@ -85,13 +85,22 @@ func TestLocalePackSelectableLanguages(t *testing.T) {
 }
 
 // TestLocaleTemplatePresetsExist checks that each registered language points at
-// a card template preset directory under tpl/.
+// a card template preset directory under tpl/, and that the directory holds
+// the five template files the renderer reads.
 func TestLocaleTemplatePresetsExist(t *testing.T) {
+	files := []string{"author.tpl", "title.tpl", "description.tpl", "footer.tpl", "fields.tpl"}
 	for _, lang := range locales.All() {
 		dir := filepath.Join("..", "..", "tpl", lang.TplPreset)
 		info, err := os.Stat(dir)
 		if err != nil || !info.IsDir() {
 			t.Errorf("%s: template preset %q not found at %s", lang.Code, lang.TplPreset, dir)
+			continue
+		}
+		for _, name := range files {
+			path := filepath.Join(dir, name)
+			if info, err := os.Stat(path); err != nil || info.IsDir() {
+				t.Errorf("%s: template file %s missing", lang.Code, path)
+			}
 		}
 	}
 }

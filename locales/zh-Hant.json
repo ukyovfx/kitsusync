@@ -352,5 +352,10 @@
   "notifications.assignees_unassigned": "未指派",
   "notifications.label_comment": "留言",
   "notifications.label_comment_by": "留言者",
-  "notifications.label_assignee": "負責人"
+  "notifications.label_assignee": "負責人",
+  "notifications.test_card_context": "測試通知",
+  "notifications.test_entity_type": "專案",
+  "notifications.test_status_message": "請確認此測試通知。",
+  "notifications.test_task_type": "動畫",
+  "notifications.test_thread_name": "KitsuSync 測試通知"
 }
