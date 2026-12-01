@@ -51,27 +51,27 @@ func reviewerRoleAvailabilityMessage(lang string, project model.Project, view pr
 	var message string
 	switch productionNotificationRoleAvailability(project, view) {
 	case reviewerRolesNoGuild:
-		message = t(lang, "Discordサーバーが設定されていません。", "No Discord server is configured.")
+		message = tr(lang, "production_routing.no_discord_server_is_configured")
 	case reviewerRolesNoBot:
-		message = t(lang, "Discord Botが接続されていません。", "Discord Bot is not configured.")
+		message = tr(lang, "production_routing.discord_bot_is_not_configured")
 	case reviewerRolesUnavailable:
 		var apiErr *discordGuildRoleListError
 		if errors.As(view.RolesErr, &apiErr) && apiErr.StatusCode > 0 {
 			switch apiErr.StatusCode {
 			case http.StatusForbidden:
-				message = t(lang, "Discordロールを取得できません（HTTP 403）。Bot接続とアクセス権を確認してください。", "Discord roles could not be read (HTTP 403). Check the Bot connection and access.")
+				message = tr(lang, "production_routing.discord_roles_could_not_be_read")
 			case http.StatusTooManyRequests:
-				message = t(lang, "Discordロールの確認は一時的に制限されています（HTTP 429）。後でもう一度お試しください。", "Discord role lookup is rate limited (HTTP 429). Try again shortly.")
+				message = tr(lang, "production_routing.discord_role_lookup_is_rate_limited")
 			default:
 				message = t(lang, fmt.Sprintf("Discordロールを確認できません（HTTP %d）。", apiErr.StatusCode), fmt.Sprintf("Discord roles could not be verified (HTTP %d).", apiErr.StatusCode))
 			}
 		} else {
-			message = t(lang, "Discordロールと送信先の権限を確認できません。", "Discord roles and destination permissions could not be verified.")
+			message = tr(lang, "production_routing.discord_roles_and_destination_permissions_could")
 		}
 	case reviewerRolesEmpty:
-		message = t(lang, "このDiscordサーバーにカスタムロールはありません。", "No custom Discord roles are configured.")
+		message = tr(lang, "production_routing.no_custom_discord_roles_are_configured")
 	case reviewerRolesNonMentionable:
-		message = t(lang, "確認済みの送信先で利用できるロールはありません。", "No roles are eligible for a verified destination.")
+		message = tr(lang, "production_routing.no_roles_are_eligible_for_a")
 	}
 	if message == "" {
 		return ""
@@ -119,7 +119,7 @@ func renderCurrentIARoutingEditorWithStatus(db *gorm.DB, r *http.Request, p mode
 		label := "@" + role.Name
 		disabledLabel := ""
 		if !role.Mentionable {
-			disabledLabel = t(lang, "メンション不可（適用時に確認）", "Not mentionable (verified on apply)")
+			disabledLabel = tr(lang, "production_routing.not_mentionable_verified_on_apply")
 		}
 		disabledAttr := ""
 		if !role.Mentionable {
@@ -135,17 +135,17 @@ func renderCurrentIARoutingEditorWithStatus(db *gorm.DB, r *http.Request, p mode
 	}
 	userAvailability, roleAvailability := "", ""
 	if view.TeamErr != nil {
-		userAvailability = `<p class="field-help" role="status">` + esc(t(lang, "Production Teamを読み込めないため、ユーザーを確認できません。", "Production Team could not be verified, so User targets are unavailable.")) + `</p>`
+		userAvailability = `<p class="field-help" role="status">` + esc(tr(lang, "production_routing.production_team_could_not_be_verified")) + `</p>`
 	} else if view.GuildPending {
-		userAvailability = `<p class="field-help" role="status">` + esc(t(lang, "Discordメンバーを背景で取得中です。取得が終わるまでユーザーを選択できません。", "Discord membership is loading in the background, so User targets are unavailable until it finishes.")) + `</p>`
+		userAvailability = `<p class="field-help" role="status">` + esc(tr(lang, "production_routing.discord_membership_is_loading_in_the")) + `</p>`
 	} else if view.GuildErr != nil || view.BotToken == "" {
-		userAvailability = `<p class="field-help" role="status">` + esc(t(lang, "Discordメンバーを確認できないため、ユーザーを選択できません。", "Discord membership could not be verified, so User targets are unavailable.")) + `</p>`
+		userAvailability = `<p class="field-help" role="status">` + esc(tr(lang, "production_routing.discord_membership_could_not_be_verified")) + `</p>`
 	} else if len(userIDs) == 0 {
-		userAvailability = `<p class="field-help" role="status">` + esc(t(lang, "現在リンク可能なDiscordユーザーはいません。", "No linked Production Team users are currently available.")) + `</p>`
+		userAvailability = `<p class="field-help" role="status">` + esc(tr(lang, "production_routing.no_linked_production_team_users_are")) + `</p>`
 	}
 	roleAvailability = reviewerRoleAvailabilityMessage(lang, p, view)
 	if view.RolesReady {
-		roleAvailability += `<p class="field-help guild-directory-notice">` + esc(t(lang, "ロールの送信可否は表示時に確認しません。適用時に確認します。", "Role send access is not verified for display; it is verified when applied.")) + `</p>`
+		roleAvailability += `<p class="field-help guild-directory-notice">` + esc(tr(lang, "production_routing.role_send_access_is_not_verified")) + `</p>`
 	}
 	formAction := withLang("/bot/admin/projects", r) + "&project=" + url.QueryEscape(p.KitsuProjectID) + "&tab=notifications&edit_routing=1"
 	successURL := withLang("/bot/admin/projects", r) + "&project=" + url.QueryEscape(p.KitsuProjectID) + "&tab=notifications"
@@ -160,12 +160,12 @@ func renderCurrentIARoutingEditorWithStatus(db *gorm.DB, r *http.Request, p mode
 				if name := eligibleUsers[target.DiscordID]; name != "" {
 					label = name
 				} else {
-					label = t(lang, "リンクまたはメンバーを確認できません", "User is no longer verified")
+					label = tr(lang, "production_routing.user_is_no_longer_verified")
 				}
 			} else if role, ok := roleLabels[target.DiscordID]; ok {
 				label = "@" + role.Name
 			} else {
-				label = t(lang, "ロールを確認できません", "Role is no longer verified")
+				label = tr(lang, "production_routing.role_is_no_longer_verified")
 			}
 			targetViews = append(targetViews, reviewerTargetView{target.TargetKind, target.DiscordID, label})
 		}
@@ -180,28 +180,28 @@ func renderCurrentIARoutingEditorWithStatus(db *gorm.DB, r *http.Request, p mode
 		rows.WriteString(`<tr data-routing-row data-task-type="` + esc(route.TaskTypeID) + `" data-task-type-name="` + esc(route.TaskTypeName) + `" data-existing-targets="` + targetsAttribute + `" data-role-sender-verified="true" data-bot-can-mention-roles="false" data-role-eligible-ids="` + esc(strings.Join(eligibleRoleIDs, ",")) + `" tabindex="0" aria-controls="production-wfa-detail-panel" aria-selected="false" aria-expanded="false"><th scope="row"><button type="button" class="routing-select-task" data-select-task aria-pressed="false" aria-expanded="false"><span class="routing-expand-indicator" aria-hidden="true"></span><span class="routing-task-type-name">` + esc(route.TaskTypeName) + `</span></button></th><td>#` + esc(strings.TrimPrefix(route.ForumChannelName, "#")) + `</td></tr>`)
 	}
 	if rows.Len() == 0 {
-		rows.WriteString(`<tr class="production-notification-empty"><td colspan="2">` + esc(t(lang, "フォーラムがまだ設定されていません。先にフォーラム設定を完了してください。", "No forums are configured yet. Finish the forum settings first.")) + `</td></tr>`)
+		rows.WriteString(`<tr class="production-notification-empty"><td colspan="2">` + esc(tr(lang, "production_routing.no_forums_are_configured_yet_finish")) + `</td></tr>`)
 	}
-	userSelectLabel := t(lang, "選択", "Select")
+	userSelectLabel := tr(lang, "production_routing.select")
 	userPicker := userAvailability
 	if len(userIDs) > 0 {
-		userPicker = `<label class="recipient-picker-label">` + esc(t(lang, "Discordユーザー", "Discord user")) + `<span class="recipient-picker" data-recipient-picker><button type="button" class="recipient-combobox" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-controls="wfa-user-listbox" aria-label="` + esc(t(lang, "Discordユーザー", "Discord user")) + `" data-wfa-user-combobox><span data-recipient-combobox-value>` + esc(userSelectLabel) + `</span><span aria-hidden="true" class="recipient-combobox-indicator">▾</span></button><div id="wfa-user-listbox" class="recipient-listbox" role="listbox" aria-label="` + esc(t(lang, "Discordユーザー", "Discord user")) + `" data-wfa-user-listbox hidden>` + userListboxOptions.String() + `</div></span></label>`
+		userPicker = `<label class="recipient-picker-label">` + esc(tr(lang, "user_linking.discord_user")) + `<span class="recipient-picker" data-recipient-picker><button type="button" class="recipient-combobox" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-controls="wfa-user-listbox" aria-label="` + esc(tr(lang, "user_linking.discord_user")) + `" data-wfa-user-combobox><span data-recipient-combobox-value>` + esc(userSelectLabel) + `</span><span aria-hidden="true" class="recipient-combobox-indicator">▾</span></button><div id="wfa-user-listbox" class="recipient-listbox" role="listbox" aria-label="` + esc(tr(lang, "user_linking.discord_user")) + `" data-wfa-user-listbox hidden>` + userListboxOptions.String() + `</div></span></label>`
 	} else if userPicker == "" {
-		userPicker = `<p class="field-help recipient-empty-state" role="status">` + esc(t(lang, "現在追加できるDiscordユーザーはいません", "No eligible Discord users available")) + `</p>`
+		userPicker = `<p class="field-help recipient-empty-state" role="status">` + esc(tr(lang, "production_routing.no_eligible_discord_users_available")) + `</p>`
 	}
 	rolePicker := roleAvailability
 	if view.RolesReady && len(roleCatalog) > 0 {
-		rolePicker = roleAvailability + `<label class="recipient-picker-label">` + esc(t(lang, "Discordロール", "Discord role")) + `<span class="recipient-picker" data-recipient-picker><button type="button" class="recipient-combobox" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-controls="wfa-role-listbox" aria-label="` + esc(t(lang, "Discordロール", "Discord role")) + `" data-wfa-role-combobox><span data-recipient-combobox-value>` + esc(userSelectLabel) + `</span><span aria-hidden="true" class="recipient-combobox-indicator">▾</span></button><div id="wfa-role-listbox" class="recipient-listbox" role="listbox" aria-label="` + esc(t(lang, "Discordロール", "Discord role")) + `" data-wfa-role-listbox hidden>` + roleListboxOptions.String() + `</div></span></label>`
+		rolePicker = roleAvailability + `<label class="recipient-picker-label">` + esc(tr(lang, "production_routing.discord_role")) + `<span class="recipient-picker" data-recipient-picker><button type="button" class="recipient-combobox" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-controls="wfa-role-listbox" aria-label="` + esc(tr(lang, "production_routing.discord_role")) + `" data-wfa-role-combobox><span data-recipient-combobox-value>` + esc(userSelectLabel) + `</span><span aria-hidden="true" class="recipient-combobox-indicator">▾</span></button><div id="wfa-role-listbox" class="recipient-listbox" role="listbox" aria-label="` + esc(tr(lang, "production_routing.discord_role")) + `" data-wfa-role-listbox hidden>` + roleListboxOptions.String() + `</div></span></label>`
 	}
-	addModal := `<dialog data-wfa-add-modal data-has-role-options="false" data-role-unverified-label="` + esc(t(lang, "送信先を確認できません", "Destination could not be verified")) + `" data-role-permission-label="` + esc(t(lang, "メンション不可・Bot権限を確認できません", "Not mentionable; Bot permission is unavailable")) + `" data-route-required-label="` + esc(t(lang, "先にTask Typeを選択してください。", "Select a Task Type before adding a recipient.")) + `" data-target-required-label="` + esc(t(lang, "追加するDiscordユーザーまたはロールを選択してください。", "Select a Discord user or role to add.")) + `" data-recipient-mode="user" aria-labelledby="wfa-add-modal-title"><h4 id="wfa-add-modal-title">` + esc(t(lang, "通知先を追加", "Add recipient")) + `</h4><div class="recipient-mode-tabs" role="tablist" aria-label="` + esc(t(lang, "通知先の種類", "Recipient type")) + `"><button type="button" role="tab" id="wfa-user-tab" aria-selected="true" aria-controls="wfa-user-panel" data-recipient-mode="user">` + esc(t(lang, "ユーザー", "Users")) + `</button><button type="button" role="tab" id="wfa-role-tab" aria-selected="false" aria-controls="wfa-role-panel" tabindex="-1" data-recipient-mode="role">` + esc(t(lang, "ロール", "Roles")) + `</button></div><div id="wfa-user-panel" role="tabpanel" aria-labelledby="wfa-user-tab" data-recipient-panel="user">` + userPicker + `<select data-wfa-user-id data-recipient-select="user" hidden aria-hidden="true" tabindex="-1"><option value=""></option>` + userOptions.String() + `</select></div><div id="wfa-role-panel" role="tabpanel" aria-labelledby="wfa-role-tab" data-recipient-panel="role" hidden>` + rolePicker + `<select data-wfa-role-id data-recipient-select="role" hidden aria-hidden="true" tabindex="-1"><option value=""></option>` + roleOptions.String() + `</select></div><p class="field-help recipient-add-message" data-wfa-add-message role="status" aria-live="polite" hidden></p><div class="button-row"><button type="button" class="btn-ghost" data-wfa-add-cancel>` + esc(t(lang, "キャンセル", "Cancel")) + `</button><button type="button" class="btn" data-wfa-add-confirm disabled>` + esc(t(lang, "追加", "Add")) + `</button></div></dialog>`
-	panel := `<section id="production-wfa-detail-panel" class="production-wfa-edit-panel" data-wfa-detail-panel aria-live="polite" hidden><div class="production-wfa-edit-heading"><h4 data-wfa-title></h4><span>` + esc(t(lang, "WFA通知先", "WFA recipients")) + `</span></div><div class="production-wfa-recipient-row" data-wfa-automatic><span class="production-wfa-recipient-kind">` + esc(t(lang, "Supervisor", "Supervisor")) + `</span><span data-wfa-automatic-value>` + esc(t(lang, "確認中", "Checking")) + `</span></div><div class="production-wfa-recipient-row" data-wfa-additional><span class="production-wfa-recipient-kind">` + esc(t(lang, "追加通知先", "Additional recipients")) + `</span><ul data-wfa-target-list></ul><button type="button" class="btn-ghost production-wfa-add-target" data-wfa-add-target>+ ` + esc(t(lang, "追加", "Add")) + `</button></div></section>`
+	addModal := `<dialog data-wfa-add-modal data-has-role-options="false" data-role-unverified-label="` + esc(tr(lang, "production_routing.destination_could_not_be_verified")) + `" data-role-permission-label="` + esc(tr(lang, "production_routing.not_mentionable_bot_permission_is_unavailable")) + `" data-route-required-label="` + esc(tr(lang, "production_routing.select_a_task_type_before_adding")) + `" data-target-required-label="` + esc(tr(lang, "production_routing.select_a_discord_user_or_role")) + `" data-recipient-mode="user" aria-labelledby="wfa-add-modal-title"><h4 id="wfa-add-modal-title">` + esc(tr(lang, "production_routing.add_recipient")) + `</h4><div class="recipient-mode-tabs" role="tablist" aria-label="` + esc(tr(lang, "production_routing.recipient_type")) + `"><button type="button" role="tab" id="wfa-user-tab" aria-selected="true" aria-controls="wfa-user-panel" data-recipient-mode="user">` + esc(tr(lang, "production_routing.users")) + `</button><button type="button" role="tab" id="wfa-role-tab" aria-selected="false" aria-controls="wfa-role-panel" tabindex="-1" data-recipient-mode="role">` + esc(tr(lang, "production_routing.roles")) + `</button></div><div id="wfa-user-panel" role="tabpanel" aria-labelledby="wfa-user-tab" data-recipient-panel="user">` + userPicker + `<select data-wfa-user-id data-recipient-select="user" hidden aria-hidden="true" tabindex="-1"><option value=""></option>` + userOptions.String() + `</select></div><div id="wfa-role-panel" role="tabpanel" aria-labelledby="wfa-role-tab" data-recipient-panel="role" hidden>` + rolePicker + `<select data-wfa-role-id data-recipient-select="role" hidden aria-hidden="true" tabindex="-1"><option value=""></option>` + roleOptions.String() + `</select></div><p class="field-help recipient-add-message" data-wfa-add-message role="status" aria-live="polite" hidden></p><div class="button-row"><button type="button" class="btn-ghost" data-wfa-add-cancel>` + esc(tr(lang, "common.cancel")) + `</button><button type="button" class="btn" data-wfa-add-confirm disabled>` + esc(tr(lang, "wizard.add")) + `</button></div></dialog>`
+	panel := `<section id="production-wfa-detail-panel" class="production-wfa-edit-panel" data-wfa-detail-panel aria-live="polite" hidden><div class="production-wfa-edit-heading"><h4 data-wfa-title></h4><span>` + esc(tr(lang, "production_routing.wfa_recipients")) + `</span></div><div class="production-wfa-recipient-row" data-wfa-automatic><span class="production-wfa-recipient-kind">` + esc(tr(lang, "production_routing.supervisor")) + `</span><span data-wfa-automatic-value>` + esc(tr(lang, "production_routing.checking")) + `</span></div><div class="production-wfa-recipient-row" data-wfa-additional><span class="production-wfa-recipient-kind">` + esc(tr(lang, "production_routing.additional_recipients")) + `</span><ul data-wfa-target-list></ul><button type="button" class="btn-ghost production-wfa-add-target" data-wfa-add-target>+ ` + esc(tr(lang, "wizard.add")) + `</button></div></section>`
 	// The edit UI replaces the read table, but its script still reads the
 	// Automatic recipients from the hidden pending source.
 	pendingSource := ""
 	if !strings.Contains(readTable, "data-wfa-pending-source") {
 		pendingSource = `<div hidden data-wfa-pending-source>` + renderPendingAutomaticReviewerSource(view.TaskTypes, view, lang) + `</div>`
 	}
-	html := `<section class="production-routing-editor" aria-labelledby="production-routing-editor-title"><div class="page-heading"><div><h3 id="production-routing-editor-title">` + esc(t(lang, "WFA通知先", "WFA recipients")) + `</h3><p class="field-help" data-wfa-recipient-basis>` + esc(t(lang, "自動通知先は、このプロダクションのメンバーのうち Kitsu の Position が Supervisor の人です（ロールや部署では判定しません）。", "Automatic recipients are this Production's members whose Kitsu position is Supervisor (position-based; roles and departments are not used).")) + `</p></div><span class="status-pill ` + esc(normalizeStatusClass(statusClass)) + `" role="status">` + esc(statusLabel) + `</span></div>` + readTable + pendingSource + `<form method="post" action="` + esc(formAction) + `" data-current-routing-form lang="` + esc(lang) + `" data-async-notification-apply data-apply-endpoint="/bot/admin/projects?apply_notifications=1" data-project-id="` + esc(p.KitsuProjectID) + `" data-success-url="` + esc(successURL) + `" data-no-pending="` + esc(t(lang, "変更はありません", "No pending changes")) + `" data-pending-one="` + esc(t(lang, "件の未適用の変更", "pending change")) + `" data-pending-many="` + esc(t(lang, "件の未適用の変更", "pending changes")) + `" data-pending-instruction="` + esc(t(lang, "変更はまだ保存されていません。下の「適用」を押してください。", "Changes are pending; click Apply below to save.")) + `" data-stale-message="` + esc(t(lang, "別の編集が保存されました。入力内容は保持されています。内容を確認してから、もう一度変更を適用してください。", "Another edit was saved. Your pending changes are preserved. Review them, then Apply again.")) + `" data-error-message="` + esc(t(lang, "変更を適用できませんでした。入力内容は保持されています。", "Changes could not be applied. Your pending edits are preserved.")) + `" data-error-production-not-writable="` + esc(t(lang, "このProductionは読み取り専用のため保存できません。書き込み可能なProductionを選択してください。", "This Production is read-only, so changes were not saved. Select a writable Production.")) + `" data-error-reviewer-target="` + esc(t(lang, "選択したユーザーまたはロールを現在の送信先で確認できません。利用可能な対象を選び直してください。", "The selected User or Role could not be verified for the current destination. Choose an eligible target and try again.")) + `" data-error-reviewer-unavailable="` + esc(t(lang, "チーム所属またはDiscord権限を確認できませんでした。接続状態を確認してから再試行してください。", "Team membership or Discord permissions could not be verified. Check the connections and try again.")) + `" data-error-route-removed="` + esc(t(lang, "対象のTask Typeのフォーラムが削除されています。画面を再読み込みしてください。", "The forum for that Task Type no longer exists. Reload the page.")) + `" data-remove-label="` + esc(t(lang, "削除", "Remove")) + `" data-empty-wfa="` + esc(t(lang, "該当するSupervisorはいません。", "No matching Supervisor.")) + `"><input type="hidden" name="expected_revision" value="` + esc(revision) + `"><div class="table-wrap wizard-plan-table"><table><thead><tr><th>` + esc(t(lang, "Kitsu Task Type", "Kitsu Task Type")) + `</th><th>` + esc(t(lang, "フォーラム", "Forum")) + `</th></tr></thead><tbody data-current-routing-sort>` + rows.String() + `</tbody></table></div>` + panel + `<div class="button-row production-routing-editor-actions"><span data-pending-status aria-live="polite"></span><a class="btn-ghost" href="` + esc(withLang("/bot/admin/projects?project="+url.QueryEscape(p.KitsuProjectID)+"&tab=notifications", r)) + `">` + esc(t(lang, "キャンセル", "Cancel")) + `</a><button type="submit" class="btn" data-apply-submit disabled>` + esc(t(lang, "適用", "Apply")) + `</button></div><p data-apply-message role="alert"></p></form>` + addModal + `</section>`
+	html := `<section class="production-routing-editor" aria-labelledby="production-routing-editor-title"><div class="page-heading"><div><h3 id="production-routing-editor-title">` + esc(tr(lang, "production_routing.wfa_recipients")) + `</h3><p class="field-help" data-wfa-recipient-basis>` + esc(tr(lang, "production_routing.automatic_recipients_are_this_production_s")) + `</p></div><span class="status-pill ` + esc(normalizeStatusClass(statusClass)) + `" role="status">` + esc(statusLabel) + `</span></div>` + readTable + pendingSource + `<form method="post" action="` + esc(formAction) + `" data-current-routing-form lang="` + esc(lang) + `" data-async-notification-apply data-apply-endpoint="/bot/admin/projects?apply_notifications=1" data-project-id="` + esc(p.KitsuProjectID) + `" data-success-url="` + esc(successURL) + `" data-no-pending="` + esc(tr(lang, "production_routing.no_pending_changes")) + `" data-pending-one="` + esc(tr(lang, "production_routing.pending_change")) + `" data-pending-many="` + esc(tr(lang, "production_routing.pending_changes")) + `" data-pending-instruction="` + esc(tr(lang, "production_routing.changes_are_pending_click_apply_below")) + `" data-stale-message="` + esc(tr(lang, "production_routing.another_edit_was_saved_your_pending")) + `" data-error-message="` + esc(tr(lang, "production_routing.changes_could_not_be_applied_your")) + `" data-error-production-not-writable="` + esc(tr(lang, "production_routing.this_production_is_read_only_so")) + `" data-error-reviewer-target="` + esc(tr(lang, "production_routing.the_selected_user_or_role_could")) + `" data-error-reviewer-unavailable="` + esc(tr(lang, "production_routing.team_membership_or_discord_permissions_could")) + `" data-error-route-removed="` + esc(tr(lang, "production_routing.the_forum_for_that_task_type")) + `" data-remove-label="` + esc(tr(lang, "production_routing.remove")) + `" data-empty-wfa="` + esc(tr(lang, "production_routing.no_matching_supervisor")) + `"><input type="hidden" name="expected_revision" value="` + esc(revision) + `"><div class="table-wrap wizard-plan-table"><table><thead><tr><th>` + esc(tr(lang, "production_routing.kitsu_task_type")) + `</th><th>` + esc(tr(lang, "wizard.step_plan")) + `</th></tr></thead><tbody data-current-routing-sort>` + rows.String() + `</tbody></table></div>` + panel + `<div class="button-row production-routing-editor-actions"><span data-pending-status aria-live="polite"></span><a class="btn-ghost" href="` + esc(withLang("/bot/admin/projects?project="+url.QueryEscape(p.KitsuProjectID)+"&tab=notifications", r)) + `">` + esc(tr(lang, "common.cancel")) + `</a><button type="submit" class="btn" data-apply-submit disabled>` + esc(tr(lang, "production_routing.apply")) + `</button></div><p data-apply-message role="alert"></p></form>` + addModal + `</section>`
 	return html + currentRoutingEditorScript() + currentRecipientComboboxScript()
 }
 

@@ -163,9 +163,9 @@ func (c *guildChannelsCache) invalidate(guildID string) {
 // page that shows a cached channel list past its TTL whose refresh failed.
 func guildChannelStaleNoticeText(lang string, rateLimited bool) string {
 	if rateLimited {
-		return t(lang, "Discordの制限中のため、少し古いチャンネル情報を表示しています。", "Discord is rate limiting the requests, so the channel information shown is slightly old.")
+		return tr(lang, "discord_cache.discord_is_rate_limiting_the_requests")
 	}
-	return t(lang, "チャンネル一覧を再取得できなかったため、少し古いチャンネル情報を表示しています。", "The channel list could not be refreshed, so the channel information shown is slightly old.")
+	return tr(lang, "discord_cache.the_channel_list_could_not_be")
 }
 
 // RefreshDiscordChannelsHandler re-reads a guild's channel list ignoring the

@@ -300,7 +300,7 @@ func handleFirstTimeConnectionAction(w http.ResponseWriter, r *http.Request, lan
 	}
 	// The task-status step is required before a Production can be prepared or connected.
 	if !studioStatusAssignmentSaved(db) {
-		fmt.Fprint(w, renderFirstTimeExecutionError(lang, r, t(lang, "先にタスクステータスの割り当てを保存してください。", "Save the task status assignment before connecting the Production.")))
+		fmt.Fprint(w, renderFirstTimeExecutionError(lang, r, tr(lang, "first_time.save_the_task_status_assignment_before")))
 		return true
 	}
 	if action == "prepare_production_connection" {

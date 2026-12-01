@@ -34,11 +34,11 @@ var handoffFallbackOptions = []string{model.HandoffFallbackDisabled, model.Hando
 func handoffFallbackLabel(lang, fallback string) string {
 	switch fallback {
 	case model.HandoffFallbackAdmin:
-		return t(lang, "サーバーの管理者権限を持つ人に通知", "Notify members with server administrator permissions")
+		return tr(lang, "handoff.notify_members_with_server_administrator_permiss")
 	case model.HandoffFallbackUsers:
-		return t(lang, "指定したユーザーに通知", "Notify a chosen user")
+		return tr(lang, "handoff.notify_a_chosen_user")
 	case model.HandoffFallbackDisabled:
-		return t(lang, "通知しない", "Do not notify")
+		return tr(lang, "handoff.do_not_notify")
 	}
 	return fallback
 }
@@ -254,7 +254,7 @@ func saveProductionHandoffForm(db *gorm.DB, r *http.Request, productionID string
 // the order they were selected or stored in.
 func routeSelectionSummary(joined string, taskTypes []kitsu.TaskType, namesByID map[string]string, lang string) string {
 	if joined == model.TaskRouteNone {
-		return t(lang, "受け渡しなし", "No handoff")
+		return tr(lang, "handoff.no_handoff")
 	}
 	selected := map[string]struct{}{}
 	for _, id := range model.SplitHandoffNotifyIDs(joined) {
@@ -279,7 +279,7 @@ func routeSelectionSummary(joined string, taskTypes []kitsu.TaskType, namesByID 
 		}
 	}
 	if len(names) == 0 {
-		return t(lang, "配線なし", "No wiring")
+		return tr(lang, "handoff.no_wiring")
 	}
 	return strings.Join(names, ", ")
 }
@@ -351,10 +351,10 @@ func studioRouteStates(db *gorm.DB, taskTypes []kitsu.TaskType) []studioRouteSta
 // target names, the explicit no-handoff mark, or "no wiring".
 func routeChipsStatic(state studioRouteState, namesByID map[string]string, lang string) string {
 	if state.none {
-		return `<span class="route-chip route-chip-static">` + esc(t(lang, "受け渡しなし", "No handoff")) + `</span>`
+		return `<span class="route-chip route-chip-static">` + esc(tr(lang, "handoff.no_handoff")) + `</span>`
 	}
 	if len(state.selected) == 0 {
-		return `<span class="route-none-label">` + esc(t(lang, "配線なし", "No wiring")) + `</span>`
+		return `<span class="route-none-label">` + esc(tr(lang, "handoff.no_wiring")) + `</span>`
 	}
 	var b strings.Builder
 	for _, id := range state.selected {
@@ -383,7 +383,7 @@ func renderStudioRoutesSection(db *gorm.DB, lang string, r *http.Request) string
 	for _, state := range states {
 		taskType := state.taskType
 		var addOptions strings.Builder
-		addOptions.WriteString(`<option value="">` + esc(t(lang, "行き先を選ぶ", "Choose a destination")) + `</option>`)
+		addOptions.WriteString(`<option value="">` + esc(tr(lang, "handoff.choose_a_destination")) + `</option>`)
 		selectedSet := map[string]struct{}{}
 		for _, id := range state.selected {
 			selectedSet[id] = struct{}{}
@@ -406,23 +406,23 @@ func renderStudioRoutesSection(db *gorm.DB, lang string, r *http.Request) string
 			`<div class="route-editor" data-route-editor="` + esc(taskType.ID) + `" hidden>` +
 			`<div class="route-hidden-inputs" style="display:none">` + routeTargetCheckboxes("st_notify_", taskType.ID, taskTypes, state.selected) + `</div>` +
 			`<div class="route-targets-editor" data-route-targets-editor>` +
-			`<div class="route-add-line"><select data-route-add-select aria-label="` + esc(t(lang, "行き先を選ぶ", "Choose a destination")) + `">` + addOptions.String() + `</select>` +
-			`<button type="button" class="btn sm" data-route-add>` + esc(t(lang, "追加", "Add")) + `</button></div></div>` +
+			`<div class="route-add-line"><select data-route-add-select aria-label="` + esc(tr(lang, "handoff.choose_a_destination")) + `">` + addOptions.String() + `</select>` +
+			`<button type="button" class="btn sm" data-route-add>` + esc(tr(lang, "wizard.add")) + `</button></div></div>` +
 			`</div></div></div>`)
 	}
-	return `<form method="post" action="` + esc(withLang("/bot/admin/bot/wiring", r)) + `" class="section-stack" data-route-editor-root data-no-wiring-label="` + esc(t(lang, "配線なし", "No wiring")) + `">` +
+	return `<form method="post" action="` + esc(withLang("/bot/admin/bot/wiring", r)) + `" class="section-stack" data-route-editor-root data-no-wiring-label="` + esc(tr(lang, "handoff.no_wiring")) + `">` +
 		`<input type="hidden" name="action" value="save_studio_routes">` +
 		`<section class="flat-section" id="studio-routes">` +
-		`<p class="field-help">` + esc(t(lang, "タスクが完了したとき、同じショット/アセットの次工程へ「進めていい」と伝える配線です。", "Wiring that tells the next task types on the same shot or asset they may proceed when a task finishes.")) + `</p>` +
-		`<p class="field-help" data-kitsu-automation-dependency>` + esc(t(lang, "Kitsu側の前提: Kitsuの Status Automations を設定し、上流のタスクタイプほど優先度（Priority）の数字を小さくしてください。", "Kitsu prerequisite: Status Automations must be configured in Kitsu with lower priority numbers on upstream task types than downstream.")) + `</p>` +
+		`<p class="field-help">` + esc(tr(lang, "handoff.wiring_that_tells_the_next_task")) + `</p>` +
+		`<p class="field-help" data-kitsu-automation-dependency>` + esc(tr(lang, "handoff.kitsu_prerequisite_status_automations_must_be")) + `</p>` +
 		renderStudioWiringApplicationState(db, lang) +
 		rows.String() +
 		`<div class="button-row">` +
-		`<a class="btn-ghost" data-route-back href="` + esc(withLang("/bot/admin/bot", r)) + `">` + esc(t(lang, "接続設定へ戻る", "Back to Connections")) + `</a>` +
-		`<button type="button" class="btn" data-route-edit-start>` + esc(t(lang, "配線を編集", "Edit wiring")) + `</button>` +
+		`<a class="btn-ghost" data-route-back href="` + esc(withLang("/bot/admin/bot", r)) + `">` + esc(tr(lang, "common.back_to_connections")) + `</a>` +
+		`<button type="button" class="btn" data-route-edit-start>` + esc(tr(lang, "handoff.edit_wiring")) + `</button>` +
 		`<span class="route-edit-actions button-row" data-route-edit-actions hidden style="margin-top:0">` +
-		`<button type="button" class="btn-ghost" data-route-edit-cancel>` + esc(t(lang, "キャンセル", "Cancel")) + `</button>` +
-		`<button type="submit" class="btn">` + esc(t(lang, "保存", "Save")) + `</button>` +
+		`<button type="button" class="btn-ghost" data-route-edit-cancel>` + esc(tr(lang, "common.cancel")) + `</button>` +
+		`<button type="submit" class="btn">` + esc(tr(lang, "common.save")) + `</button>` +
 		`</span></div></section></form>` + studioRoutesEditorScript
 }
 
@@ -442,9 +442,9 @@ func renderStudioWiringApplicationState(db *gorm.DB, lang string) string {
 			wiredCount++
 		}
 	}
-	studioState := t(lang, "スタジオ共通配線: 未設定", "Studio default wiring: not configured")
+	studioState := tr(lang, "handoff.studio_default_wiring_not_configured")
 	if wiredCount > 0 {
-		studioState = fmt.Sprintf(t(lang, "スタジオ共通配線: %d 件の工程に設定済み", "Studio default wiring: configured (%d task types)"), wiredCount)
+		studioState = trf(lang, "handoff.studio_default_wiring_configured_task_types", wiredCount)
 	}
 	var connectedCount int
 	var overriddenNames []string
@@ -462,15 +462,15 @@ func renderStudioWiringApplicationState(db *gorm.DB, lang string) string {
 			overriddenNames = append(overriddenNames, name)
 		}
 	}
-	prodState := t(lang, "接続済みプロダクションはまだありません。", "No connected Productions yet.")
+	prodState := tr(lang, "handoff.no_connected_productions_yet")
 	if connectedCount > 0 {
 		if len(overriddenNames) == 0 {
-			prodState = fmt.Sprintf(t(lang, "全 %d 件のプロダクションでスタジオ共通配線を継承中", "All %d connected Productions inherit the studio default"), connectedCount)
+			prodState = trf(lang, "handoff.all_connected_productions_inherit_the_studio", connectedCount)
 		} else {
-			prodState = fmt.Sprintf(t(lang, "%d / %d 件のプロダクションで個別上書きあり: %s", "Per-production overrides in %d of %d Productions: %s"), len(overriddenNames), connectedCount, strings.Join(overriddenNames, ", "))
+			prodState = trf(lang, "handoff.per_production_overrides_in_of_productions", len(overriddenNames), connectedCount, strings.Join(overriddenNames, ", "))
 		}
 	}
-	return `<p class="field-help" data-studio-wiring-state style="padding-bottom:8px;border-bottom:1px solid var(--border-subtle,rgba(255,255,255,0.08));">` + esc(studioState+t(lang, " ・ ", " · ")+prodState) + `</p>`
+	return `<p class="field-help" data-studio-wiring-state style="padding-bottom:8px;border-bottom:1px solid var(--border-subtle,rgba(255,255,255,0.08));">` + esc(studioState+tr(lang, "admin.text")+prodState) + `</p>`
 }
 
 // studioRoutesEditorScript drives the wiring editor's single page-level edit
@@ -491,8 +491,8 @@ func renderStudioRoutesDisplay(db *gorm.DB, lang string, r *http.Request) string
 	for _, state := range states {
 		rows.WriteString(`<div class="route-row"><span class="route-src">` + esc(state.taskType.Name) + `</span><span class="route-chips">` + routeChipsStatic(state, namesByID, lang) + `</span></div>`)
 	}
-	return `<section class="flat-section" aria-labelledby="studio-routes-display-title"><div class="flat-section-head"><h2 id="studio-routes-display-title">` + esc(t(lang, "受け渡しの配線", "Handoff wiring")) + `</h2><a class="btn-ghost" href="` + esc(withLang("/bot/admin/bot/wiring", r)) + `">` + esc(t(lang, "編集", "Edit")) + `</a></div>` +
-		`<p class="field-help">` + esc(t(lang, "タスクが完了したとき、同じショット/アセットの次工程へ「進めていい」と伝える配線です。", "Wiring that tells the next task types on the same shot or asset they may proceed when a task finishes.")) + `</p>` +
+	return `<section class="flat-section" aria-labelledby="studio-routes-display-title"><div class="flat-section-head"><h2 id="studio-routes-display-title">` + esc(tr(lang, "connections.handoff_wiring")) + `</h2><a class="btn-ghost" href="` + esc(withLang("/bot/admin/bot/wiring", r)) + `">` + esc(tr(lang, "common.edit")) + `</a></div>` +
+		`<p class="field-help">` + esc(tr(lang, "handoff.wiring_that_tells_the_next_task")) + `</p>` +
 		rows.String() + `</section>`
 }
 
@@ -519,11 +519,11 @@ func renderHandoffSettingsPage(db *gorm.DB, r *http.Request, lang string, projec
 
 	var notices strings.Builder
 	if r.FormValue("msg") == "saved" {
-		notices.WriteString(`<div class="notice" role="status">` + esc(t(lang, "設定を保存しました。", "Settings saved.")) + `</div>`)
+		notices.WriteString(`<div class="notice" role="status">` + esc(tr(lang, "forum.settings_saved")) + `</div>`)
 	}
 	errorHTML := ""
 	if saveErr != nil {
-		errorHTML = `<div class="notice notice-error" role="alert"><strong>` + esc(t(lang, "保存できませんでした", "Could not save")) + `</strong><p>` + esc(saveErr.Error()) + `</p></div>`
+		errorHTML = `<div class="notice notice-error" role="alert"><strong>` + esc(tr(lang, "common.could_not_save")) + `</strong><p>` + esc(saveErr.Error()) + `</p></div>`
 	}
 
 	editing := saveErr != nil || r.FormValue("edit") == "1"
@@ -549,14 +549,14 @@ func renderHandoffSettingsPage(db *gorm.DB, r *http.Request, lang string, projec
 				overrideSelected = model.SplitHandoffNotifyIDs(override.NotifyTaskTypeIDs)
 			}
 		}
-		inheritedSummary := t(lang, "配線なし", "no wiring")
+		inheritedSummary := tr(lang, "handoff.no_wiring_2")
 		if route, ok := studioByFrom[taskType.ID]; ok {
 			inheritedSummary = routeSelectionSummary(route.NotifyTaskTypeIDs, taskTypes, namesByID, lang)
 		}
 		modeOptions := [][2]string{
-			{"inherit", t(lang, "スタジオ共通を継承", "Inherit the studio default")},
-			{"none", t(lang, "この製作では受け渡しなし", "No handoff in this Production")},
-			{"custom", t(lang, "この製作だけ指定", "Override for this Production")},
+			{"inherit", tr(lang, "handoff.inherit_the_studio_default")},
+			{"none", tr(lang, "handoff.no_handoff_in_this_production")},
+			{"custom", tr(lang, "handoff.override_for_this_production")},
 		}
 		inheritHidden, noneHidden, customHidden, editorHidden, resetHidden := "", "", " hidden", " hidden", " hidden"
 		if editing {
@@ -574,7 +574,7 @@ func renderHandoffSettingsPage(db *gorm.DB, r *http.Request, lang string, projec
 			}
 		}
 		var addOptions strings.Builder
-		addOptions.WriteString(`<option value="">` + esc(t(lang, "行き先を選ぶ", "Choose a destination")) + `</option>`)
+		addOptions.WriteString(`<option value="">` + esc(tr(lang, "handoff.choose_a_destination")) + `</option>`)
 		selectedSet := map[string]struct{}{}
 		for _, id := range overrideSelected {
 			selectedSet[id] = struct{}{}
@@ -593,20 +593,20 @@ func renderHandoffSettingsPage(db *gorm.DB, r *http.Request, lang string, projec
 			`<span class="src">` + esc(taskType.Name) + `</span>` +
 			`<div class="route-row-body">` +
 			modeSelect +
-			`<span class="inh" data-handoff-summary="inherit"` + inheritHidden + `>` + esc(t(lang, "（継承：", "(Inheriting: ")) + esc(inheritedSummary) + esc(t(lang, "）", ")")) + `</span>` +
-			`<span class="inh is-override" data-handoff-summary="none"` + noneHidden + `>` + esc(t(lang, "受け渡しなし（継承：", "No handoff (inherited: ")) + esc(inheritedSummary) + esc(t(lang, "）", ")")) + `</span>` +
+			`<span class="inh" data-handoff-summary="inherit"` + inheritHidden + `>` + esc(tr(lang, "handoff.inheriting")) + esc(inheritedSummary) + esc(tr(lang, "handoff.text")) + `</span>` +
+			`<span class="inh is-override" data-handoff-summary="none"` + noneHidden + `>` + esc(tr(lang, "handoff.no_handoff_inherited")) + esc(inheritedSummary) + esc(tr(lang, "handoff.text")) + `</span>` +
 			`<span class="inh is-override route-chips" data-handoff-summary="custom" data-ov-chips` + customHidden + `>` + routeChipsStatic(studioRouteState{selected: overrideSelected}, namesByID, lang) + `</span>` +
-			`<button type="button" class="btn-ghost sm" data-ov-reset` + resetHidden + `>` + esc(t(lang, "解除", "Reset")) + `</button>` +
+			`<button type="button" class="btn-ghost sm" data-ov-reset` + resetHidden + `>` + esc(tr(lang, "handoff.reset")) + `</button>` +
 			`</div>` +
 			`<div class="handoff-override-editor" data-ov-editor="` + esc(taskType.ID) + `"` + editorHidden + `>` +
 			`<div class="route-hidden-inputs" style="display:none">` + routeTargetCheckboxes("ov_notify_", taskType.ID, taskTypes, overrideSelected) + `</div>` +
-			`<div class="route-add-line"><select data-ov-add-select aria-label="` + esc(t(lang, "行き先を選ぶ", "Choose a destination")) + `">` + addOptions.String() + `</select>` +
-			`<button type="button" class="btn sm" data-ov-add>` + esc(t(lang, "追加", "Add")) + `</button></div>` +
+			`<div class="route-add-line"><select data-ov-add-select aria-label="` + esc(tr(lang, "handoff.choose_a_destination")) + `">` + addOptions.String() + `</select>` +
+			`<button type="button" class="btn sm" data-ov-add>` + esc(tr(lang, "wizard.add")) + `</button></div>` +
 			`</div></div>`)
 	}
 
 	if len(taskTypes) == 0 {
-		overrideRows.WriteString(`<p class="state-explanation" role="status">` + esc(t(lang, "このプロダクションのタスクタイプが見つかりませんでした。Kitsu接続を確認してください。", "No task types were found for this Production. Check the Kitsu connection.")) + `</p><div class="button-row"><a class="btn-ghost" href="` + esc(withLang("/bot/admin/bot", r)) + `">` + esc(tr(lang, "ia.bot_connection")) + `</a></div>`)
+		overrideRows.WriteString(`<p class="state-explanation" role="status">` + esc(tr(lang, "handoff.no_task_types_were_found_for")) + `</p><div class="button-row"><a class="btn-ghost" href="` + esc(withLang("/bot/admin/bot", r)) + `">` + esc(tr(lang, "ia.bot_connection")) + `</a></div>`)
 	}
 
 	fallbackOptionsList := make([][2]string, 0, len(handoffFallbackOptions))
@@ -627,34 +627,34 @@ func renderHandoffSettingsPage(db *gorm.DB, r *http.Request, lang string, projec
 	if noAssigneeValue == model.HandoffFallbackUsers {
 		fallbackUserOptions, fallbackMemberLabel := handoffFallbackMemberOptions(db, project.DiscordGuildID, config.FallbackUserID, lang)
 		fallbackField = `<div id="handoff-fallback-user-field">` +
-			`<label class="conn-field-label" for="handoff-fallback-user">` + esc(t(lang, "通知するメンバー", "Member to notify")) + `</label>` +
+			`<label class="conn-field-label" for="handoff-fallback-user">` + esc(tr(lang, "handoff.member_to_notify")) + `</label>` +
 			`<span class="handoff-noassignee-summary" data-handoff-member-summary` + normalHidden + `>` + esc(fallbackMemberLabel) + `</span>` +
 			`<select id="handoff-fallback-user" name="fallback_user"` + editHidden + `>` + fallbackUserOptions + `</select>` +
 			`</div>`
 	}
-	form := `<form method="post" action="` + esc(withLang("/bot/admin/handoff", r)) + `" class="` + formClass + `" data-handoff-override-root data-empty-label="` + esc(t(lang, "行き先を追加してください", "Add a destination")) + `">` +
+	form := `<form method="post" action="` + esc(withLang("/bot/admin/handoff", r)) + `" class="` + formClass + `" data-handoff-override-root data-empty-label="` + esc(tr(lang, "handoff.add_a_destination")) + `">` +
 		`<input type="hidden" name="project" value="` + esc(productionID) + `">` +
-		`<section class="flat-section"><h2>` + esc(t(lang, "この製作の上書き", "Overrides for this Production")) + `</h2>` +
-		`<p class="field-help">` + esc(t(lang, "通常は継承のままで構いません。この製作だけ配線を変える行だけ指定します。", "Leave rows inherited unless this Production wires differently.")) + `</p>` +
+		`<section class="flat-section"><h2>` + esc(tr(lang, "handoff.overrides_for_this_production")) + `</h2>` +
+		`<p class="field-help">` + esc(tr(lang, "handoff.leave_rows_inherited_unless_this_production")) + `</p>` +
 		`<div class="handoff-routes">` + overrideRows.String() + `</div></section>` +
-		`<section class="flat-section"><h2>` + esc(t(lang, "担当者なしの扱い", "When nobody is assigned")) + `</h2>` +
-		`<label class="conn-field-label" for="handoff-noassignee">` + esc(t(lang, "担当者なしの通知先", "Recipient when nobody is assigned")) + `</label>` +
+		`<section class="flat-section"><h2>` + esc(tr(lang, "handoff.when_nobody_is_assigned")) + `</h2>` +
+		`<label class="conn-field-label" for="handoff-noassignee">` + esc(tr(lang, "handoff.recipient_when_nobody_is_assigned")) + `</label>` +
 		noAssigneeSummary +
 		noAssigneeSelect +
-		`<p class="conn-note" data-handoff-noassignee-note` + editHidden + `>` + esc(t(lang, "「指定したユーザーに通知」を選んで保存すると、通知先のメンバー選択欄が表示されます。", "Save \"Notify a chosen user\" to show the member selector.")) + `</p>` +
+		`<p class="conn-note" data-handoff-noassignee-note` + editHidden + `>` + esc(tr(lang, "handoff.save_notify_a_chosen_user_to")) + `</p>` +
 		fallbackField +
 		`</section>` +
 		`<div class="button-row">` +
-		`<a class="btn-ghost" data-route-back` + normalHidden + ` href="` + esc(withLang("/bot/admin/projects?project="+url.QueryEscape(productionID)+"&tab=notifications", r)) + `">` + esc(t(lang, "通知設定に戻る", "Back to notifications")) + `</a> ` +
-		`<button type="button" class="btn" data-route-edit-start` + normalHidden + `>` + esc(t(lang, "配線を編集", "Edit wiring")) + `</button>` +
+		`<a class="btn-ghost" data-route-back` + normalHidden + ` href="` + esc(withLang("/bot/admin/projects?project="+url.QueryEscape(productionID)+"&tab=notifications", r)) + `">` + esc(tr(lang, "forum.back_to_notifications")) + `</a> ` +
+		`<button type="button" class="btn" data-route-edit-start` + normalHidden + `>` + esc(tr(lang, "handoff.edit_wiring")) + `</button>` +
 		`<span class="route-edit-actions button-row" data-route-edit-actions` + editHidden + ` style="margin-top:0">` +
-		`<button type="button" class="btn-ghost" data-route-edit-cancel>` + esc(t(lang, "キャンセル", "Cancel")) + `</button>` +
-		`<button type="submit" class="btn">` + esc(t(lang, "保存", "Save")) + `</button>` +
+		`<button type="button" class="btn-ghost" data-route-edit-cancel>` + esc(tr(lang, "common.cancel")) + `</button>` +
+		`<button type="submit" class="btn">` + esc(tr(lang, "common.save")) + `</button>` +
 		`</span></div></form>`
 
-	breadcrumb := `<div class="prodname"><span class="lbl">` + esc(t(lang, "プロダクション", "Production")) + `</span><span class="name">` + esc(project.Name) + `</span></div>`
+	breadcrumb := `<div class="prodname"><span class="lbl">` + esc(tr(lang, "wizard.production_label")) + `</span><span class="name">` + esc(project.Name) + `</span></div>`
 	body := `<div class="section-stack">` + breadcrumb + errorHTML + notices.String() + form + `</div>` + handoffPageScript
-	return adminPage(lang, t(lang, "受け渡しの配線", "Handoff wiring"), r, body)
+	return adminPage(lang, tr(lang, "connections.handoff_wiring"), r, body)
 }
 
 // handoffPageScript drives the Production handoff page's single edit mode
@@ -666,7 +666,7 @@ const handoffPageScript = `<script data-handoff-page>(function(){var root=docume
 func handoffFallbackMemberOptions(db *gorm.DB, guildID, current, lang string) (string, string) {
 	current = strings.TrimSpace(current)
 	var b strings.Builder
-	emptyLabel := t(lang, "（選択）", "(choose)")
+	emptyLabel := tr(lang, "handoff.choose")
 	selectedLabel := emptyLabel
 	b.WriteString(`<option value="">` + esc(emptyLabel) + `</option>`)
 	var members []DiscordGuildMember
@@ -704,7 +704,7 @@ func handoffFallbackMemberOptions(db *gorm.DB, guildID, current, lang string) (s
 // renderHandoffSettingsLink is the production page's entry to the wiring
 // editor.
 func renderHandoffSettingsLink(r *http.Request, project model.Project, lang string) string {
-	return `<section class="section-card glass"><h2>` + esc(t(lang, "素材の受け渡し", "Material handoff")) + `</h2>` +
-		`<p class="field-help">` + esc(t(lang, "タスクが完了になったとき、同じショット/アセットのどのタスクへ知らせるかを設定します（スタジオ共通＋この製作の上書き）。", "Choose which tasks on the same shot/asset are told when a task finishes (studio defaults plus this Production's overrides).")) + `</p>` +
-		`<div class="button-row"><a class="btn" href="` + esc(withLang("/bot/admin/handoff?project="+url.QueryEscape(project.KitsuProjectID), r)) + `">` + esc(t(lang, "受け渡しの対応表を開く", "Open handoff mapping")) + `</a></div></section>`
+	return `<section class="section-card glass"><h2>` + esc(tr(lang, "handoff.material_handoff")) + `</h2>` +
+		`<p class="field-help">` + esc(tr(lang, "handoff.choose_which_tasks_on_the_same")) + `</p>` +
+		`<div class="button-row"><a class="btn" href="` + esc(withLang("/bot/admin/handoff?project="+url.QueryEscape(project.KitsuProjectID), r)) + `">` + esc(tr(lang, "handoff.open_handoff_mapping")) + `</a></div></section>`
 }

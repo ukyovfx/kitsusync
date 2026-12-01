@@ -35,8 +35,8 @@ func renderGlobalUserLinking(w http.ResponseWriter, r *http.Request, db *gorm.DB
 	if len(people) == 0 {
 		body := userLinkingPage(lang, userLinkingEmptyState(
 			lang,
-			t(lang, "Kitsuユーザーが見つかりません", "No Kitsu users were returned"),
-			t(lang, "Kitsuにリンク可能な人間ユーザーが追加されると、ここからDiscordユーザーを選択できます。", "When Kitsu returns linkable human users, you can select their Discord identities here."),
+			tr(lang, "user_linking.no_kitsu_users_were_returned"),
+			tr(lang, "user_linking.when_kitsu_returns_linkable_human_users"),
 		))
 		fmt.Fprint(w, adminPage(lang, "", r, body))
 		return
@@ -55,8 +55,8 @@ func renderGlobalUserLinking(w http.ResponseWriter, r *http.Request, db *gorm.DB
 	if len(directory.Guilds) == 0 {
 		body := userLinkingPage(lang, userLinkingEmptyState(
 			lang,
-			t(lang, "Discordサーバーがありません", "No Discord servers are available"),
-			t(lang, "Botが参加しているDiscordサーバーが見つかると、ここからユーザーを取得できます。", "A Discord server joined by the Bot is required before users can be loaded."),
+			tr(lang, "user_linking.no_discord_servers_are_available"),
+			tr(lang, "user_linking.a_discord_server_joined_by_the"),
 		))
 		fmt.Fprint(w, adminPage(lang, "", r, body))
 		return
@@ -65,7 +65,7 @@ func renderGlobalUserLinking(w http.ResponseWriter, r *http.Request, db *gorm.DB
 		body := userLinkingPage(lang, `<section class="section-card glass user-linking-server-select">`+
 			renderUserLinkingGuildSelector(lang, directory)+
 			`<p class="user-linking-select-hint" role="status">`+
-			esc(t(lang, "Discordサーバーを選択してください。", "Select a Discord server first."))+
+			esc(tr(lang, "user_linking.select_a_discord_server_first"))+
 			`</p></section>`)
 		fmt.Fprint(w, adminPage(lang, "", r, body))
 		return
@@ -74,9 +74,9 @@ func renderGlobalUserLinking(w http.ResponseWriter, r *http.Request, db *gorm.DB
 		body := userLinkingPage(lang, `<section class="section-card glass user-linking-directory">`+
 			renderUserLinkingGuildSelector(lang, directory)+
 			`<div class="empty-state user-linking-empty" role="status"><strong>`+
-			esc(t(lang, "選択できるDiscordユーザーがいません", "No selectable Discord users"))+
+			esc(tr(lang, "user_linking.no_selectable_discord_users"))+
 			`</strong><span class="field-help">`+
-			esc(t(lang, "このDiscordサーバーにはリンク可能な人間ユーザーがいません。", "This Discord server has no selectable human users."))+
+			esc(tr(lang, "user_linking.this_discord_server_has_no_selectable"))+
 			`</span></div></section>`)
 		fmt.Fprint(w, adminPage(lang, "", r, body))
 		return
@@ -124,10 +124,10 @@ func renderGlobalUserLinkingTable(db *gorm.DB, lang string, directory globalDisc
 	}
 	memberOptions := func(current string) string {
 		var b strings.Builder
-		b.WriteString(`<option value="">` + esc(t(lang, "未設定", "Not set")) + `</option>`)
+		b.WriteString(`<option value="">` + esc(tr(lang, "common.not_set")) + `</option>`)
 		if current != "" {
 			if _, found := liveDiscordUsers[current]; !found {
-				b.WriteString(`<option value="` + esc(current) + `" selected disabled>` + esc(t(lang, "選択中のDiscordサーバーで利用できません", "Unavailable in selected Discord server")) + `</option>`)
+				b.WriteString(`<option value="` + esc(current) + `" selected disabled>` + esc(tr(lang, "user_linking.unavailable_in_selected_discord_server")) + `</option>`)
 			}
 		}
 		for _, option := range directory.Options {
@@ -146,7 +146,7 @@ func renderGlobalUserLinkingTable(db *gorm.DB, lang string, directory globalDisc
 			continue
 		}
 		mapped := findMap(person)
-		identity, state, class := t(lang, "未設定", "Not set"), t(lang, "未設定", "Not set"), "blocked"
+		identity, state, class := tr(lang, "common.not_set"), tr(lang, "common.not_set"), "blocked"
 		currentDiscordID := ""
 		userID := ""
 		if mapped != nil {
@@ -154,17 +154,17 @@ func renderGlobalUserLinkingTable(db *gorm.DB, lang string, directory globalDisc
 			currentDiscordID = strings.TrimSpace(mapped.DiscordID)
 			switch {
 			case isSyntheticDiscordID(currentDiscordID):
-				identity, state, class = t(lang, "検証用データ", "Fixture data"), t(lang, "検証用データ", "Fixture data"), "neutral"
+				identity, state, class = tr(lang, "user_linking.fixture_data"), tr(lang, "user_linking.fixture_data"), "neutral"
 				currentDiscordID = ""
 			case currentDiscordID != "":
 				live, found := liveDiscordUsers[currentDiscordID]
 				switch {
 				case !found:
-					identity, state, class = t(lang, "選択中のDiscordサーバーで利用できません", "Unavailable in selected Discord server"), t(lang, "要確認", "Needs review"), "warning"
+					identity, state, class = tr(lang, "user_linking.unavailable_in_selected_discord_server"), tr(lang, "status.needs_review"), "warning"
 				case strings.TrimSpace(live.Username) == "":
-					identity, state, class = t(lang, "Discordユーザー名を確認できません", "Discord username unavailable"), t(lang, "要確認", "Needs review"), "warning"
+					identity, state, class = tr(lang, "user_linking.discord_username_unavailable"), tr(lang, "status.needs_review"), "warning"
 				default:
-					identity, state, class = "@"+strings.TrimSpace(live.Username), t(lang, "紐づけ済み", "Linked"), "success"
+					identity, state, class = "@"+strings.TrimSpace(live.Username), tr(lang, "user_linking.linked"), "success"
 				}
 			}
 		}
@@ -186,26 +186,26 @@ func renderGlobalUserLinkingTable(db *gorm.DB, lang string, directory globalDisc
 			`<input type="hidden" name="bulk_kitsu_name" value="` + esc(person.FullName) + `">` +
 			`<input type="hidden" name="bulk_kitsu_email" value="` + esc(person.Email) + `">` +
 			`<select data-initial-index="` + fmt.Sprint(initialIndex) + `" name="bulk_discord_user_id" aria-label="` +
-			esc(person.FullName+" - "+t(lang, "Discordユーザー", "Discord user")) + `">` +
+			esc(person.FullName+" - "+tr(lang, "user_linking.discord_user")) + `">` +
 			memberOptions(currentDiscordID) + `</select>`
 		statusCell := `<span class="status-badge status-badge-` + class + `" role="status">` + esc(state) + `</span>`
 		if mapped != nil && mapped.ID > 0 {
 			statusCell = `<span class="user-link-status-inline">` + statusCell + `<button class="btn-ghost sm" type="submit" name="unlink_user_id" value="` + esc(fmt.Sprint(mapped.ID)) + `" data-confirm="` +
 				esc(t(lang, "Kitsuユーザー「"+person.FullName+"」とDiscordユーザー「"+identity+"」の紐づけを解除します。", "Unlink the Kitsu user \""+person.FullName+"\" from Discord user \""+identity+"\".")) +
-				`">` + esc(t(lang, "解除", "Unlink")) + `</button></span>`
+				`">` + esc(tr(lang, "user_linking.unlink")) + `</button></span>`
 		}
-		rows.WriteString(`<tr class="user-link-grid-row"><td data-label="` + esc(t(lang, "Kitsuユーザー", "Kitsu user")) + `">` +
-			esc(person.FullName) + `</td><td data-label="` + esc(t(lang, "Discordユーザー", "Discord user")) + `"><span class="user-link-discord-identity" title="` + esc(identity) + `">` +
-			esc(identity) + `</span></td><td data-label="` + esc(t(lang, "操作", "Actions")) + `"><div class="user-link-actions">` + form + `</div></td><td data-label="` + esc(t(lang, "状態", "Status")) +
+		rows.WriteString(`<tr class="user-link-grid-row"><td data-label="` + esc(tr(lang, "user_linking.kitsu_user")) + `">` +
+			esc(person.FullName) + `</td><td data-label="` + esc(tr(lang, "user_linking.discord_user")) + `"><span class="user-link-discord-identity" title="` + esc(identity) + `">` +
+			esc(identity) + `</span></td><td data-label="` + esc(tr(lang, "admin.actions")) + `"><div class="user-link-actions">` + form + `</div></td><td data-label="` + esc(tr(lang, "production_routing.status")) +
 			`">` + statusCell + `</td></tr>`)
 	}
 	return `<form method="POST" class="user-linking-bulk" data-bulk-link-form><input type="hidden" name="action" value="save_global_links"><input type="hidden" name="discord_guild_id" value="` +
 		esc(directory.SelectedGuild.ID) + `"><div class="table-wrap user-linking-table"><table><thead><tr><th>` +
-		esc(t(lang, "Kitsuユーザー", "Kitsu user")) + `</th><th>` +
-		esc(t(lang, "Discordユーザー", "Discord user")) + `</th><th>` +
-		esc(t(lang, "操作", "Action")) + `</th><th>` +
-		esc(t(lang, "状態", "Status")) + `</th></tr></thead><tbody>` +
+		esc(tr(lang, "user_linking.kitsu_user")) + `</th><th>` +
+		esc(tr(lang, "user_linking.discord_user")) + `</th><th>` +
+		esc(tr(lang, "channel_plan.action")) + `</th><th>` +
+		esc(tr(lang, "production_routing.status")) + `</th></tr></thead><tbody>` +
 		rows.String() + `</tbody></table></div><div class="button-row user-linking-actions"><button class="btn" type="submit" id="user-linking-save" disabled>` +
-		esc(t(lang, "変更を保存", "Save changes")) + `</button></div></form>` +
+		esc(tr(lang, "connections.save_changes")) + `</button></div></form>` +
 		`<script>(function(){var form=document.querySelector('[data-bulk-link-form]');if(!form)return;var button=document.getElementById('user-linking-save');var sync=function(){button.disabled=true;Array.prototype.forEach.call(form.querySelectorAll('select[data-initial-index]'),function(select){if(select.value!==''&&select.selectedIndex!==Number(select.dataset.initialIndex))button.disabled=false;});};Array.prototype.forEach.call(form.querySelectorAll('select[data-initial-index]'),function(select){select.addEventListener('change',sync);});Array.prototype.forEach.call(form.querySelectorAll('button[name=unlink_user_id]'),function(unlink){unlink.addEventListener('click',function(event){event.preventDefault();window.kitsusyncConfirm(unlink.dataset.confirm,function(){var field=document.createElement('input');field.type='hidden';field.name='unlink_user_id';field.value=unlink.value;form.appendChild(field);form.submit();},unlink);});});form.addEventListener('submit',function(){Array.prototype.forEach.call(form.querySelectorAll('select[data-initial-index]'),function(select){if(select.selectedIndex===Number(select.dataset.initialIndex)){var row=select.closest('tr');Array.prototype.forEach.call(row.querySelectorAll('input[name^="bulk_"]'),function(input){input.disabled=true;});select.disabled=true;}});});sync();})();</script>`
 }

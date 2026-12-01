@@ -54,13 +54,13 @@ func kitsuLookupDiagnostic(lookupErr error) string {
 
 func globalKitsuLookupMessage(lang string, lookupErr error) string {
 	return `<div class="notice notice-warning" role="status"><strong>` +
-		esc(t(lang, "Kitsuユーザーを確認できませんでした", "Kitsu users could not be checked")) +
+		esc(tr(lang, "user_linking.kitsu_users_could_not_be_checked")) +
 		`</strong><p>` +
-		esc(t(lang, "Kitsuからユーザー一覧を取得できません。接続設定を確認して再読み込みしてください。", "The Kitsu user list could not be retrieved. Check the connection settings and reload.")) +
+		esc(tr(lang, "user_linking.the_kitsu_user_list_could_not")) +
 		`</p><div class="button-row"><a class="btn-ghost" href="` + esc(appendLang("/bot/admin/bot", lang)) + `">` +
-		esc(t(lang, "Kitsu接続を確認", "Check Kitsu connection")) +
+		esc(tr(lang, "user_linking.check_kitsu_connection")) +
 		`</a></div><details class="advanced-details"><summary>` +
-		esc(t(lang, "診断の詳細", "Diagnostic details")) +
+		esc(tr(lang, "user_linking.diagnostic_details")) +
 		`</summary><p class="field-help">` + esc(kitsuLookupDiagnostic(lookupErr)) + `</p></details></div>`
 }
 
@@ -68,14 +68,14 @@ func globalKitsuLookupMessage(lang string, lookupErr error) string {
 // Linking. It intentionally avoids rendering the guild selector, mapping table
 // or diagnostic details while configuration is incomplete.
 func renderUserLinkingSetupNotice(lang string, kitsuConfigured, discordConfigured bool) string {
-	message := t(lang, "Kitsuを設定するとKitsuユーザーを利用できます。", "Configure Kitsu to load Kitsu users.")
+	message := tr(lang, "user_linking.configure_kitsu_to_load_kitsu_users")
 	if !kitsuConfigured && !discordConfigured {
-		message = t(lang, "KitsuとDiscord Botを設定すると、サーバーとユーザーを取得できます。", "Configure Kitsu and the Discord Bot to load servers and users.")
+		message = tr(lang, "user_linking.configure_kitsu_and_the_discord_bot")
 	} else if !discordConfigured {
-		message = t(lang, "Discord Botを設定すると、Discordサーバーとユーザーを取得できます。", "Configure the Discord Bot to load servers and users.")
+		message = tr(lang, "user_linking.configure_the_discord_bot_to_load")
 	}
 	action := `<a class="btn-ghost" href="` + esc(appendLang("/bot/admin/bot", lang)) + `">` +
-		esc(t(lang, "接続設定", "Connection settings")) + `</a>`
+		esc(tr(lang, "common.connection_settings")) + `</a>`
 	return `<div class="notice notice-info user-linking-readiness-notice" role="status"><p>` + esc(message) +
 		`</p><div class="button-row">` + action + `</div></div>`
 }
@@ -83,7 +83,7 @@ func renderUserLinkingSetupNotice(lang string, kitsuConfigured, discordConfigure
 func renderUserLinkingGuildSelector(lang string, directory globalDiscordDirectory) string {
 	var options strings.Builder
 	if len(directory.Guilds) > 0 {
-		options.WriteString(`<option value="">` + esc(t(lang, "Discordサーバーを選択", "Select a Discord server")) + `</option>`)
+		options.WriteString(`<option value="">` + esc(tr(lang, "wizard.select_server")) + `</option>`)
 		for _, guild := range directory.Guilds {
 			selected := ""
 			if strings.TrimSpace(guild.ID) == strings.TrimSpace(directory.SelectedGuild.ID) {
@@ -92,9 +92,9 @@ func renderUserLinkingGuildSelector(lang string, directory globalDiscordDirector
 			options.WriteString(`<option value="` + esc(guild.ID) + `"` + selected + `>` + esc(guild.Name) + `</option>`)
 		}
 	}
-	return `<form method="GET" class="form-action-row" aria-label="` + esc(t(lang, "Discordサーバーの選択", "Discord server selection")) + `">` +
+	return `<form method="GET" class="form-action-row" aria-label="` + esc(tr(lang, "user_linking.discord_server_selection")) + `">` +
 		`<input type="hidden" name="lang" value="` + esc(lang) + `">` +
 		`<label for="global-discord-guild">` + esc(tr(lang, "ia.discord_server")) + `</label>` +
 		`<select id="global-discord-guild" name="discord_guild_id" onchange="this.form.submit()">` + options.String() + `</select>` +
-		`<noscript><button class="btn-ghost" type="submit">` + esc(t(lang, "表示", "Show")) + `</button></noscript></form>`
+		`<noscript><button class="btn-ghost" type="submit">` + esc(tr(lang, "user_linking.show")) + `</button></noscript></form>`
 }

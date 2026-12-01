@@ -353,30 +353,30 @@ func botTokenValidationError(result BotTokenValidationResult) error {
 func botTokenValidationUserMessage(lang string, result BotTokenValidationResult) string {
 	switch result.Classification {
 	case BotTokenExpiredOrInactive:
-		return t(lang, "Bot tokenが無効または期限切れです。Botの状態を確認してください。", "The Bot token is invalid, expired, or inactive. Check the Bot status.")
+		return tr(lang, "kitsu_validation.the_bot_token_is_invalid_expired_2")
 	case BotTokenPermissionInsufficient:
-		return t(lang, "Bot tokenは有効ですが、必要なKitsu APIの読み取り権限が不足しています。", "The Bot token is valid, but it lacks a required Kitsu API read permission.")
+		return tr(lang, "kitsu_validation.the_bot_token_is_valid_but_2")
 	case KitsuUnreachable:
-		return t(lang, "Kitsuサーバーに接続できませんでした。接続先を確認してください。", "Kitsu could not be reached. Check the configured host.")
+		return tr(lang, "kitsu_validation.kitsu_could_not_be_reached_check")
 	case BotTokenInvalid:
-		return t(lang, "Kitsu Bot tokenを確認できませんでした。", "The Kitsu Bot token could not be verified.")
+		return tr(lang, "kitsu_validation.the_kitsu_bot_token_could_not")
 	default:
-		return t(lang, "Kitsu Bot tokenの検証に失敗しました。", "Kitsu Bot token validation failed.")
+		return tr(lang, "kitsu_validation.kitsu_bot_token_validation_failed")
 	}
 }
 
 func botTokenValidationUserMessageSafe(lang string, result BotTokenValidationResult) string {
 	switch result.Classification {
 	case BotTokenExpiredOrInactive:
-		return t(lang, "Bot tokenが無効、期限切れ、または無効化されています。Botの状態を確認してください。", "The Bot token is invalid, expired, or inactive. Check the Bot status.")
+		return tr(lang, "kitsu_validation.the_bot_token_is_invalid_expired")
 	case BotTokenPermissionInsufficient:
-		return t(lang, "Bot tokenは有効ですが、Kitsu APIの読み取り権限が不足しています。", "The Bot token is valid, but it lacks a required Kitsu API read permission.")
+		return tr(lang, "kitsu_validation.the_bot_token_is_valid_but")
 	case KitsuUnreachable:
-		return t(lang, "Kitsuサーバーに接続できませんでした。接続先を確認してください。", "Kitsu could not be reached. Check the configured host.")
+		return tr(lang, "kitsu_validation.kitsu_could_not_be_reached_check")
 	case BotTokenInvalid:
-		return t(lang, "Kitsu Bot tokenを確認できませんでした。", "The Kitsu Bot token could not be verified.")
+		return tr(lang, "kitsu_validation.the_kitsu_bot_token_could_not")
 	default:
-		return t(lang, "Kitsu Bot tokenの検証に失敗しました。", "Kitsu Bot token validation failed.")
+		return tr(lang, "kitsu_validation.kitsu_bot_token_validation_failed")
 	}
 }
 
@@ -402,11 +402,11 @@ func RecordKitsuCommentsVerificationState(db *gorm.DB, validation BotTokenValida
 func botTokenCommentsDegradedMessage(lang, errorClass string) string {
 	switch strings.TrimSpace(errorClass) {
 	case "http_401":
-		return t(lang, "Kitsu コメントの読み取り確認に失敗しました（認証エラー: http_401）。コメント通知が動作しない可能性があります。", "Kitsu comment-read verification failed (unauthorized: http_401). Comment notifications may not work.")
+		return tr(lang, "kitsu_validation.kitsu_comment_read_verification_failed_unauthori")
 	case "http_403":
-		return t(lang, "Kitsu コメントの読み取り確認に失敗しました（権限不足: http_403）。コメント通知が動作しない可能性があります。", "Kitsu comment-read verification failed (permission denied: http_403). Comment notifications may not work.")
+		return tr(lang, "kitsu_validation.kitsu_comment_read_verification_failed_permissio")
 	case "http_404":
-		return t(lang, "Kitsu コメントの読み取り確認に失敗しました（エンドポイント未検出: http_404）。", "Kitsu comment-read verification failed (endpoint not found: http_404).")
+		return tr(lang, "kitsu_validation.kitsu_comment_read_verification_failed_endpoint")
 	case "network_error", "request_creation_error", "response_read_error":
 		return t(lang, "Kitsu コメントの読み取り確認に失敗しました（通信エラー: "+strings.TrimSpace(errorClass)+"）。", "Kitsu comment-read verification failed (network error: "+strings.TrimSpace(errorClass)+").")
 	default:

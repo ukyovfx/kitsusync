@@ -952,26 +952,26 @@ func loginHandlerWithPersist(kitsuHostname string, currentDisplay func() string,
 			}
 			if !authorityConfigured {
 				w.WriteHeader(http.StatusServiceUnavailable)
-				fmt.Fprint(w, loginPageHTML(lang, t(lang, "Kitsu認証先が管理者設定にありません。KITSU_HOSTNAMEを設定してから再試行してください。", "The Kitsu authentication authority is not configured. Set KITSU_HOSTNAME in operator-managed configuration, then retry."), next, true, r))
+				fmt.Fprint(w, loginPageHTML(lang, tr(lang, "auth.the_kitsu_authentication_authority_is_not"), next, true, r))
 				return
 			}
 			connection, connectionErr := ResolveKitsuConnection(context.Background(), runtimeHostname, authority.APIBaseURL)
 			if connectionErr != nil {
 				w.WriteHeader(http.StatusBadRequest)
-				fmt.Fprint(w, loginPageHTML(lang, t(lang, "Kitsu 接続先を確認できませんでした。", "Kitsu could not be verified before sign-in.")+" ("+connectionErrorClass(connectionErr)+")", next, false, r))
+				fmt.Fprint(w, loginPageHTML(lang, tr(lang, "auth.kitsu_could_not_be_verified_before")+" ("+connectionErrorClass(connectionErr)+")", next, false, r))
 				return
 			}
 			kitsuToken, role, authErr := AuthenticateKitsuCredentials(context.Background(), connection, email, password)
 			if authErr != nil || !isStudioManagerOrHigher(role) {
 				w.WriteHeader(http.StatusUnauthorized)
-				fmt.Fprint(w, loginPageHTML(lang, t(lang, "ログインに失敗しました。Kitsu のメール、パスワード、スタジオマネージャー/管理者権限を確認してください。", "Login failed. Check the Kitsu email, password, and studio manager/admin permissions."), next, false, r))
+				fmt.Fprint(w, loginPageHTML(lang, tr(lang, "auth.login_failed_check_the_kitsu_email"), next, false, r))
 				return
 			}
 			token, sessionErr := newRecentlyAuthenticatedSessionTokenChecked(email, kitsuToken, role)
 			if sessionErr != nil {
 				slog.Error("admin session persistence failed", "error_class", classifySessionPersistenceError(sessionErr))
 				w.WriteHeader(http.StatusInternalServerError)
-				fmt.Fprint(w, loginPageHTML(lang, t(lang, "Kitsu認証は成功しましたが、KitsuSyncは管理者ログイン状態を保存できませんでした。管理者に確認してください。", "Kitsu authentication succeeded, but KitsuSync could not save the admin session. Contact the administrator."), next, false, r))
+				fmt.Fprint(w, loginPageHTML(lang, tr(lang, "auth.kitsu_authentication_succeeded_but_kitsusync_cou"), next, false, r))
 				return
 			}
 			if persist != nil {
@@ -985,7 +985,7 @@ func loginHandlerWithPersist(kitsuHostname string, currentDisplay func() string,
 		next := r.URL.Query().Get("next")
 		errMsg := ""
 		if !authorityConfigured {
-			errMsg = t(lang, "Kitsu認証先が管理者設定にありません。KITSU_HOSTNAMEを設定してから再試行してください。", "The Kitsu authentication authority is not configured. Set KITSU_HOSTNAME in operator-managed configuration, then retry.")
+			errMsg = tr(lang, "auth.the_kitsu_authentication_authority_is_not")
 		}
 		fmt.Fprint(w, loginPageHTML(lang, errMsg, next, !authorityConfigured, r))
 	}
@@ -1031,7 +1031,7 @@ func loginPageHTML(lang, errMsg, next string, showHostname bool, r *http.Request
 	}
 	authorityNotice := ""
 	if showHostname {
-		authorityNotice = `<p class="field-help">` + esc(t(lang, "認証先URLは、サーバー管理者がKITSU_HOSTNAMEまたは保存済み設定で指定します。", "The server administrator must provide the authentication URL through KITSU_HOSTNAME or saved configuration.")) + `</p>`
+		authorityNotice = `<p class="field-help">` + esc(tr(lang, "auth.the_server_administrator_must_provide_the")) + `</p>`
 	}
 	body := `<div class="login-page"><div class="page-card glass login-card" style="width:100%;max-width:520px"><div class="page-heading"><div><div class="eyebrow">` + esc(tr(lang, "login.admin_access")) + `</div><h1>KitsuSync</h1><p>` + esc(tr(lang, "login.description")) + `</p></div></div>` + errHTML + `<form method="POST" class="section-stack">` + nextInput + `<div class="section-card glass">` + authorityNotice + `<label for="login-email">` + esc(tr(lang, "login.email")) + `</label><input id="login-email" type="email" name="email" autocomplete="email" required autofocus><label for="login-password">` + esc(tr(lang, "login.password")) + `</label><input id="login-password" type="password" name="password" autocomplete="current-password" required><div class="button-row"><button type="submit" class="btn">` + esc(tr(lang, "login.submit")) + `</button></div></div></form></div></div>`
 	return appShellWithSurface("KitsuSync", "", lang, r, "", "login-surface", body)

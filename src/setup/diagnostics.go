@@ -74,29 +74,20 @@ func renderDiagnosticsPanel(
 	var summary string
 	switch {
 	case allOK:
-		summary = `<div class="diag-banner ok">` + esc(t(lang,
-			"Runtime と通知確認を含めて、現在の KitsuSync は利用可能です。",
-			"KitsuSync currently looks ready, including runtime health and notification verification.",
-		)) + `</div>`
+		summary = `<div class="diag-banner ok">` + esc(tr(lang, "diagnostics.kitsusync_currently_looks_ready_including_runtim")) + `</div>`
 	case anyFail:
-		summary = `<div class="diag-banner fail">` + esc(t(lang,
-			"運用前に解決が必要な項目があります。赤い項目から確認してください。",
-			"There are blockers to resolve before relying on this setup. Start with the red items.",
-		)) + `</div>`
+		summary = `<div class="diag-banner fail">` + esc(tr(lang, "diagnostics.there_are_blockers_to_resolve_before")) + `</div>`
 	default:
-		summary = `<div class="diag-banner warn">` + esc(t(lang,
-			"Runtime は動いていますが、運用前に確認しておきたい項目があります。",
-			"The runtime is working, but there are still items worth confirming before relying on it.",
-		)) + `</div>`
+		summary = `<div class="diag-banner warn">` + esc(tr(lang, "diagnostics.the_runtime_is_working_but_there")) + `</div>`
 	}
 
 	groupHTML := renderDiagGroups(lang, checks)
 
 	actions := fmt.Sprintf(`<div class="button-row"><a class="btn" href="%s">%s</a>`,
-		rerunURL, esc(t(lang, "状態を更新", "Refresh status")))
+		rerunURL, esc(tr(lang, "common.refresh_status")))
 	if includeBackButton {
 		actions += fmt.Sprintf(`<a class="btn-ghost" href="%s">%s</a>`,
-			withLang("/bot/admin", r), esc(t(lang, "管理画面へ", "Back to Admin")))
+			withLang("/bot/admin", r), esc(tr(lang, "diagnostics.back_to_admin")))
 	}
 	actions += `</div>`
 
@@ -147,33 +138,18 @@ func runDiagnostics(lang, kitsuHost, botToken, guildID, webhookURL string, db *g
 	client := &http.Client{Timeout: 8 * time.Second}
 	var checks []diagCheck
 
-	botSettingsFix := t(lang,
-		"Bot設定で共有 Bot Token を見直して保存し、再度 Diagnostics を実行してください。",
-		"Review the shared bot token in Bot Settings, save it, and rerun Diagnostics.",
-	)
-	configureBotSettingsFix := t(lang,
-		"Bot設定で共有 Bot Token を設定してください。",
-		"Configure the shared bot token in Bot Settings.",
-	)
-	kitsuSettingsFix := t(lang,
-		"Bot設定で Kitsu Runtime 接続を見直し、必要なら recent runtime logs も確認してください。",
-		"Review the Kitsu runtime connection in Bot Settings and, if needed, confirm the recent runtime logs as well.",
-	)
-	blockedByBotToken := t(lang,
-		"Discord Bot Token の確認が終わるまでこの確認は保留されます。",
-		"This check is blocked until the Discord bot token is valid.",
-	)
-	blockedByMissingBotToken := t(lang,
-		"Discord Bot Token が設定されるまでこの確認は保留されます。",
-		"This check is blocked until a Discord bot token is configured.",
-	)
+	botSettingsFix := tr(lang, "diagnostics.review_the_shared_bot_token_in")
+	configureBotSettingsFix := tr(lang, "diagnostics.configure_the_shared_bot_token_in")
+	kitsuSettingsFix := tr(lang, "diagnostics.review_the_kitsu_runtime_connection_in")
+	blockedByBotToken := tr(lang, "diagnostics.this_check_is_blocked_until_the")
+	blockedByMissingBotToken := tr(lang, "diagnostics.this_check_is_blocked_until_a")
 
 	if kitsuHost == "" {
 		checks = append(checks, diagCheck{
 			Label:  "Kitsu hostname",
 			Status: "fail",
 			Detail: "No hostname configured.",
-			Fix:    t(lang, "Bot設定で Kitsu hostname を確認してください。", "Review the Kitsu hostname in Bot Settings."),
+			Fix:    tr(lang, "diagnostics.review_the_kitsu_hostname_in_bot"),
 		})
 	} else {
 		checks = append(checks, diagCheck{
@@ -192,7 +168,7 @@ func runDiagnostics(lang, kitsuHost, botToken, guildID, webhookURL string, db *g
 				Label:  "Kitsu server reachable",
 				Status: "fail",
 				Detail: "HTTP request failed (" + connectionErrorClass(err) + ").",
-				Fix:    t(lang, "Bot設定の Kitsu hostname を確認し、Kitsu runtime が起動しているか見直してください。", "Confirm the Kitsu hostname in Bot Settings and verify that the Kitsu runtime is reachable."),
+				Fix:    tr(lang, "diagnostics.confirm_the_kitsu_hostname_in_bot"),
 			})
 		} else {
 			resp.Body.Close()
@@ -237,7 +213,7 @@ func runDiagnostics(lang, kitsuHost, botToken, guildID, webhookURL string, db *g
 		if err != nil {
 			slog.Warn("Diagnostics Discord bot check failed", "error_class", connectionErrorClass(err), "err", err)
 			checks = append(checks, diagCheck{
-				Label:  t(lang, "Discord Botの有効性", "Discord bot valid"),
+				Label:  tr(lang, "diagnostics.discord_bot_valid"),
 				Status: "fail",
 				Detail: "Request failed (" + connectionErrorClass(err) + ").",
 				Fix:    "Check network connectivity to discord.com.",
@@ -249,13 +225,13 @@ func runDiagnostics(lang, kitsuHost, botToken, guildID, webhookURL string, db *g
 			}
 			if json.Unmarshal(body, &result) == nil {
 				checks = append(checks, diagCheck{
-					Label:  t(lang, "Discord Botの有効性", "Discord bot valid"),
+					Label:  tr(lang, "diagnostics.discord_bot_valid"),
 					Status: "ok",
 					Detail: fmt.Sprintf("Bot user: %s (ID: %s)", result.Username, result.ID),
 				})
 			} else {
 				checks = append(checks, diagCheck{
-					Label:  t(lang, "Discord Botの有効性", "Discord bot valid"),
+					Label:  tr(lang, "diagnostics.discord_bot_valid"),
 					Status: "ok",
 					Detail: "Bot token accepted.",
 				})
@@ -265,12 +241,12 @@ func runDiagnostics(lang, kitsuHost, botToken, guildID, webhookURL string, db *g
 			checks = append(checks, diagCheck{
 				Label:  "Discord bot valid",
 				Status: "fail",
-				Detail: t(lang, "トークンが拒否されました（HTTP 401 Unauthorized）。", "Token rejected (HTTP 401 Unauthorized)."),
+				Detail: tr(lang, "diagnostics.token_rejected_http_401_unauthorized"),
 				Fix:    botSettingsFix,
 			})
 		} else {
 			checks = append(checks, diagCheck{
-				Label:  t(lang, "Discord Botの有効性", "Discord bot valid"),
+				Label:  tr(lang, "diagnostics.discord_bot_valid"),
 				Status: "warn",
 				Detail: fmt.Sprintf("Unexpected response: HTTP %d.", status),
 				Fix:    "Check Discord API status at discordstatus.com.",
@@ -282,13 +258,13 @@ func runDiagnostics(lang, kitsuHost, botToken, guildID, webhookURL string, db *g
 		checks = append(checks, diagCheck{
 			Label:  "Discord guild fallback (compatibility)",
 			Status: "ok",
-			Detail: t(lang, "未設定です。通常は project-level Discord ID を使うため、この fallback は任意です。", "Not set. This fallback is optional because project-level Discord IDs are the normal path."),
+			Detail: tr(lang, "diagnostics.not_set_this_fallback_is_optional"),
 		})
 	} else {
 		checks = append(checks, diagCheck{
 			Label:  "Discord guild fallback (compatibility)",
 			Status: "ok",
-			Detail: t(lang, "互換用 fallback として設定されています。通常の通知経路は Production ごとのフォーラム設定です。", "Configured as a compatibility fallback. The normal notification path is each Production's forum settings."),
+			Detail: tr(lang, "diagnostics.configured_as_a_compatibility_fallback_the"),
 		})
 	}
 
@@ -318,8 +294,8 @@ func runDiagnostics(lang, kitsuHost, botToken, guildID, webhookURL string, db *g
 				checks = append(checks, diagCheck{
 					Label:  "Discord guild accessible",
 					Status: "fail",
-					Detail: t(lang, "HTTP 403 - Botがこのサーバーに参加していません。", "HTTP 403 - bot is not a member of this guild."),
-					Fix:    t(lang, "Discord Developer PortalのOAuth2 URLからBotをサーバーに招待してください。必要なscope: bot。必要な権限: Manage Channels、Create Public Threads、Send Messages in Threads。", "Invite the bot to your server using the OAuth2 URL from the Discord Developer Portal. Required scopes: bot. Required permissions: Manage Channels, Create Public Threads, Send Messages in Threads."),
+					Detail: tr(lang, "diagnostics.http_403_bot_is_not_a"),
+					Fix:    tr(lang, "diagnostics.invite_the_bot_to_your_server"),
 				})
 			} else if status == 404 {
 				checks = append(checks, diagCheck{
@@ -354,8 +330,8 @@ func runDiagnostics(lang, kitsuHost, botToken, guildID, webhookURL string, db *g
 				checks = append(checks, diagCheck{
 					Label:  "Discord permissions (channels)",
 					Status: "fail",
-					Detail: t(lang, "HTTP 403 - Botはチャンネル一覧を取得できません。", "HTTP 403 - bot cannot list channels."),
-					Fix:    t(lang, "Discord Developer Portal の OAuth2 で Manage Channels、Create Public Threads、Send Messages in Threads を追加し、必要ならBotを再招待してください。", "In Discord Developer Portal -> OAuth2, add Manage Channels, Create Public Threads, and Send Messages in Threads, then re-invite the bot if needed."),
+					Detail: tr(lang, "diagnostics.http_403_bot_cannot_list_channels"),
+					Fix:    tr(lang, "diagnostics.in_discord_developer_portal_oauth2_add"),
 				})
 			} else {
 				checks = append(checks, diagCheck{
@@ -418,27 +394,27 @@ func runDiagnostics(lang, kitsuHost, botToken, guildID, webhookURL string, db *g
 
 func buildProjectDiscordResourceCheck(lang string, db *gorm.DB) diagCheck {
 	projects := model.ListProjects(db)
-	label := t(lang, "Production フォーラムリソース", "Production forum resources")
+	label := tr(lang, "diagnostics.production_forum_resources")
 	if len(projects) == 0 {
-		return diagCheck{Label: label, Status: "warn", Detail: t(lang, "接続済みProductionがないため確認できません。", "No connected Production is available to inspect."), Fix: t(lang, "Productionを接続してから、もう一度診断を実行してください。", "Connect a Production, then rerun Diagnostics.")}
+		return diagCheck{Label: label, Status: "warn", Detail: tr(lang, "diagnostics.no_connected_production_is_available_to"), Fix: tr(lang, "diagnostics.connect_a_production_then_rerun_diagnostics")}
 	}
 	for _, project := range projects {
 		report := inspectProjectDiscordResources(project, db)
 		if report.Error != "" {
-			return diagCheck{Label: label, Status: "fail", Detail: fmt.Sprintf(t(lang, "%s: %s", "%s: %s"), project.Name, report.Error), Fix: t(lang, "このProductionのDiscord GuildとBot権限を確認してください。", "Review this Production's Discord Guild and bot permissions.")}
+			return diagCheck{Label: label, Status: "fail", Detail: fmt.Sprintf(t(lang, "%s: %s", "%s: %s"), project.Name, report.Error), Fix: tr(lang, "diagnostics.review_this_production_s_discord_guild")}
 		}
 		if !report.ForumConfigured {
-			return diagCheck{Label: label, Status: "fail", Detail: fmt.Sprintf(t(lang, "%s: フォーラム設定が未保存です。", "%s: no forum settings are saved."), project.Name), Fix: t(lang, "このProductionのフォーラム設定を開いて保存してください。", "Open this Production's forum settings and save them.")}
+			return diagCheck{Label: label, Status: "fail", Detail: trf(lang, "diagnostics.no_forum_settings_are_saved", project.Name), Fix: tr(lang, "diagnostics.open_this_production_s_forum_settings")}
 		}
 		if report.ChannelsStale {
-			return diagCheck{Label: label, Status: "warn", Detail: fmt.Sprintf(t(lang, "%s: Discordの制限中(または再取得失敗)のため、少し古いチャンネル情報を確認しています。", "%s: Discord rate limiting (or a failed refetch) means the channel information checked is slightly old."), project.Name), Fix: t(lang, "フォーラム設定ページの「チャンネル情報を再取得」から取り直してください。", "Use \"Refresh channel info\" on the forum settings page to refetch.")}
+			return diagCheck{Label: label, Status: "warn", Detail: trf(lang, "diagnostics.discord_rate_limiting_or_a_failed", project.Name), Fix: tr(lang, "diagnostics.use_refresh_channel_info_on_the")}
 		}
 		if report.HasStaleResources() {
-			detail := fmt.Sprintf(t(lang, "%s: 通知先フォーラム%d件中%d件をDiscord側で確認できず、タグ不一致%d件です。", "%s: %d of %d routed forum(s) were not found in Discord; %d tag mismatch(es)."), project.Name, report.MissingForumCount, report.RoutedForumCount, report.MissingTags)
-			return diagCheck{Label: label, Status: "fail", Detail: detail, Fix: t(lang, "フォーラム設定を開き、対象Guildのフォーラムとタグを確認して保存し直してください。", "Open the forum settings, confirm the routed forums and tags in that guild, and save again.")}
+			detail := trf(lang, "diagnostics.of_routed_forum_s_were_not", project.Name, report.MissingForumCount, report.RoutedForumCount, report.MissingTags)
+			return diagCheck{Label: label, Status: "fail", Detail: detail, Fix: tr(lang, "diagnostics.open_the_forum_settings_confirm_the")}
 		}
 	}
-	return diagCheck{Label: label, Status: "ok", Detail: t(lang, "各ProductionのGuild、通知先フォーラム、ロールタグを確認しました。", "Each Production guild, routed forum, and role tag was verified.")}
+	return diagCheck{Label: label, Status: "ok", Detail: tr(lang, "diagnostics.each_production_guild_routed_forum_and")}
 }
 
 func buildForumSettingsCheck(
@@ -451,7 +427,7 @@ func buildForumSettingsCheck(
 	configureBotSettingsFix string,
 	botSettingsFix string,
 ) diagCheck {
-	label := t(lang, "フォーラム設定", "Forum settings")
+	label := tr(lang, "diagnostics.forum_settings")
 
 	if botTokenBlocked {
 		return diagCheck{Label: label, Status: "warn", Detail: blockedByBotToken, Fix: botSettingsFix}
@@ -465,8 +441,8 @@ func buildForumSettingsCheck(
 		return diagCheck{
 			Label:  label,
 			Status: "warn",
-			Detail: t(lang, "project がまだないため、フォーラム設定の準備状態は確認できません。", "Forum settings readiness cannot be confirmed yet because no project is configured."),
-			Fix:    t(lang, "Productionを接続してから、もう一度診断を実行してください。", "Connect a Production, then rerun Diagnostics."),
+			Detail: tr(lang, "diagnostics.forum_settings_readiness_cannot_be_confirmed"),
+			Fix:    tr(lang, "diagnostics.connect_a_production_then_rerun_diagnostics"),
 		}
 	}
 
@@ -484,17 +460,17 @@ func buildForumSettingsCheck(
 	}
 
 	if len(incompleteProjects) > 0 || len(missingProjects) > 0 {
-		detail := t(lang, "フォーラム設定が不足している project があります。", "Some projects still need forum settings setup.")
+		detail := tr(lang, "diagnostics.some_projects_still_need_forum_settings")
 		if len(incompleteProjects) > 0 {
-			detail += " " + fmt.Sprintf(t(lang, "不完全な project: %s", "Incomplete projects: %s"), strings.Join(incompleteProjects, ", "))
+			detail += " " + trf(lang, "diagnostics.incomplete_projects", strings.Join(incompleteProjects, ", "))
 		}
 		if len(missingProjects) > 0 {
-			detail += " " + fmt.Sprintf(t(lang, "フォーラム設定未保存の project: %s", "Projects without forum settings: %s"), strings.Join(missingProjects, ", "))
+			detail += " " + trf(lang, "diagnostics.projects_without_forum_settings", strings.Join(missingProjects, ", "))
 		}
-		return diagCheck{Label: label, Status: "fail", Detail: detail, Fix: t(lang, "Productionのフォーラム設定を開いて内容を確認し、保存してください。", "Open the Production's forum settings, review them, and save.")}
+		return diagCheck{Label: label, Status: "fail", Detail: detail, Fix: tr(lang, "diagnostics.open_the_production_s_forum_settings_2")}
 	}
 
-	return diagCheck{Label: label, Status: "ok", Detail: t(lang, "各Productionのフォーラム設定は完了しています。", "Every Production's forum settings are complete.")}
+	return diagCheck{Label: label, Status: "ok", Detail: tr(lang, "diagnostics.every_production_s_forum_settings_are")}
 }
 
 func buildKitsuRuntimeCheck(lang string, db *gorm.DB, kitsuHost, kitsuSettingsFix string) diagCheck {
@@ -502,13 +478,13 @@ func buildKitsuRuntimeCheck(lang string, db *gorm.DB, kitsuHost, kitsuSettingsFi
 	pollingHealthy := !snap.LastPollTime.IsZero() && snap.LastPollErr == ""
 	recentPolling := pollingHealthy && time.Since(snap.LastPollTime) <= 5*time.Minute
 
-	label := t(lang, "Kitsu runtime 確認", "Kitsu runtime check")
+	label := tr(lang, "diagnostics.kitsu_runtime_check")
 	jwtToken := strings.TrimSpace(os.Getenv("KitsuJWTToken"))
 	if kitsuHost == "" {
 		return diagCheck{
 			Label:  label,
 			Status: "fail",
-			Detail: t(lang, "Kitsu hostname が未設定のため runtime 状態を確認できません。", "Kitsu runtime could not be checked because the hostname is missing."),
+			Detail: tr(lang, "diagnostics.kitsu_runtime_could_not_be_checked"),
 			Fix:    kitsuSettingsFix,
 		}
 	}
@@ -527,18 +503,15 @@ func buildKitsuRuntimeCheck(lang string, db *gorm.DB, kitsuHost, kitsuSettingsFi
 	}
 
 	if recentPolling {
-		detail := t(lang,
-			"Runtime polling は正常です。最終 poll は %s 前で、直近の task 数は %d 件です。",
-			"Runtime polling is healthy. The last poll was %s ago with %d tasks in the most recent cycle.",
-		)
+		detail := tr(lang, "diagnostics.runtime_polling_is_healthy_the_last")
 		detail = fmt.Sprintf(detail, formatDiagAge(snap.LastPollTime), snap.LastPollTaskCount)
 		switch {
 		case authStatus == 200:
-			detail += " " + t(lang, "Direct auth check も成功しました。", "The direct auth check also succeeded.")
+			detail += " " + tr(lang, "diagnostics.the_direct_auth_check_also_succeeded")
 		case authStatus == 404:
-			detail += " " + t(lang, "auth endpoint は HTTP 404 でしたが、runtime polling は継続できています。", "The auth endpoint returned HTTP 404, but runtime polling is still healthy.")
+			detail += " " + tr(lang, "diagnostics.the_auth_endpoint_returned_http_404")
 		case authErr != "":
-			detail += " " + t(lang, "Direct auth check は確認できませんでしたが、runtime polling は動作中です。", "The direct auth check could not be confirmed, but runtime polling is still active.")
+			detail += " " + tr(lang, "diagnostics.the_direct_auth_check_could_not")
 		}
 		return diagCheck{Label: label, Status: "ok", Detail: detail}
 	}
@@ -547,7 +520,7 @@ func buildKitsuRuntimeCheck(lang string, db *gorm.DB, kitsuHost, kitsuSettingsFi
 		return diagCheck{
 			Label:  label,
 			Status: "warn",
-			Detail: fmt.Sprintf(t(lang, "Runtime polling は成功していますが、最終 poll は %s 前です。", "Runtime polling has succeeded, but the last poll was %s ago."), formatDiagAge(snap.LastPollTime)),
+			Detail: trf(lang, "diagnostics.runtime_polling_has_succeeded_but_the", formatDiagAge(snap.LastPollTime)),
 			Fix:    kitsuSettingsFix,
 		}
 	}
@@ -556,7 +529,7 @@ func buildKitsuRuntimeCheck(lang string, db *gorm.DB, kitsuHost, kitsuSettingsFi
 		return diagCheck{
 			Label:  label,
 			Status: "fail",
-			Detail: t(lang, "直近の runtime polling は失敗しています: ", "The most recent runtime poll failed: ") + snap.LastPollErr,
+			Detail: tr(lang, "diagnostics.the_most_recent_runtime_poll_failed") + snap.LastPollErr,
 			Fix:    kitsuSettingsFix,
 		}
 	}
@@ -565,7 +538,7 @@ func buildKitsuRuntimeCheck(lang string, db *gorm.DB, kitsuHost, kitsuSettingsFi
 		return diagCheck{
 			Label:  label,
 			Status: "ok",
-			Detail: t(lang, "Direct auth check は成功しました。Runtime polling はまだ記録されていません。", "The direct auth check succeeded. Runtime polling has not been recorded yet."),
+			Detail: tr(lang, "diagnostics.the_direct_auth_check_succeeded_runtime"),
 		}
 	}
 
@@ -573,7 +546,7 @@ func buildKitsuRuntimeCheck(lang string, db *gorm.DB, kitsuHost, kitsuSettingsFi
 		return diagCheck{
 			Label:  label,
 			Status: "warn",
-			Detail: t(lang, "auth endpoint は HTTP 404 でした。runtime polling の記録もまだないため、動作確認を続けてください。", "The auth endpoint returned HTTP 404. There is also no recorded runtime poll yet, so keep verifying the runtime."),
+			Detail: tr(lang, "diagnostics.the_auth_endpoint_returned_http_404_2"),
 			Fix:    kitsuSettingsFix,
 		}
 	}
@@ -582,7 +555,7 @@ func buildKitsuRuntimeCheck(lang string, db *gorm.DB, kitsuHost, kitsuSettingsFi
 		return diagCheck{
 			Label:  label,
 			Status: "warn",
-			Detail: t(lang, "Direct auth check を確認できませんでした: ", "The direct auth check could not be confirmed: ") + authErr,
+			Detail: tr(lang, "diagnostics.the_direct_auth_check_could_not_2") + authErr,
 			Fix:    kitsuSettingsFix,
 		}
 	}
@@ -591,7 +564,7 @@ func buildKitsuRuntimeCheck(lang string, db *gorm.DB, kitsuHost, kitsuSettingsFi
 		return diagCheck{
 			Label:  label,
 			Status: "fail",
-			Detail: t(lang, "有効な Kitsu runtime session が見つからず、recent polling の記録もありません。", "No active Kitsu runtime session was found, and there is no recent polling record."),
+			Detail: tr(lang, "diagnostics.no_active_kitsu_runtime_session_was"),
 			Fix:    kitsuSettingsFix,
 		}
 	}
@@ -599,7 +572,7 @@ func buildKitsuRuntimeCheck(lang string, db *gorm.DB, kitsuHost, kitsuSettingsFi
 	return diagCheck{
 		Label:  label,
 		Status: "warn",
-		Detail: t(lang, "Direct auth check と runtime polling の状態をまだ確定できていません。", "The direct auth check and runtime polling state could not be confirmed yet."),
+		Detail: tr(lang, "diagnostics.the_direct_auth_check_and_runtime"),
 		Fix:    kitsuSettingsFix,
 	}
 }
@@ -619,15 +592,15 @@ func verifyDiagnosticsRuntimeToken(ctx context.Context, db *gorm.DB, kitsuHost, 
 func buildProjectDeliveryState(lang string, db *gorm.DB, apiPath string) projectDeliveryState {
 	state := projectDeliveryState{
 		SummaryStatus: "warn",
-		Summary:       t(lang, "未確認", "Not verified"),
-		Detail:        t(lang, "project ごとの通知到達を確認します。", "Confirm delivery per project."),
-		Fix:           t(lang, "必要に応じて各 project でテスト通知を 1 回だけ送信し、Discord 側の着信も確認してください。", "When ready, send one test notification per project and confirm that it arrived in Discord."),
+		Summary:       tr(lang, "diagnostics.not_verified"),
+		Detail:        tr(lang, "diagnostics.confirm_delivery_per_project"),
+		Fix:           tr(lang, "diagnostics.when_ready_send_one_test_notification"),
 		APIPath:       apiPath,
 	}
 
 	projects := model.ListProjects(db)
 	if len(projects) == 0 {
-		state.Fix = t(lang, "まず Production のフォーラム設定を開き、通知先フォーラムを保存してください。", "Open the Production's forum settings and save the forums notifications go to first.")
+		state.Fix = tr(lang, "diagnostics.open_the_production_s_forum_settings")
 		return state
 	}
 
@@ -646,8 +619,8 @@ func buildProjectDeliveryState(lang string, db *gorm.DB, apiPath string) project
 			ProjectID:   project.KitsuProjectID,
 			ProjectName: project.Name,
 			Status:      "warn",
-			Summary:     t(lang, "未確認", "Not verified"),
-			Detail:      t(lang, "まだこの project のテスト通知確認は記録されていません。", "No successful test notification has been recorded for this project yet."),
+			Summary:     tr(lang, "diagnostics.not_verified"),
+			Detail:      tr(lang, "diagnostics.no_successful_test_notification_has_been"),
 			CanSend:     true,
 		}
 
@@ -665,21 +638,21 @@ func buildProjectDeliveryState(lang string, db *gorm.DB, apiPath string) project
 				})
 			}
 			if len(item.Destinations) > 0 {
-				item.Detail = t(lang, "フォーラム設定の通知先フォーラムを使用します。", "Delivery uses the Production's forum settings.")
+				item.Detail = tr(lang, "diagnostics.delivery_uses_the_production_s_forum")
 			}
 		}
 
 		if len(item.Destinations) == 0 {
 			item.Status = "fail"
-			item.Summary = t(lang, "フォーラム未設定", "Forum missing")
-			item.Detail = t(lang, "この project は通知先フォーラムが設定されていません。", "This project has no forum routed for notifications.")
+			item.Summary = tr(lang, "diagnostics.forum_missing")
+			item.Detail = tr(lang, "diagnostics.this_project_has_no_forum_routed")
 			allReady = false
 		}
 
 		if verified && verifiedProjectID == project.KitsuProjectID {
 			item.Status = "ok"
-			item.Summary = t(lang, "確認済み", "Verified")
-			item.Detail = t(lang, "この project のテスト通知成功が記録されています。", "A successful test notification has been recorded for this project.")
+			item.Summary = tr(lang, "diagnostics.verified")
+			item.Detail = tr(lang, "diagnostics.a_successful_test_notification_has_been")
 			item.LastVerified = verifiedAtLabel
 			anyVerified = true
 		}
@@ -690,13 +663,13 @@ func buildProjectDeliveryState(lang string, db *gorm.DB, apiPath string) project
 	switch {
 	case !allReady:
 		state.SummaryStatus = "fail"
-		state.Summary = t(lang, "要修正", "Needs setup")
-		state.Detail = t(lang, "通知先フォーラムが未設定の project があります。", "Some projects still have no forum routed for notifications.")
-		state.Fix = t(lang, "各 project のフォーラム設定を開き、通知先フォーラムを保存してください。", "Open each project's forum settings and save the forums notifications go to.")
+		state.Summary = tr(lang, "diagnostics.needs_setup")
+		state.Detail = tr(lang, "diagnostics.some_projects_still_have_no_forum")
+		state.Fix = tr(lang, "diagnostics.open_each_project_s_forum_settings")
 	case anyVerified:
 		state.SummaryStatus = "ok"
-		state.Summary = t(lang, "確認済み", "Verified")
-		state.Detail = t(lang, "テスト通知成功を記録済みの project があります。", "A successful test notification is already recorded for a project.")
+		state.Summary = tr(lang, "diagnostics.verified")
+		state.Detail = tr(lang, "diagnostics.a_successful_test_notification_is_already")
 	}
 
 	return state
@@ -717,7 +690,7 @@ func renderDiagRow(lang string, c diagCheck) string {
 	}
 	fix := ""
 	if c.Fix != "" {
-		fix = `<div class="diag-fix">` + html.EscapeString(t(lang, "対応: ", "Action: ")+c.Fix) + `</div>`
+		fix = `<div class="diag-fix">` + html.EscapeString(tr(lang, "diagnostics.action")+c.Fix) + `</div>`
 	}
 	return fmt.Sprintf(
 		`<tr class="diag-row %s"><td class="diag-icon"><span class="diag-mark %s">%s</span></td><td><strong>%s</strong><div class="diag-detail">%s</div>%s</td></tr>`,
@@ -752,7 +725,7 @@ func renderDiagGroups(lang string, checks []diagCheck) string {
 	groups := []diagGroup{
 		{Title: "Kitsu", Rows: kitsuChecks},
 		{Title: "Discord", Rows: discordChecks},
-		{Title: t(lang, "Storage / DB", "Storage / DB"), Rows: storageChecks},
+		{Title: tr(lang, "diagnostics.storage_db"), Rows: storageChecks},
 	}
 
 	var out strings.Builder
@@ -843,9 +816,9 @@ func renderProjectDeliverySelectorCard(lang string, state projectDeliveryState) 
 
 	summaryChips := fmt.Sprintf(
 		`<div class="button-row" style="margin-top:12px"><span class="status-pill ok">%s</span><span class="status-pill %s">%s</span></div>`,
-		esc(fmt.Sprintf(t(lang, "確認済み: %d", "Verified: %d"), verifiedCount)),
+		esc(trf(lang, "diagnostics.verified_2", verifiedCount)),
 		map[bool]string{true: "warn", false: "ok"}[unverifiedCount > 0],
-		esc(fmt.Sprintf(t(lang, "未確認: %d", "Unverified: %d"), unverifiedCount)),
+		esc(trf(lang, "diagnostics.unverified", unverifiedCount)),
 	)
 
 	return fmt.Sprintf(`
@@ -957,35 +930,35 @@ func renderProjectDeliverySelectorCard(lang string, state projectDeliveryState) 
   });
 })();
 </script>`,
-		esc(t(lang, "テスト通知", "Test notification")),
+		esc(tr(lang, "diagnostics.test_notification")),
 		esc(state.Detail),
 		fixHTML,
 		pillClass,
 		esc(state.Summary),
 		summaryChips,
-		esc(t(lang, "確認するプロダクション", "Production to verify")),
+		esc(tr(lang, "diagnostics.production_to_verify")),
 		strings.Join(options, ""),
-		esc(t(lang, "テスト送信先", "Test destination")),
-		t(lang, "送信先を選択", "Select a destination"),
-		esc(t(lang, "テスト通知だけを選択したフォーラムへ送信します。通常の通知ルーティングは変更しません。", "Sends one test notification only to the selected forum. Normal notification routing is not changed.")),
-		esc(t(lang, "最終確認: ", "Last verified: ")),
+		esc(tr(lang, "diagnostics.test_destination")),
+		tr(lang, "production_routing.select_destination"),
+		esc(tr(lang, "diagnostics.sends_one_test_notification_only_to")),
+		esc(tr(lang, "diagnostics.last_verified")),
 		esc(selectedLastVerified),
 		selectedPillClass,
 		esc(selectedSummary),
 		esc(selectedProjectID),
 		map[bool]string{true: "", false: " disabled"}[selectedCanSend],
-		esc(t(lang, "テスト通知を送信", "Send test notification")),
+		esc(tr(lang, "diagnostics.send_test_notification")),
 		destinationJSONText,
-		t(lang, "送信先を選択", "Select a destination"),
-		t(lang, "最終確認: ", "Last verified: "),
-		t(lang, "送信中...", "Sending..."),
+		tr(lang, "production_routing.select_destination"),
+		tr(lang, "diagnostics.last_verified"),
+		tr(lang, "diagnostics.sending"),
 		state.APIPath,
-		t(lang, "確認済み", "Verified"),
-		t(lang, "確認済み", "Verified"),
-		t(lang, "最終確認: ", "Last verified: "),
-		t(lang, "テスト通知を送信しました。Discord 側の到達も確認してください。", "A test notification was sent. Confirm that it arrived in Discord as well."),
-		t(lang, "未確認", "Not verified"),
-		t(lang, "テスト通知を送信できませんでした: ", "The test notification could not be sent: "),
+		tr(lang, "diagnostics.verified"),
+		tr(lang, "diagnostics.verified"),
+		tr(lang, "diagnostics.last_verified"),
+		tr(lang, "diagnostics.a_test_notification_was_sent_confirm"),
+		tr(lang, "diagnostics.not_verified"),
+		tr(lang, "diagnostics.the_test_notification_could_not_be"),
 	)
 }
 
