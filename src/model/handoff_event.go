@@ -178,7 +178,7 @@ func LoadHandoffTransitionWatermark(db *gorm.DB) (uint, bool, error) {
 	if raw == "" {
 		return 0, false, nil
 	}
-	v, parseErr := strconv.ParseUint(raw, 10, 64)
+	v, parseErr := strconv.ParseUint(raw, 10, 0)
 	if parseErr != nil {
 		return 0, false, parseErr
 	}

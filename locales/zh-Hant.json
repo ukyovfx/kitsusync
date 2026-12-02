@@ -1171,5 +1171,8 @@
   "wizard.select_a_production_and_discord_server": "請選擇專案與 Discord 伺服器，檢視連線內容後進行連線。論壇將於連線後在論壇設定中建立。",
   "wizard.the_assignment_is_already_saved_the": "指派已儲存。目前的指派如下；如需變更請開啟編輯器。",
   "wizard.this_environment_is_for_real_data": "此環境僅供真實資料的顯示驗證使用。已停用專案連線、Discord 設定與頻道建立功能。",
-  "wizard.used_for_future_discord_notifications_for": "用於此專案未來的 Discord 通知，與管理介面語言各自獨立。"
+  "wizard.used_for_future_discord_notifications_for": "用於此專案未來的 Discord 通知，與管理介面語言各自獨立。",
+  "system.ambiguous_statuses_warning": "有 %d 個未分類的任務狀態（%s）。在分配角色之前不會觸發通知。",
+  "system.failed_thread_creations_warning": "有 %d 個任務的論壇帖子建立已永久失敗。儲存論壇設定後將重新排隊重試。",
+  "system.no_recipient_drops_warning": "過去24小時內有 %d 條通知因無收件人被抑制"
 }

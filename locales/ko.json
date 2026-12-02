@@ -1171,5 +1171,8 @@
   "wizard.select_a_production_and_discord_server": "프로덕션과 Discord 서버를 선택하고 연결 내용을 검토한 뒤 연결합니다. 포럼은 연결 후 포럼 설정에서 생성합니다.",
   "wizard.the_assignment_is_already_saved_the": "배정이 이미 저장되어 있습니다. 현재 배정은 아래에 표시되며 변경하려면 편집기를 여세요.",
   "wizard.this_environment_is_for_real_data": "이 환경은 실제 데이터 표시 검증 전용입니다. 프로덕션 연결, Discord 설정 및 채널 생성은 비활성화되어 있습니다.",
-  "wizard.used_for_future_discord_notifications_for": "이 프로덕션의 향후 Discord 알림에 사용됩니다. 관리자 UI 언어와는 독립적으로 설정됩니다."
+  "wizard.used_for_future_discord_notifications_for": "이 프로덕션의 향후 Discord 알림에 사용됩니다. 관리자 UI 언어와는 독립적으로 설정됩니다.",
+  "system.ambiguous_statuses_warning": "분류되지 않은 작업 상태가 %d개 있습니다(%s). 역할을 할당하기 전까지 알림이 전송되지 않습니다.",
+  "system.failed_thread_creations_warning": "포럼 스레드 생성에 영구적으로 실패한 작업이 %d개 있습니다. 포럼 설정을 저장하면 다시 대기열에 들어갑니다.",
+  "system.no_recipient_drops_warning": "지난 24시간 동안 수신자가 없어 억제된 알림이 %d개 있습니다"
 }
