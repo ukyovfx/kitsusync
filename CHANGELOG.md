@@ -2,6 +2,15 @@
 
 All notable changes to this project should be recorded here.
 
+## 1.2.1
+
+### Fixed - /health no longer starves during long polls
+
+- `/health` now pings a dedicated SQLite connection handle instead of the
+  app's single-connection main pool (`MaxOpenConns(1)`). Deployments no
+  longer time out on Docker health checks and roll back when Discord rate
+  limiting stretches a notification poll.
+
 ## 1.2.0
 
 ### Added - seven UI languages and per-production notification language
