@@ -82,6 +82,15 @@ html,body{min-height:100%;overflow-x:hidden}
 html[lang="ko"] body,html[lang="ko"] body *{font-family:"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif}
 html[lang="zh-Hans"] body,html[lang="zh-Hans"] body *{font-family:"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif}
 html[lang="zh-Hant"] body,html[lang="zh-Hant"] body *{font-family:"PingFang TC","Microsoft JhengHei","Noto Sans TC",sans-serif}
+/* Language-aware line breaking. Body text wraps (never nowrap); the rules are
+   placed before the mobile media rules, which still set white-space:normal on the
+   few buttons, tags and badges that must wrap on narrow screens. */
+html[lang="ko"] body,html[lang="ko"] body *{word-break:keep-all}
+html[lang="ja"] body,html[lang="ja"] body *,html[lang="zh-Hans"] body,html[lang="zh-Hans"] body *,html[lang="zh-Hant"] body,html[lang="zh-Hant"] body *{line-break:strict;word-break:normal}
+html[lang="ko"] body,html[lang="ja"] body,html[lang="zh-Hans"] body,html[lang="zh-Hant"] body,html[lang="en"] body,html[lang="fr"] body,html[lang="es"] body{overflow-wrap:break-word}
+html[lang="en"] body,html[lang="fr"] body,html[lang="es"] body{hyphens:none}
+h1,h2,h3{text-wrap:balance}
+.nav-chip,.home-link,.action-link,.btn,.btn-sm,.btn-ghost,.btn-danger,.tag,.lang-select,.metric-label,thead th{white-space:nowrap}
 body{
   margin:0;
   color:var(--text);
@@ -290,16 +299,23 @@ button,input,select{font:inherit}
 .lang-select{
   width:auto;
   flex:0 0 auto;
-  min-width:132px;
   max-width:min(240px,100%);
   min-height:44px;
-  padding:0 34px 0 12px;
-  border:1px solid var(--line);
-  border-radius:var(--radius-pill);
-  background-color:var(--panel-soft);
+  padding:0 32px 0 14px;
+  border:1px solid rgba(255,255,255,.05);
+  border-radius:var(--control-radius);
+  background-color:rgba(255,255,255,.03);
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23b8b5ae' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;
+  background-position:right 12px center;
+  background-size:12px 8px;
+  -webkit-appearance:none;
+  -moz-appearance:none;
+  appearance:none;
   color:var(--text);
   color-scheme:dark;
   font-size:14px;
+  line-height:normal;
   cursor:pointer;
 }
 .lang-select:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
@@ -508,7 +524,7 @@ code{background:rgba(255,255,255,.06);padding:4px 8px;border-radius:10px;color:#
 @media (max-width:1100px){.dashboard-menu-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media (max-width:760px){.top-actions{align-items:flex-start}}
 @media (max-width:960px){.topbar{flex-wrap:wrap}.top-actions{flex:1 1 100%;justify-content:flex-end}.page-card{padding:14px}.page-heading{flex-direction:column}.dashboard-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.dashboard-summary-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.dashboard-lower-grid{grid-template-columns:1fr}.dashboard-menu-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.workflow-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media (max-width:640px){.shell{padding:12px 9px 32px}.topbar{gap:10px;align-items:flex-start}.top-actions{width:100%;gap:6px;justify-content:flex-start;align-items:stretch}.top-actions nav{flex:1 1 100%;width:100%}.brand-title{font-size:21px}.page-heading h1{font-size:22px}.dashboard-intro{flex-direction:column;gap:8px}.dashboard-cta{align-items:stretch;flex-direction:column;padding:15px}.dashboard-cta-action{width:100%}.dashboard-menu-grid{grid-template-columns:1fr}.dashboard-summary-grid{grid-template-columns:1fr}.dashboard-queue-row{grid-template-columns:1fr;gap:8px}.dashboard-queue-row .btn-ghost{justify-self:start}.page-card{width:auto!important;max-width:100%!important;margin-left:0!important;margin-right:0!important}.section-card{padding:12px;min-width:0}.dashboard-grid,.metric-grid,.form-grid,.workflow-grid{grid-template-columns:1fr}.form-span-2{grid-column:auto}.nav-card{width:100%;justify-content:flex-start}.nav-chip{flex:1 1 auto;justify-content:center}.lang-select{min-width:100px}.btn,.btn-sm,.btn-ghost,.btn-danger{max-width:100%;white-space:normal}.accordion{border-radius:16px}.accordion summary{padding:11px}.accordion-body{padding:0 9px 11px}.accordion-summary-main{flex-basis:100%}.accordion-summary-side{width:100%;justify-content:flex-start}.accordion-trigger{width:100%;justify-content:space-between}.project-panel-head{flex-direction:column}.project-panel-meta{width:100%;gap:8px}.project-panel-meta .tag{max-width:100%;white-space:normal}.project-panel-meta form,.project-panel-meta .btn-danger{width:100%}.table-wrap{margin:0 -2px}.project-channel-table{overflow:visible;background:transparent;border:none}.project-channel-table thead{display:none}.project-channel-table table,.project-channel-table tbody,.project-channel-table tr,.project-channel-table td{display:block;width:100%}.project-channel-table tr{margin:0 0 8px;padding:8px;border:1px solid rgba(255,255,255,.08);border-radius:14px;background:rgba(255,255,255,.035)}.project-channel-table td{padding:5px 0;border-bottom:none}.project-channel-table td::before{content:attr(data-label);display:block;margin-bottom:4px;color:var(--muted-2);font-size:10px;text-transform:uppercase;letter-spacing:.14em;font-family:"Space Grotesk","Outfit",sans-serif}.project-channel-table td:last-child{white-space:normal}.project-channel-table .delete-form{justify-content:stretch}.project-channel-table .delete-form .btn-danger{width:100%}.delete-modal{padding:9px}.delete-box{padding:12px;border-radius:15px}.delete-result-summary>div{grid-template-columns:1fr;gap:4px}.delete-result-summary>div{padding:9px 0}.delete-result-summary dd{font-size:14px}.metric-value-host{font-size:14px}.workflow-overview{padding:12px}.workflow-card{min-height:auto}.setup-steps{flex-wrap:wrap;row-gap:9px}}
+@media (max-width:640px){.shell{padding:12px 9px 32px}.topbar{gap:10px;align-items:flex-start}.top-actions{width:100%;gap:6px;justify-content:flex-start;align-items:stretch}.top-actions nav{flex:1 1 100%;width:100%}.brand-title{font-size:21px}.page-heading h1{font-size:22px}.dashboard-intro{flex-direction:column;gap:8px}.dashboard-cta{align-items:stretch;flex-direction:column;padding:15px}.dashboard-cta-action{width:100%}.dashboard-menu-grid{grid-template-columns:1fr}.dashboard-summary-grid{grid-template-columns:1fr}.dashboard-queue-row{grid-template-columns:1fr;gap:8px}.dashboard-queue-row .btn-ghost{justify-self:start}.page-card{width:auto!important;max-width:100%!important;margin-left:0!important;margin-right:0!important}.section-card{padding:12px;min-width:0}.dashboard-grid,.metric-grid,.form-grid,.workflow-grid{grid-template-columns:1fr}.form-span-2{grid-column:auto}.nav-card{width:100%;justify-content:flex-start}.nav-chip{flex:1 1 auto;justify-content:center}.btn,.btn-sm,.btn-ghost,.btn-danger{max-width:100%;white-space:normal}.accordion{border-radius:16px}.accordion summary{padding:11px}.accordion-body{padding:0 9px 11px}.accordion-summary-main{flex-basis:100%}.accordion-summary-side{width:100%;justify-content:flex-start}.accordion-trigger{width:100%;justify-content:space-between}.project-panel-head{flex-direction:column}.project-panel-meta{width:100%;gap:8px}.project-panel-meta .tag{max-width:100%;white-space:normal}.project-panel-meta form,.project-panel-meta .btn-danger{width:100%}.table-wrap{margin:0 -2px}.project-channel-table{overflow:visible;background:transparent;border:none}.project-channel-table thead{display:none}.project-channel-table table,.project-channel-table tbody,.project-channel-table tr,.project-channel-table td{display:block;width:100%}.project-channel-table tr{margin:0 0 8px;padding:8px;border:1px solid rgba(255,255,255,.08);border-radius:14px;background:rgba(255,255,255,.035)}.project-channel-table td{padding:5px 0;border-bottom:none}.project-channel-table td::before{content:attr(data-label);display:block;margin-bottom:4px;color:var(--muted-2);font-size:10px;text-transform:uppercase;letter-spacing:.14em;font-family:"Space Grotesk","Outfit",sans-serif}.project-channel-table td:last-child{white-space:normal}.project-channel-table .delete-form{justify-content:stretch}.project-channel-table .delete-form .btn-danger{width:100%}.delete-modal{padding:9px}.delete-box{padding:12px;border-radius:15px}.delete-result-summary>div{grid-template-columns:1fr;gap:4px}.delete-result-summary>div{padding:9px 0}.delete-result-summary dd{font-size:14px}.metric-value-host{font-size:14px}.workflow-overview{padding:12px}.workflow-card{min-height:auto}.setup-steps{flex-wrap:wrap;row-gap:9px}}
 @media (max-height:640px){.login-page{align-items:flex-start;min-height:auto}}
 @media (max-width:480px){.setup-steps{display:grid;grid-template-columns:1fr;gap:6px}.setup-steps .step-connector{width:2px;height:8px;min-width:2px;margin:0 0 0 12px}.setup-step{min-height:28px}}
 @media (max-width:480px){.section-card{padding:9px;box-shadow:none}.glass{box-shadow:none}.shell{padding:7px 6px 28px}.hint{font-size:.76rem}.metric-label{font-size:.7rem}.metric-value{font-size:1.05rem}.section-card h3{font-size:.92rem}.table-wrap table{font-size:.75rem}.field-help,.field-label{font-size:.76rem}}
@@ -1310,8 +1326,8 @@ func langSelectHTML(r *http.Request, lang string) string {
 }
 
 func baseAdminJS(lang string) string {
-	requiredPrompt := t(lang, "下に表示された確認ワードを正確に入力してください。", "Enter the exact confirmation phrase shown below.")
-	authorizingText := t(lang, "認証中...", "Authorizing...")
+	requiredPrompt := tr(lang, "ui.enter_the_exact_confirmation_phrase_shown")
+	authorizingText := tr(lang, "ui.authorizing")
 	return fmt.Sprintf(`
 <script>
 (function(){
@@ -1507,7 +1523,7 @@ window.toggleCustomInput = function(pid, val){
   wrap.style.display = show ? '' : 'none';
   if(input){ input.required = show; }
 };
-	</script>`, t(lang, "保存中...", "Saving..."), t(lang, "この紐づけを解除します。対象: ", "This will remove the link. Target: "), t(lang, "対象を確認してください", "Review the target"), requiredPrompt, authorizingText)
+	</script>`, tr(lang, "storage.saving"), tr(lang, "ui.this_will_remove_the_link_target"), tr(lang, "ui.review_the_target"), requiredPrompt, authorizingText)
 }
 
 func authNoticeHTML(lang, title, body string) string {
@@ -1533,7 +1549,7 @@ func appShellWithSurface(title, subtitle, lang string, r *http.Request, nav, bod
 	}
 	navHTML := ""
 	if nav != "" {
-		mobileLabel := t(lang, "メニュー", "Menu")
+		mobileLabel := tr(lang, "ui.menu")
 		navHTML = `<nav class="primary-nav" aria-label="Primary navigation">` + nav + `<details class="mobile-nav glass"><summary>` + esc(mobileLabel) + `</summary>` + nav + `</details></nav>`
 	}
 	background, backgroundScript := backgroundForSurface(bodyClass)
@@ -1572,5 +1588,5 @@ func appShellWithSurface(title, subtitle, lang string, r *http.Request, nav, bod
 </div>
 %s
 </body>
-</html>`, lang, title, adminThemeCSS, shellHeadExtras(), bodyClass, background, t(lang, "本文へ移動", "Skip to content"), homeHref, title, subHTML, navHTML, langSelectHTML(r, lang), body, backgroundScript)
+</html>`, lang, title, adminThemeCSS, shellHeadExtras(), bodyClass, background, tr(lang, "ui.skip_to_content"), homeHref, title, subHTML, navHTML, langSelectHTML(r, lang), body, backgroundScript)
 }

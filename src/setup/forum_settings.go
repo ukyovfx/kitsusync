@@ -142,13 +142,13 @@ func deriveForumTagsFromChannels(productionID string, routes []model.ProductionF
 func forumRoleLabel(lang, role string) string {
 	switch role {
 	case model.ForumRoleWFA:
-		return t(lang, "確認待ち（WFA）", "Waiting for approval (WFA)")
+		return tr(lang, "forum.waiting_for_approval_wfa")
 	case model.ForumRoleRetake:
-		return t(lang, "リテイク", "Retake")
+		return tr(lang, "forum.retake")
 	case model.ForumRoleDone:
-		return t(lang, "完了", "Done")
+		return tr(lang, "forum.done")
 	case model.ForumRoleWIP:
-		return t(lang, "作業中（タグのみ）", "In progress (tag only)")
+		return tr(lang, "forum.in_progress_tag_only")
 	}
 	return role
 }
@@ -364,9 +364,9 @@ func renderForumSettingsPage(db *gorm.DB, r *http.Request, lang string, project 
 	var notices strings.Builder
 	switch msg := r.FormValue("msg"); msg {
 	case "forums_created":
-		notices.WriteString(`<div class="notice" role="status">` + esc(t(lang, "フォーラムとタグを作成し、設定を保存しました。", "Created the forums and tags and saved the settings.")) + `</div>`)
+		notices.WriteString(`<div class="notice" role="status">` + esc(tr(lang, "forum.created_the_forums_and_tags_and")) + `</div>`)
 	case "saved":
-		notices.WriteString(`<div class="notice" role="status">` + esc(t(lang, "設定を保存しました。", "Settings saved.")) + `</div>`)
+		notices.WriteString(`<div class="notice" role="status">` + esc(tr(lang, "forum.settings_saved")) + `</div>`)
 	}
 	taskTypes := forumTaskTypeLister(db, productionID)
 	_, statusErr := forumStatusLister(db)
@@ -396,10 +396,10 @@ func renderForumSettingsPage(db *gorm.DB, r *http.Request, lang string, project 
 		forumErr = fmt.Errorf("no Discord bot token or server ID")
 	}
 	if statusErr != nil {
-		notices.WriteString(`<p class="field-help" role="status">` + esc(t(lang, "Kitsuのステータス一覧を取得できませんでした。保存済みのステータス設定はそのまま残ります。", "Could not read the Kitsu status list. Saved status settings are kept.")) + `</p>`)
+		notices.WriteString(`<p class="field-help" role="status">` + esc(tr(lang, "forum.could_not_read_the_kitsu_status")) + `</p>`)
 	}
 	if forumErr != nil {
-		notices.WriteString(`<p class="field-help" role="status">` + esc(t(lang, "Discordのフォーラム一覧を取得できませんでした。Bot設定とサーバーIDを確認してください。保存済みの値はそのまま残ります。", "Could not read the Discord forum list. Check Bot settings and the server ID. Saved values are kept.")) + `</p>`)
+		notices.WriteString(`<p class="field-help" role="status">` + esc(tr(lang, "forum.could_not_read_the_discord_forum")) + `</p>`)
 	}
 	if staleNotice != "" {
 		notices.WriteString(`<p class="field-help" role="status">` + esc(staleNotice) + `</p>`)
@@ -407,7 +407,7 @@ func renderForumSettingsPage(db *gorm.DB, r *http.Request, lang string, project 
 	refetchButton := ""
 	if refetchNeeded {
 		refetchURL := withLang("/bot/admin/refresh-discord-channels?guild="+url.QueryEscape(guildID)+"&back="+url.QueryEscape(r.URL.RequestURI()), r)
-		refetchButton = ` <a class="btn-ghost" href="` + esc(refetchURL) + `">` + esc(t(lang, "チャンネル情報を再取得", "Refresh channel info")) + `</a>`
+		refetchButton = ` <a class="btn-ghost" href="` + esc(refetchURL) + `">` + esc(tr(lang, "forum.refresh_channel_info")) + `</a>`
 	}
 
 	forumOptions := make([][2]string, 0, len(forums))
@@ -426,7 +426,7 @@ func renderForumSettingsPage(db *gorm.DB, r *http.Request, lang string, project 
 			// Creation errors are already written for the operator in Japanese;
 			// the result panel below shows them next to the current state.
 		} else {
-			errorHTML = `<div class="notice notice-error" role="alert"><strong>` + esc(t(lang, "保存できませんでした", "Could not save")) + `</strong>` + forumSaveErrorMarkup(lang, saveErr, forumNames) + `</div>`
+			errorHTML = `<div class="notice notice-error" role="alert"><strong>` + esc(tr(lang, "common.could_not_save")) + `</strong>` + forumSaveErrorMarkup(lang, saveErr, forumNames) + `</div>`
 		}
 	}
 
@@ -457,21 +457,21 @@ func renderForumSettingsPage(db *gorm.DB, r *http.Request, lang string, project 
 	autoCheck := model.GetSetting(db, forumAutoCreateCheckKey(productionID))
 	createButton := ""
 	if hasUnassignedForum || autoCheck != "" {
-		createButton = ` <button type="submit" name="action" value="create_forums" class="btn">` + esc(t(lang, "Botでフォーラムとタグを作成", "Create forums and tags with the Bot")) + `</button>`
+		createButton = ` <button type="submit" name="action" value="create_forums" class="btn">` + esc(tr(lang, "forum.create_forums_and_tags_with_the")) + `</button>`
 	}
 
-	taskTypeTable := `<p class="state-explanation" role="status">` + esc(t(lang, "このプロダクションに割り当て可能なタスクタイプが見つかりませんでした。Kitsu接続とタスクタイプ設定を確認してください。", "No task types were found for this Production. Check the Kitsu connection and task type settings.")) + `</p>`
+	taskTypeTable := `<p class="state-explanation" role="status">` + esc(tr(lang, "forum.no_task_types_were_found_for")) + `</p>`
 	if taskTypeRows.Len() > 0 {
 		taskTypeTable = `<table class="data-table forum-map-table"><tbody>` + taskTypeRows.String() + `</tbody></table>`
 	}
 
 	form := `<form method="post" action="` + esc(withLang("/bot/admin/forum", r)) + `" class="section-stack">` +
 		`<input type="hidden" name="project" value="` + esc(productionID) + `">` +
-		`<section class="section-card glass"><h2>` + esc(t(lang, "タスクタイプ → フォーラム", "Task Type → forum")) + `</h2>` +
-		`<label class="field-label" for="forum-guild">` + esc(t(lang, "DiscordサーバーID", "Discord server ID")) + `</label><input id="forum-guild" name="guild_id" value="` + esc(guildID) + `" autocomplete="off">` +
-		`<p class="field-help">` + esc(t(lang, "保存時に、フォーラムが持つ標準名のタグ（WFA / RETAKE / DONE / WIP）から役割の紐づけを自動で作ります。", "On save, the role mapping is derived automatically from each forum's standard tags (WFA / RETAKE / DONE / WIP).")) + `</p>` +
+		`<section class="section-card glass"><h2>` + esc(tr(lang, "forum.task_type_forum")) + `</h2>` +
+		`<label class="field-label" for="forum-guild">` + esc(tr(lang, "forum.discord_server_id")) + `</label><input id="forum-guild" name="guild_id" value="` + esc(guildID) + `" autocomplete="off">` +
+		`<p class="field-help">` + esc(tr(lang, "forum.on_save_the_role_mapping_is")) + `</p>` +
 		taskTypeTable + `</section>` +
-		`<div class="button-row"><a class="btn-ghost" href="` + esc(withLang("/bot/admin/projects?project="+url.QueryEscape(productionID)+"&tab=notifications", r)) + `">` + esc(t(lang, "通知設定に戻る", "Back to notifications")) + `</a>` + refetchButton + ` <button type="submit" class="btn-ghost">` + esc(t(lang, "保存", "Save")) + `</button>` + createButton + `</div></form>`
+		`<div class="button-row"><a class="btn-ghost" href="` + esc(withLang("/bot/admin/projects?project="+url.QueryEscape(productionID)+"&tab=notifications", r)) + `">` + esc(tr(lang, "forum.back_to_notifications")) + `</a>` + refetchButton + ` <button type="submit" class="btn-ghost">` + esc(tr(lang, "common.save")) + `</button>` + createButton + `</div></form>`
 
 	// The result panel appears after the create button ran (done or failed) and
 	// whenever the connection's automatic creation left a failure mark.
@@ -487,7 +487,7 @@ func renderForumSettingsPage(db *gorm.DB, r *http.Request, lang string, project 
 	}
 
 	body := `<div class="section-stack"><section class="section-card glass"><h2>` + esc(project.Name) + `</h2></section>` + errorHTML + notices.String() + result + form + `</div>`
-	return adminPage(lang, t(lang, "フォーラム通知の設定", "Forum notification settings"), r, body)
+	return adminPage(lang, tr(lang, "forum.forum_notification_settings"), r, body)
 }
 
 // renderForumResultPanel shows what the forum creation produced and the current
@@ -522,7 +522,7 @@ func renderForumResultPanel(lang string, current model.ProductionForumSettings, 
 		return `<span class="status-pill warning">` + esc(no) + `</span>`
 	}
 	var head strings.Builder
-	head.WriteString(`<th scope="col">` + esc(t(lang, "タスクタイプ", "Task Type")) + `</th><th scope="col">` + esc(t(lang, "フォーラム", "Forum")) + `</th>`)
+	head.WriteString(`<th scope="col">` + esc(tr(lang, "forum.task_type")) + `</th><th scope="col">` + esc(tr(lang, "wizard.step_plan")) + `</th>`)
 	for _, role := range forumRoleOptions {
 		head.WriteString(`<th scope="col">` + esc(strings.ToUpper(role)) + `</th>`)
 	}
@@ -530,7 +530,7 @@ func renderForumResultPanel(lang string, current model.ProductionForumSettings, 
 	created, missing := 0, 0
 	for _, row := range rows {
 		route, routed := routeByTaskType[row.id]
-		forumCell := pill(false, "", t(lang, "未作成", "Not created"))
+		forumCell := pill(false, "", tr(lang, "forum.not_created"))
 		if routed && strings.TrimSpace(route.ForumChannelID) != "" {
 			created++
 			name := strings.TrimSpace(route.ForumChannelName)
@@ -549,34 +549,34 @@ func renderForumResultPanel(lang string, current model.ProductionForumSettings, 
 			_, has := tagRoles[route.ForumChannelID+"|"+role]
 			has = has && routed
 			if has {
-				body.WriteString(`<td>` + pill(true, t(lang, "あり", "Yes"), "") + `</td>`)
+				body.WriteString(`<td>` + pill(true, tr(lang, "forum.yes"), "") + `</td>`)
 			} else {
 				body.WriteString(`<td></td>`)
 			}
 		}
 		body.WriteString(`</tr>`)
 	}
-	headline := t(lang, "現在の状態", "Current state")
-	summary := fmt.Sprintf(t(lang, "フォーラムが作成済みのタスクタイプ: %d、未作成: %d", "Task Types with a forum: %d, not created: %d"), created, missing)
+	headline := tr(lang, "forum.current_state")
+	summary := trf(lang, "forum.task_types_with_a_forum_not", created, missing)
 	var failureHTML string
 	switch {
 	case failure != "":
-		headline = t(lang, "作成結果: 失敗あり", "Result: failed")
-		failureHTML = `<div class="notice notice-error" role="alert"><strong>` + esc(t(lang, "失敗した内容", "What failed")) + `</strong><p>` + esc(failure) + `</p></div>`
+		headline = tr(lang, "forum.result_failed")
+		failureHTML = `<div class="notice notice-error" role="alert"><strong>` + esc(tr(lang, "forum.what_failed")) + `</strong><p>` + esc(failure) + `</p></div>`
 	case justCreated:
-		headline = t(lang, "作成結果: 成功", "Result: created")
+		headline = tr(lang, "forum.result_created")
 	}
 	tableHTML := ""
 	if created > 0 {
 		tableHTML = `<div class="table-wrap"><table class="data-table"><thead><tr>` + head.String() + `</tr></thead><tbody>` + body.String() + `</tbody></table></div>`
 	}
-	return `<section class="section-card glass forum-result" id="forum-result"><h2>` + esc(t(lang, "作成結果と現在の状態", "Creation result and current state")) + `</h2>` +
+	return `<section class="section-card glass forum-result" id="forum-result"><h2>` + esc(tr(lang, "forum.creation_result_and_current_state")) + `</h2>` +
 		`<p class="field-help" role="status">` + esc(headline+" — "+summary) + `</p>` + failureHTML + tableHTML + `</section>`
 }
 
 func forumTaskTypeRow(lang, id, name, selected string, forumOptions [][2]string) string {
 	return `<tr><td>` + esc(name) + `<input type="hidden" name="tt_id" value="` + esc(id) + `"><input type="hidden" name="tt_name" value="` + esc(name) + `"></td><td>` +
-		forumSelect("tt_forum", selected, forumOptions, t(lang, "（通知しない）", "(no forum)")) + `</td></tr>`
+		forumSelect("tt_forum", selected, forumOptions, tr(lang, "forum.no_forum")) + `</td></tr>`
 }
 
 // selectedOptionAttr returns the attribute with its leading space, so it can be
@@ -591,8 +591,8 @@ func selectedOptionAttr(selected bool) string {
 // renderForumSettingsLink adds the entry to the forum settings page under the
 // Production's notifications tab.
 func renderForumSettingsLink(db *gorm.DB, r *http.Request, p model.Project, lang string) string {
-	return `<section class="section-card glass"><h2>` + esc(t(lang, "フォーラム通知", "Forum notifications")) + `</h2>` +
-		`<div class="button-row"><a class="btn" href="` + esc(withLang("/bot/admin/forum?project="+url.QueryEscape(p.KitsuProjectID), r)) + `">` + esc(t(lang, "フォーラム設定を開く", "Open forum settings")) + `</a></div></section>`
+	return `<section class="section-card glass"><h2>` + esc(tr(lang, "forum.forum_notifications")) + `</h2>` +
+		`<div class="button-row"><a class="btn" href="` + esc(withLang("/bot/admin/forum?project="+url.QueryEscape(p.KitsuProjectID), r)) + `">` + esc(tr(lang, "forum.open_forum_settings")) + `</a></div></section>`
 }
 
 // forumSaveErrorMarkup words a rejected save in the viewer's language. Internal
@@ -600,7 +600,7 @@ func renderForumSettingsLink(db *gorm.DB, r *http.Request, p model.Project, lang
 func forumSaveErrorMarkup(lang string, err error, forumNames map[string]string) string {
 	var settingsErr *model.ForumSettingsError
 	if !errors.As(err, &settingsErr) {
-		return `<p>` + esc(t(lang, "設定を保存できませんでした。しばらくしてからもう一度お試しください。", "The settings could not be stored. Please try again in a moment.")) + `</p>`
+		return `<p>` + esc(tr(lang, "forum.the_settings_could_not_be_stored")) + `</p>`
 	}
 	var b strings.Builder
 	b.WriteString(`<ul>`)
@@ -631,33 +631,33 @@ func forumProblemText(lang string, problem model.ForumSettingsProblem, forumName
 	}
 	switch problem.Code {
 	case model.ProblemProductionRequired:
-		return t(lang, "プロダクションを特定できません。画面を開き直してください。", "The Production could not be identified. Reopen this page.")
+		return tr(lang, "forum.the_production_could_not_be_identified")
 	case model.ProblemRouteIncomplete:
-		return t(lang, "タスクタイプとフォーラムの組み合わせが不完全です。", "A Task Type / forum pair is incomplete.")
+		return tr(lang, "forum.a_task_type_forum_pair_is")
 	case model.ProblemTaskTypeDuplicate:
-		return t(lang, "同じタスクタイプが複数回設定されています: ", "The same Task Type is set more than once: ") + arg(0)
+		return tr(lang, "forum.the_same_task_type_is_set") + arg(0)
 	case model.ProblemStatusNoRole:
-		return t(lang, "役割が正しくないステータスがあります: ", "A status has no valid role: ") + arg(0)
+		return tr(lang, "forum.a_status_has_no_valid_role") + arg(0)
 	case model.ProblemStatusDuplicate:
-		return t(lang, "同じステータスが複数回設定されています: ", "The same status is set more than once: ") + arg(0)
+		return tr(lang, "forum.the_same_status_is_set_more") + arg(0)
 	case model.ProblemTagUnroutedForum:
-		return t(lang, "どのタスクタイプにも使われていないフォーラムのタグが設定されています: ", "Tags are set for a forum no Task Type uses: ") + forumLabel(0)
+		return tr(lang, "forum.tags_are_set_for_a_forum") + forumLabel(0)
 	case model.ProblemTagInvalid:
-		return t(lang, "タグの設定が正しくありません（フォーラム: ", "A tag setting is not valid (forum: ") + forumLabel(0) + t(lang, "）。", ").")
+		return tr(lang, "forum.a_tag_setting_is_not_valid") + forumLabel(0) + tr(lang, "forum.text_3")
 	case model.ProblemTagRoleDuplicate:
-		return t(lang, "同じ役割のタグが複数あります（フォーラム: ", "A role has more than one tag (forum: ") + forumLabel(0) + t(lang, "、役割: ", ", role: ") + forumRoleLabel(lang, arg(1)) + t(lang, "）。", ").")
+		return tr(lang, "forum.a_role_has_more_than_one") + forumLabel(0) + tr(lang, "forum.role") + forumRoleLabel(lang, arg(1)) + tr(lang, "forum.text_3")
 	case model.ProblemTagReused:
-		return t(lang, "1つのタグが複数の役割に使われています（フォーラム: ", "One tag is used for more than one role (forum: ") + forumLabel(0) + t(lang, "）。", ").")
+		return tr(lang, "forum.one_tag_is_used_for_more") + forumLabel(0) + tr(lang, "forum.text_3")
 	case model.ProblemGuildRequired:
-		return t(lang, "フォーラム方式にするには、DiscordサーバーIDが必要です。", "Forum mode needs the Discord server ID.")
+		return tr(lang, "forum.forum_mode_needs_the_discord_server")
 	case model.ProblemRoutesRequired:
-		return t(lang, "フォーラム方式にするには、フォーラムを選んだタスクタイプが1つ以上必要です。", "Forum mode needs at least one Task Type with a forum.")
+		return tr(lang, "forum.forum_mode_needs_at_least_one")
 	case model.ProblemRoleStatusMissing:
-		return t(lang, "役割「", "No Kitsu status is assigned to the role \"") + forumRoleLabel(lang, arg(0)) + t(lang, "」に割り当てるステータスがありません。", "\".")
+		return tr(lang, "forum.no_kitsu_status_is_assigned_to") + forumRoleLabel(lang, arg(0)) + tr(lang, "forum.text")
 	case model.ProblemForumTagMissing:
-		return t(lang, "フォーラム「", "Forum \"") + forumLabel(0) + t(lang, "」に、役割「", "\" has no tag for the role \"") + forumRoleLabel(lang, arg(1)) + t(lang, "」のタグがありません。", "\".")
+		return tr(lang, "forum.forum") + forumLabel(0) + tr(lang, "forum.has_no_tag_for_the_role") + forumRoleLabel(lang, arg(1)) + tr(lang, "forum.text_2")
 	case model.ProblemForumListUnavailable:
-		return t(lang, "タグの名前から紐づけを作るにはDiscordのフォーラム一覧が必要です。Bot設定とサーバーIDを確認し、接続できてから保存してください。", "Deriving the tag mapping from the tag names needs the Discord forum list. Check the Bot settings and the server ID, then save once Discord is reachable.")
+		return tr(lang, "forum.deriving_the_tag_mapping_from_the")
 	}
-	return t(lang, "設定に問題があります。", "There is a problem with the settings.")
+	return tr(lang, "forum.there_is_a_problem_with_the")
 }

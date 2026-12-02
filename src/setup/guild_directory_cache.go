@@ -397,7 +397,7 @@ func guildNoticeMarkup(notice string) string {
 // page that shows a stale member or role list.
 func guildDirectoryStaleNoticeText(lang string, rateLimited bool) string {
 	if rateLimited {
-		return t(lang, "Discordの制限中のため、少し古いメンバー・ロール情報を表示しています。", "Discord is rate limiting the requests, so the member and role information shown is slightly old.")
+		return tr(lang, "discord_cache.discord_is_rate_limiting_the_requests_2")
 	}
-	return t(lang, "メンバー・ロール情報を再取得できなかったため、少し古い情報を表示しています。", "The member and role information could not be refreshed, so slightly old data is shown.")
+	return tr(lang, "discord_cache.the_member_and_role_information_could")
 }

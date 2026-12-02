@@ -84,33 +84,33 @@ func iaStatus(db *gorm.DB, project model.Project, lang string) (string, string, 
 		return "neutral", "Disconnected", "This Production is not connected to KitsuSync yet. Notifications are unavailable."
 	}
 	if project.ReadOnlyPreview {
-		return "neutral", t(lang, "未接続", "Not connected"), t(lang, "このプロダクションはまだKitsuSyncに接続されていません。通知は利用できません。", "This Production is not connected to KitsuSync yet. Notifications are unavailable.")
+		return "neutral", tr(lang, "ia.not_connected"), tr(lang, "ia.this_production_is_not_connected_to")
 	}
 	if project.ValidationOnly {
-		return "warning", t(lang, "検証専用", "Validation only"), t(lang, "実データの表示確認用です。Discordサーバーは未接続で、通知は利用できません。", "Read-only Kitsu data for validation. No Discord server is connected and notifications are unavailable.")
+		return "warning", tr(lang, "ia.validation_only"), tr(lang, "ia.read_only_kitsu_data_for_validation")
 	}
 	settings, hasForum, err := model.LoadProductionForumSettings(db, project.KitsuProjectID)
 	if err != nil {
-		return "bad", t(lang, "要確認", "Needs review"), t(lang, "フォーラム設定の読み込みに失敗しました。内容を確認してから修正してください。", "Forum settings could not be loaded. Review the details before changing them.")
+		return "bad", tr(lang, "status.needs_review"), tr(lang, "ia.forum_settings_could_not_be_loaded")
 	}
 	if !hasForum || len(settings.Routes) == 0 {
-		return "bad", t(lang, "未設定", "Incomplete"), t(lang, "フォーラム設定がありません。フォーラム設定でタスクタイプごとのフォーラムを設定してください。", "No forum settings found. Configure per-task-type forums in the forum settings.")
+		return "bad", tr(lang, "status.incomplete"), tr(lang, "ia.no_forum_settings_found_configure_per")
 	}
-	return "ok", t(lang, "有効", "Active"), t(lang, "フォーラム通知の設定が有効です。", "Forum notification settings are active.")
+	return "ok", tr(lang, "status.active"), tr(lang, "ia.forum_notification_settings_are_active")
 }
 
 func iaReadiness(db *gorm.DB, lang string) (string, string, string) {
 	r := sharedBotRuntimeReadiness(db, model.GetSetting(db, "kitsu.hostname"), storedRuntimeDiscordBotToken(db))
 	if r.OverallReady {
-		return "ok", t(lang, "接続済み", "Connected"), t(lang, "KitsuとDiscordの接続を利用できます。", "Kitsu and Discord are ready to use.")
+		return "ok", tr(lang, "wizard.connected"), tr(lang, "ia.kitsu_and_discord_are_ready_to")
 	}
 	if !r.KitsuConfigured {
-		return "bad", t(lang, "対応が必要", "Action required"), t(lang, "Kitsu接続を設定してください。", "Complete Kitsu connection setup.")
+		return "bad", tr(lang, "status.action_required"), tr(lang, "ia.complete_kitsu_connection_setup")
 	}
 	if !r.DiscordConfigured {
-		return "bad", t(lang, "対応が必要", "Action required"), t(lang, "Bot接続を設定してください。", "Complete Bot Connection setup.")
+		return "bad", tr(lang, "status.action_required"), tr(lang, "ia.complete_bot_connection_setup")
 	}
-	return "warn", tr(lang, "status.action_required"), t(lang, "プロダクションの接続を設定すると通知を利用できます。", "Connect at least one Production before notifications can be used.")
+	return "warn", tr(lang, "status.action_required"), tr(lang, "ia.connect_at_least_one_production_before")
 }
 
 type readinessView struct {
@@ -128,38 +128,38 @@ func readinessViewFor(lang string, r *http.Request, readiness SharedBotRuntimeRe
 	switch readiness.State {
 	case ReadinessSetupRequired:
 		view.Class = "danger"
-		view.Label = t(lang, "未設定", "Not set")
-		view.Hint = t(lang, "Kitsu接続を設定してください。", "Configure the Kitsu connection before continuing.")
+		view.Label = tr(lang, "common.not_set")
+		view.Hint = tr(lang, "ia.configure_the_kitsu_connection_before_continuing")
 		view.ActionURL = withLang("/bot/admin/bot", r)
 		view.ActionLabel = tr(lang, "wizard.open_kitsu")
 	case ReadinessBotSetupRequired:
 		view.Class = "danger"
-		view.Label = t(lang, "未設定", "Not set")
-		view.Hint = t(lang, "Discord Botを設定してください。", "Configure the Discord Bot before continuing.")
+		view.Label = tr(lang, "common.not_set")
+		view.Hint = tr(lang, "ia.configure_the_discord_bot_before_continuing")
 		view.ActionURL = withLang("/bot/admin/bot", r)
-		view.ActionLabel = t(lang, "接続設定", "Connection settings")
+		view.ActionLabel = tr(lang, "common.connection_settings")
 	case ReadinessProductionRequired:
-		view.Label = t(lang, "利用不可", "Unavailable")
-		view.Hint = t(lang, "通知可能なプロダクションがありません。", "No Production is currently available for notifications.")
+		view.Label = tr(lang, "wizard.unavailable")
+		view.Hint = tr(lang, "ia.no_production_is_currently_available_for")
 		view.ActionURL = withLang("/bot/setup", r)
 		view.ActionLabel = tr(lang, "ia.new_connection")
 	case ReadinessRoutingRequired:
-		view.Label = t(lang, "対応が必要です", "Action required")
-		view.Hint = t(lang, "通知先設定を確認してください。", "Review the notification destination settings.")
+		view.Label = tr(lang, "status.action_required")
+		view.Hint = tr(lang, "ia.review_the_notification_destination_settings")
 		view.ActionURL = withLang("/bot/admin/projects", r)
 		view.ActionLabel = tr(lang, "ia.production_list")
 	case ReadinessReady:
 		view.Class = "success"
-		view.Label = t(lang, "利用可能", "Available")
-		view.Hint = t(lang, "通知を利用できます。", "Notifications are available.")
+		view.Label = tr(lang, "wizard.available")
+		view.Hint = tr(lang, "ia.notifications_are_available")
 	}
 	if readiness.OverallReady {
-		view.Notification = t(lang, "利用可能", "Available")
+		view.Notification = tr(lang, "wizard.available")
 		view.NotificationClass = "success"
 	} else if readiness.State == ReadinessRoutingRequired {
-		view.Notification = t(lang, "対応が必要です", "Action required")
+		view.Notification = tr(lang, "status.action_required")
 	} else {
-		view.Notification = t(lang, "利用不可", "Unavailable")
+		view.Notification = tr(lang, "wizard.unavailable")
 	}
 	return view
 }
@@ -193,11 +193,11 @@ func dashboardStatusRow(label, class, value string) string {
 
 func dashboardProblemAction(r *http.Request, p model.Project, lang, hint string) (string, string) {
 	path := "/bot/admin/projects?project=" + url.QueryEscape(p.KitsuProjectID) + "&tab=notifications"
-	label := t(lang, "通知設定を確認", "Review notification settings")
+	label := tr(lang, "dashboard.review_notification_settings")
 	lower := strings.ToLower(hint)
 	if strings.Contains(lower, "participant") || strings.Contains(lower, "reviewer") || strings.Contains(lower, "checker") {
 		path = "/bot/admin/projects?project=" + url.QueryEscape(p.KitsuProjectID) + "&tab=notifications#wfa-recipients"
-		label = t(lang, "WFA通知先を確認", "Review WFA recipients")
+		label = tr(lang, "dashboard.review_wfa_recipients")
 	}
 	return withLang(path, r), label
 }
@@ -225,7 +225,7 @@ func renderIADashboardWithRuntime(w http.ResponseWriter, r *http.Request, db *go
 		}
 	}
 	if attentionRows.Len() == 0 {
-		attentionRows.WriteString(`<li class="muted">` + esc(t(lang, "対応が必要なプロダクションはありません。", "No Productions need attention.")) + `</li>`)
+		attentionRows.WriteString(`<li class="muted">` + esc(tr(lang, "dashboard.no_productions_need_attention")) + `</li>`)
 	}
 	failureCount := 0
 	cutoff := time.Now().Add(-24 * time.Hour)
@@ -249,9 +249,9 @@ func renderIADashboardWithRuntime(w http.ResponseWriter, r *http.Request, db *go
 		}
 	}
 	body := `<div class="section-stack dashboard-page">` +
-		`<section class="dashboard-intro"><div><h1>` + esc(tr(lang, "ia.dashboard")) + `</h1><p class="hint">` + esc(t(lang, "KitsuSyncの接続状態と、対応が必要な項目を確認できます。", "Review KitsuSync connection state and items that need attention.")) + `</p></div><div class="button-row"><a class="btn-ghost" href="` + esc(withLang("/bot/admin", r)) + `">` + esc(t(lang, "状態を更新", "Refresh status")) + `</a></div></section>` +
-		`<section class="dashboard-summary-grid" aria-label="` + esc(t(lang, "概要", "Summary")) + `">` + dashboardProductionMetric(lang, productionCounts) + `<div class="metric-card"><div class="metric-label">` + esc(t(lang, "対応が必要", "Needs attention")) + `</div><div class="metric-value">` + fmt.Sprint(attentionCount) + `</div><p class="field-help">` + esc(t(lang, "安全に通知できる状態かを確認してください。", "Review before notifications can be safely delivered.")) + `</p></div><div class="metric-card"><div class="metric-label">` + esc(t(lang, "直近24時間の通知失敗", "Notification failures, last 24 hours")) + `</div><div class="metric-value">` + fmt.Sprint(failureCount) + `</div><p class="field-help">` + esc(t(lang, "記録された失敗イベント", "Recorded failure events")) + `</p></div><div class="metric-card"><div class="metric-label">` + esc(t(lang, "通知状態", "Notification status")) + `</div><div class="metric-value"><span class="status-pill ` + readinessClass + `">` + esc(readinessLabel) + `</span></div><p class="field-help" role="status">` + esc(readinessHint) + `</p></div></section>` +
-		`<section class="section-card glass dashboard-queue" aria-labelledby="dashboard-attention"><div class="page-heading"><div><h2 id="dashboard-attention">` + esc(t(lang, "対応が必要なプロダクション", "Productions needing attention")) + `</h2></div><span class="status-pill ` + map[bool]string{true: "bad", false: "ok"}[attentionCount > 0] + `">` + fmt.Sprint(attentionCount) + `</span></div><ul class="list-tight">` + attentionRows.String() + `</ul></section>` +
+		`<section class="dashboard-intro"><div><h1>` + esc(tr(lang, "ia.dashboard")) + `</h1><p class="hint">` + esc(tr(lang, "dashboard.review_kitsusync_connection_state_and_items")) + `</p></div><div class="button-row"><a class="btn-ghost" href="` + esc(withLang("/bot/admin", r)) + `">` + esc(tr(lang, "common.refresh_status")) + `</a></div></section>` +
+		`<section class="dashboard-summary-grid" aria-label="` + esc(tr(lang, "dashboard.summary")) + `">` + dashboardProductionMetric(lang, productionCounts) + `<div class="metric-card"><div class="metric-label">` + esc(tr(lang, "dashboard.needs_attention")) + `</div><div class="metric-value">` + fmt.Sprint(attentionCount) + `</div><p class="field-help">` + esc(tr(lang, "dashboard.review_before_notifications_can_be_safely")) + `</p></div><div class="metric-card"><div class="metric-label">` + esc(tr(lang, "dashboard.notification_failures_last_24_hours")) + `</div><div class="metric-value">` + fmt.Sprint(failureCount) + `</div><p class="field-help">` + esc(tr(lang, "dashboard.recorded_failure_events")) + `</p></div><div class="metric-card"><div class="metric-label">` + esc(tr(lang, "dashboard.notification_status")) + `</div><div class="metric-value"><span class="status-pill ` + readinessClass + `">` + esc(readinessLabel) + `</span></div><p class="field-help" role="status">` + esc(readinessHint) + `</p></div></section>` +
+		`<section class="section-card glass dashboard-queue" aria-labelledby="dashboard-attention"><div class="page-heading"><div><h2 id="dashboard-attention">` + esc(tr(lang, "dashboard.productions_needing_attention")) + `</h2></div><span class="status-pill ` + map[bool]string{true: "bad", false: "ok"}[attentionCount > 0] + `">` + fmt.Sprint(attentionCount) + `</span></div><ul class="list-tight">` + attentionRows.String() + `</ul></section>` +
 		dashboardAction +
 		dashboardMenu +
 		`</div>`
@@ -382,21 +382,21 @@ func dashboardAuditSummaryCanonical(lang string, db *gorm.DB) (string, string, s
 	count := model.CountAuditLogs(db)
 	healthLabel, healthClass := dashboardAuditHealthLabel(lang, model.RecentAuditHealth(db, time.Now()))
 	if count == 0 {
-		return t(lang, "記録なし", "No records"), healthLabel, "muted", healthClass
+		return tr(lang, "dashboard.no_records"), healthLabel, "muted", healthClass
 	}
-	return fmt.Sprintf(t(lang, "%d件の記録", "%d records"), count), healthLabel, "ok", healthClass
+	return trf(lang, "dashboard.records", count), healthLabel, "ok", healthClass
 }
 
 func dashboardAuditHealthLabel(lang string, health model.AuditHealth) (string, string) {
 	switch health {
 	case model.AuditHealthAbnormal:
-		return t(lang, "異常", "Abnormal"), "bad"
+		return tr(lang, "dashboard.abnormal"), "bad"
 	case model.AuditHealthNeedsReview:
-		return t(lang, "要確認", "Needs review"), "warn"
+		return tr(lang, "status.needs_review"), "warn"
 	case model.AuditHealthNormal:
-		return t(lang, "正常", "Normal"), "ok"
+		return tr(lang, "dashboard.normal"), "ok"
 	default:
-		return t(lang, "記録なし", "No records"), "muted"
+		return tr(lang, "dashboard.no_records"), "muted"
 	}
 }
 
@@ -436,12 +436,12 @@ func renderIAProductionList(w http.ResponseWriter, r *http.Request, db *gorm.DB,
 	for _, p := range projects {
 		class, label := productionConnectionStatus(p, lang)
 		_, _, hint := iaStatus(db, p, lang)
-		rows.WriteString(fmt.Sprintf(`<article class="section-card glass production-list-item"><div><h2>%s</h2><p class="field-help">%s</p></div><div class="production-list-state"><span class="status-pill %s">%s</span><span class="field-help">%s</span></div><a class="btn-ghost production-list-link" href="%s"><span class="production-list-open">%s</span></a></article>`, esc(p.Name), esc(t(lang, "現在の状態", "Current state")), class, esc(label), esc(hint), esc(withLang("/bot/admin/projects?project="+url.QueryEscape(p.KitsuProjectID), r)), esc(t(lang, "プロダクションを開く", "Open Production"))))
+		rows.WriteString(fmt.Sprintf(`<article class="section-card glass production-list-item"><div><h2>%s</h2><p class="field-help">%s</p></div><div class="production-list-state"><span class="status-pill %s">%s</span><span class="field-help">%s</span></div><a class="btn-ghost production-list-link" href="%s"><span class="production-list-open">%s</span></a></article>`, esc(p.Name), esc(tr(lang, "forum.current_state")), class, esc(label), esc(hint), esc(withLang("/bot/admin/projects?project="+url.QueryEscape(p.KitsuProjectID), r)), esc(tr(lang, "wizard.open_production"))))
 	}
 	if rows.Len() == 0 {
-		rows.WriteString(emptyState("-", t(lang, "プロダクションがありません", "No Productions"), t(lang, "新しいプロダクションを接続してください。", "Connect a new Production.")))
+		rows.WriteString(emptyState("-", tr(lang, "production.no_productions"), tr(lang, "production.connect_a_new_production")))
 	}
-	body := `<div class="section-stack"><p class="production-list-intro">` + esc(t(lang, "設定はプロダクションを選択した後に表示します", "Settings appear after you select a Production")) + `</p>` + productionListConnectionSummary(lang, productionConnectionCounts(projects)) + `<div class="production-list" aria-label="` + esc(t(lang, "プロダクション一覧", "Production list")) + `">` + rows.String() + `</div></div>`
+	body := `<div class="section-stack"><p class="production-list-intro">` + esc(tr(lang, "production.settings_appear_after_you_select_a")) + `</p>` + productionListConnectionSummary(lang, productionConnectionCounts(projects)) + `<div class="production-list" aria-label="` + esc(tr(lang, "ia.production_list")) + `">` + rows.String() + `</div></div>`
 	body = strings.Replace(body, rows.String(), simplifyProductionListRows(rows.String()), 1)
 	fmt.Fprint(w, adminPage(lang, tr(lang, "ia.production_list"), r, body))
 }
@@ -478,19 +478,19 @@ func removeElementWithClass(body, open, close string) string {
 
 func iaActivityAction(lang string, log model.AuditLog) string {
 	if log.DiscordMsgID != "" {
-		return t(lang, "通知送信", "Notification sent")
+		return tr(lang, "ia.notification_sent")
 	}
 	combined := strings.ToLower(log.EntityName + " " + log.OldStatus + " " + log.NewStatus)
 	if strings.Contains(combined, "pause") {
-		return t(lang, "通知一時停止", "Notifications paused")
+		return tr(lang, "ia.notifications_paused")
 	}
 	if strings.Contains(combined, "resume") {
-		return t(lang, "通知再開", "Notifications resumed")
+		return tr(lang, "ia.notifications_resumed")
 	}
 	if !log.Success {
-		return t(lang, "復旧確認", "Recovery review")
+		return tr(lang, "ia.recovery_review")
 	}
-	return t(lang, "設定変更", "Configuration changed")
+	return tr(lang, "ia.configuration_changed")
 }
 
 func auditActorLabel(lang string, log model.AuditLog) string {
@@ -500,9 +500,9 @@ func auditActorLabel(lang string, log model.AuditLog) string {
 			return log.ActorName
 		}
 	case model.AuditActorSystem:
-		return t(lang, "システム", "System")
+		return tr(lang, "audit.system")
 	}
-	return t(lang, "不明", "Unknown")
+	return tr(lang, "copy.unknown")
 }
 
 func renderIASelectedProduction(w http.ResponseWriter, r *http.Request, db *gorm.DB, p model.Project, fallbackGuildID string, botTokens ...string) {
@@ -515,7 +515,7 @@ func renderIASelectedProduction(w http.ResponseWriter, r *http.Request, db *gorm
 	tab := selectedProductionTab(requestedTab)
 	legacySection := legacyProductionSection(requestedTab)
 	class, label, hint := iaStatus(db, p, lang)
-	headerClass, headerLabel := "success", t(lang, "接続済み", "Connected")
+	headerClass, headerLabel := "success", tr(lang, "wizard.connected")
 	if p.ValidationOnly {
 		headerClass, headerLabel = "warning", label
 	}
@@ -554,18 +554,18 @@ func renderProductionContext(p model.Project, lang string, r *http.Request, tab,
 			label = tr(lang, item.key)
 		}
 		if item.id == "team" {
-			label = t(lang, "チーム", "Team")
+			label = tr(lang, "production.team")
 		}
 		if item.id == "settings" {
-			label = t(lang, "設定", "Settings")
+			label = tr(lang, "production.settings")
 		}
 		tabLinks.WriteString(`<a id="tab-` + esc(item.id) + `" role="tab" aria-selected="` + selectedAttr + `" aria-controls="panel-` + esc(item.id) + `" class="section-link` + map[bool]string{true: " active", false: ""}[selected] + `" href="` + esc(link) + `" tabindex="` + map[bool]string{true: "0", false: "-1"}[selected] + `">` + esc(label) + `</a>`)
 	}
-	return renderProductionIdentity(p, lang, headerClass, headerLabel) + `<nav class="section-nav production-tabs" role="tablist" aria-label="` + esc(t(lang, "プロダクションのセクション", "Production sections")) + `">` + tabLinks.String() + `</nav>`
+	return renderProductionIdentity(p, lang, headerClass, headerLabel) + `<nav class="section-nav production-tabs" role="tablist" aria-label="` + esc(tr(lang, "production.production_sections")) + `">` + tabLinks.String() + `</nav>`
 }
 
 func renderProductionIdentity(p model.Project, lang, headerClass, headerLabel string) string {
-	return `<div class="production-identity"><div><div class="eyebrow">` + esc(t(lang, "プロダクション", "Production")) + `</div><h1>` + esc(p.Name) + `</h1></div><span class="status-pill ` + esc(headerClass) + `" role="status">` + esc(headerLabel) + `</span></div>`
+	return `<div class="production-identity"><div><div class="eyebrow">` + esc(tr(lang, "wizard.production_label")) + `</div><h1>` + esc(p.Name) + `</h1></div><span class="status-pill ` + esc(headerClass) + `" role="status">` + esc(headerLabel) + `</span></div>`
 }
 
 func renderStorageSettingsFeedback(r *http.Request, lang string) string {
@@ -574,11 +574,11 @@ func renderStorageSettingsFeedback(r *http.Request, lang string) string {
 	}
 	switch {
 	case r.URL.Query().Get("drive_saved") == "1":
-		return `<div class="notice notice-success" role="status">` + esc(t(lang, "保存しました。", "Saved.")) + `</div>`
+		return `<div class="notice notice-success" role="status">` + esc(tr(lang, "admin.saved")) + `</div>`
 	case r.URL.Query().Get("drive_error") == "save":
-		return `<div class="notice notice-error" role="alert">` + esc(t(lang, "Drive設定を保存できませんでした。プロダクションを確認して、もう一度お試しください。", "Drive settings could not be saved. Verify the Production and try again.")) + `</div>`
+		return `<div class="notice notice-error" role="alert">` + esc(tr(lang, "storage.drive_settings_could_not_be_saved")) + `</div>`
 	case r.URL.Query().Get("drive_error") == "readback":
-		return `<div class="notice notice-error" role="alert">` + esc(t(lang, "Drive設定の保存結果を確認できませんでした。もう一度お試しください。", "Drive settings were not confirmed after saving. Please try again.")) + `</div>`
+		return `<div class="notice notice-error" role="alert">` + esc(tr(lang, "storage.drive_settings_were_not_confirmed_after")) + `</div>`
 	default:
 		return ""
 	}
@@ -632,10 +632,10 @@ func renderSelectedProductionPanel(db *gorm.DB, r *http.Request, p model.Project
 	switch tab {
 	case "notifications":
 		if p.ReadOnlyPreview {
-			return `<section class="section-card glass"><h2>` + esc(tr(lang, "ia.notifications")) + `</h2><dl class="status-list">` + statusSummaryRow(t(lang, "notification_state", "Notification state"), "blocked", t(lang, "unavailable", "Unavailable"), t(lang, "このプロダクションはKitsuSyncに接続されていないため、通知は利用できません。", "Notifications are unavailable because this Production is not connected to KitsuSync."), "") + `</dl></section>`
+			return `<section class="section-card glass"><h2>` + esc(tr(lang, "ia.notifications")) + `</h2><dl class="status-list">` + statusSummaryRow(tr(lang, "production.notification_state"), "blocked", tr(lang, "wizard.unavailable"), tr(lang, "production.notifications_are_unavailable_because_this_produ"), "") + `</dl></section>`
 		}
 		if p.ValidationOnly {
-			return `<section class="section-card glass"><h2>` + esc(tr(lang, "ia.notifications")) + `</h2><dl class="status-list">` + statusSummaryRow(t(lang, "通知状態", "Notification state"), "blocked", t(lang, "利用できません", "Unavailable"), t(lang, "検証専用のプロダクションではDiscordサーバーが未接続のため、通知は利用できません。", "Notifications are unavailable because this validation-only Production has no Discord server connected."), "") + `</dl></section>`
+			return `<section class="section-card glass"><h2>` + esc(tr(lang, "ia.notifications")) + `</h2><dl class="status-list">` + statusSummaryRow(tr(lang, "production.notification_state_2"), "blocked", tr(lang, "wizard.unavailable"), tr(lang, "production.notifications_are_unavailable_because_this_valid"), "") + `</dl></section>`
 		}
 		notifications := renderSelectedProductionNotifications(db, r, p, lang, class, label, hint, botTokens...)
 		// While the WFA recipients are being edited, only that section is shown.
@@ -653,16 +653,16 @@ func renderSelectedProductionPanel(db *gorm.DB, r *http.Request, p model.Project
 }
 
 func renderCurrentProductionOverview(db *gorm.DB, r *http.Request, p model.Project, lang, statusClass, statusLabel, statusHint string) string {
-	productionStateClass, productionState := "success", t(lang, "接続済み", "Connected")
+	productionStateClass, productionState := "success", tr(lang, "wizard.connected")
 	if p.ValidationOnly {
-		productionStateClass, productionState = "warning", t(lang, "検証専用", "Validation only")
+		productionStateClass, productionState = "warning", tr(lang, "ia.validation_only")
 	}
 	if p.ReadOnlyPreview {
-		productionStateClass, productionState = "neutral", t(lang, "未接続", "Disconnected")
+		productionStateClass, productionState = "neutral", tr(lang, "production.unconnected.status")
 	}
-	discordClass, discordState := "neutral", t(lang, "未接続", "Not connected")
+	discordClass, discordState := "neutral", tr(lang, "ia.not_connected")
 	if strings.TrimSpace(p.DiscordGuildID) != "" {
-		discordClass, discordState = "success", t(lang, "接続済み", "Connected")
+		discordClass, discordState = "success", tr(lang, "wizard.connected")
 	}
 	if statusClass == "ok" {
 		statusClass = "success"
@@ -671,12 +671,12 @@ func renderCurrentProductionOverview(db *gorm.DB, r *http.Request, p model.Proje
 		statusClass = "danger"
 	}
 	if strings.TrimSpace(statusLabel) == "" {
-		statusLabel = t(lang, "未設定", "Not configured")
+		statusLabel = tr(lang, "wizard.not_configured")
 	}
-	statusRows := statusSummaryRow(t(lang, "プロダクション接続", "Production connection"), productionStateClass, productionState, "", "") +
-		statusSummaryRow(t(lang, "Discordリソース", "Discord resources"), discordClass, discordState, "", "") +
-		statusSummaryRow(t(lang, "通知ルーティング", "Notification routing"), statusClass, statusLabel, statusHint, "")
-	statusSection := `<section class="production-settings-section production-detail-surface production-overview-status"><h2 class="production-detail-section-title">` + esc(t(lang, "状態", "Status")) + `</h2><dl class="status-list production-status-list">` + statusRows + `</dl></section>`
+	statusRows := statusSummaryRow(tr(lang, "ia.production_connection"), productionStateClass, productionState, "", "") +
+		statusSummaryRow(tr(lang, "production.discord_resources"), discordClass, discordState, "", "") +
+		statusSummaryRow(tr(lang, "production_routing.current_editor"), statusClass, statusLabel, statusHint, "")
+	statusSection := `<section class="production-settings-section production-detail-surface production-overview-status"><h2 class="production-detail-section-title">` + esc(tr(lang, "production_routing.status")) + `</h2><dl class="status-list production-status-list">` + statusRows + `</dl></section>`
 	issues := make([]productionOverviewIssue, 0, 4)
 	issueIndex := map[string]int{}
 	addIssue := func(cause, tab string) {
@@ -708,7 +708,7 @@ func renderCurrentProductionOverview(db *gorm.DB, r *http.Request, p model.Proje
 	}
 	discordMissing := !p.ValidationOnly && strings.TrimSpace(p.DiscordGuildID) == ""
 	if discordMissing {
-		addIssue(t(lang, "Discordリソースが接続されていません。", "Discord resources are not connected."), "settings")
+		addIssue(tr(lang, "production.discord_resources_are_not_connected"), "settings")
 	}
 	var issueContent strings.Builder
 	if len(issues) > 0 {
@@ -729,9 +729,9 @@ func renderCurrentProductionOverview(db *gorm.DB, r *http.Request, p model.Proje
 		}
 		issueContent.WriteString(`</ul>`)
 	} else {
-		issueContent.WriteString(`<div class="production-detail-state-row production-issue-empty" role="status">` + esc(t(lang, "現在の問題はありません。", "No current issues.")) + `</div>`)
+		issueContent.WriteString(`<div class="production-detail-state-row production-issue-empty" role="status">` + esc(tr(lang, "production.no_current_issues")) + `</div>`)
 	}
-	issuesSection := `<section class="production-settings-section production-detail-surface production-current-issues"><h2 class="production-detail-section-title">` + esc(t(lang, "現在の問題", "Current issues")) + `</h2>` + issueContent.String() + `</section>`
+	issuesSection := `<section class="production-settings-section production-detail-surface production-current-issues"><h2 class="production-detail-section-title">` + esc(tr(lang, "production.current_issues")) + `</h2>` + issueContent.String() + `</section>`
 	return `<div class="section-stack production-overview">` + statusSection + issuesSection + renderSelectedProductionActivity(db, p, lang, r) + `</div>`
 }
 
@@ -744,11 +744,11 @@ type productionOverviewIssue struct {
 func overviewIssueActionLabel(lang, tab string) string {
 	switch tab {
 	case "team":
-		return t(lang, "チームを確認", "Review Team")
+		return tr(lang, "ia.review_team")
 	case "settings":
-		return t(lang, "設定を確認", "Review Settings")
+		return tr(lang, "ia.review_settings")
 	default:
-		return t(lang, "通知を確認", "Review notifications")
+		return tr(lang, "ia.review_notifications")
 	}
 }
 
@@ -766,19 +766,19 @@ func renderCurrentProductionSettings(db *gorm.DB, r *http.Request, p model.Proje
 }
 
 func renderCurrentProductionStorage(r *http.Request, p model.Project, lang string) string {
-	storageBody := `<p class="hint">` + esc(t(lang, "このプロダクションの保存先とリンクを管理します。", "Manage storage destinations and links for this Production.")) + `</p>`
+	storageBody := `<p class="hint">` + esc(tr(lang, "storage.manage_storage_destinations_and_links_for")) + `</p>`
 	if p.ValidationOnly || p.ReadOnlyPreview {
-		storageBody = `<p class="field-help" role="status">` + esc(t(lang, "検証専用のプロダクションではストレージ設定を変更できません。", "Storage settings are read-only for validation-only Productions.")) + `</p>`
+		storageBody = `<p class="field-help" role="status">` + esc(tr(lang, "storage.storage_settings_are_read_only_for")) + `</p>`
 	} else {
-		storageBody += `<form method="POST" action="` + esc(withLang("/bot/admin/drive", r)) + `" class="form-stack drive-storage-form production-storage-form"><input type="hidden" name="kitsu_project_id" value="` + esc(p.KitsuProjectID) + `"><label class="production-storage-field" for="storage-url">` + esc(t(lang, "保存先リンク", "Storage link")) + `</label><div class="production-storage-control-row"><input id="storage-url" type="url" name="storage_url" value="` + esc(p.StorageURL) + `"><div class="button-row production-storage-actions"><button class="btn" type="submit" data-drive-save disabled>` + esc(t(lang, "保存", "Save")) + `</button></div></div></form><script>(function(){var form=document.querySelector('.drive-storage-form'),input=form&&form.querySelector('#storage-url'),button=form&&form.querySelector('[data-drive-save]');if(!form||!input||!button)return;var original=input.value;var sync=function(){button.disabled=input.value===original};input.addEventListener('input',sync);input.addEventListener('change',sync);sync();form.addEventListener('submit',function(){button.disabled=true;button.setAttribute('aria-busy','true');button.textContent='` + esc(t(lang, "保存中...", "Saving...")) + `';});}());</script>`
+		storageBody += `<form method="POST" action="` + esc(withLang("/bot/admin/drive", r)) + `" class="form-stack drive-storage-form production-storage-form"><input type="hidden" name="kitsu_project_id" value="` + esc(p.KitsuProjectID) + `"><label class="production-storage-field" for="storage-url">` + esc(tr(lang, "storage.storage_link")) + `</label><div class="production-storage-control-row"><input id="storage-url" type="url" name="storage_url" value="` + esc(p.StorageURL) + `"><div class="button-row production-storage-actions"><button class="btn" type="submit" data-drive-save disabled>` + esc(tr(lang, "common.save")) + `</button></div></div></form><script>(function(){var form=document.querySelector('.drive-storage-form'),input=form&&form.querySelector('#storage-url'),button=form&&form.querySelector('[data-drive-save]');if(!form||!input||!button)return;var original=input.value;var sync=function(){button.disabled=input.value===original};input.addEventListener('input',sync);input.addEventListener('change',sync);sync();form.addEventListener('submit',function(){button.disabled=true;button.setAttribute('aria-busy','true');button.textContent='` + esc(tr(lang, "storage.saving")) + `';});}());</script>`
 	}
-	return `<section id="storage" tabindex="-1" class="production-settings-section production-detail-surface"><h2 class="production-detail-section-title">` + esc(t(lang, "ストレージ", "Storage")) + `</h2>` + storageBody + `</section>`
+	return `<section id="storage" tabindex="-1" class="production-settings-section production-detail-surface"><h2 class="production-detail-section-title">` + esc(tr(lang, "storage.storage")) + `</h2>` + storageBody + `</section>`
 }
 
 func renderCurrentProductionDetails(p model.Project, lang string, expanded bool) string {
 	validation := ""
 	if p.ValidationOnly || p.ReadOnlyPreview {
-		validation = `<dt>` + esc(t(lang, "検証モード", "Validation mode")) + `</dt><dd>` + esc(t(lang, "検証専用・変更不可", "Validation only; changes disabled")) + `</dd>`
+		validation = `<dt>` + esc(tr(lang, "production.validation_mode")) + `</dt><dd>` + esc(tr(lang, "production.validation_only_changes_disabled")) + `</dd>`
 	}
 	open := ""
 	if expanded {
@@ -787,20 +787,20 @@ func renderCurrentProductionDetails(p model.Project, lang string, expanded bool)
 	var rows strings.Builder
 	rows.WriteString(validation)
 	for _, row := range []struct{ label, value string }{
-		{t(lang, "プロダクションID", "Production ID"), p.KitsuProjectID},
-		{t(lang, "DiscordサーバーID", "Discord server ID"), p.DiscordGuildID},
-		{t(lang, "カテゴリID", "Category ID"), p.DiscordCategoryID},
+		{tr(lang, "production.production_id"), p.KitsuProjectID},
+		{tr(lang, "forum.discord_server_id"), p.DiscordGuildID},
+		{tr(lang, "production.category_id"), p.DiscordCategoryID},
 	} {
 		if strings.TrimSpace(row.value) == "" {
-			rows.WriteString(`<dt>` + esc(row.label) + `</dt><dd class="production-technical-id"><span class="field-help">` + esc(t(lang, "未設定", "Not set")) + `</span></dd>`)
+			rows.WriteString(`<dt>` + esc(row.label) + `</dt><dd class="production-technical-id"><span class="field-help">` + esc(tr(lang, "common.not_set")) + `</span></dd>`)
 			continue
 		}
 		copyLabel := t(lang, row.label+"をコピー", "Copy "+row.label)
-		copiedLabel := t(lang, "コピーしました", "Copied")
-		failedLabel := t(lang, "コピーできませんでした", "Copy unavailable")
-		rows.WriteString(`<dt>` + esc(row.label) + `</dt><dd class="production-technical-id"><code>` + esc(row.value) + `</code><button type="button" class="btn-ghost production-copy-id" data-copy-value="` + esc(row.value) + `" data-copy-label="` + esc(copyLabel) + `" data-copied-label="` + esc(copiedLabel) + `" data-copy-failed-label="` + esc(failedLabel) + `" aria-label="` + esc(copyLabel) + `">` + esc(t(lang, "コピー", "Copy")) + `</button></dd>`)
+		copiedLabel := tr(lang, "production.copied")
+		failedLabel := tr(lang, "production.copy_unavailable")
+		rows.WriteString(`<dt>` + esc(row.label) + `</dt><dd class="production-technical-id"><code>` + esc(row.value) + `</code><button type="button" class="btn-ghost production-copy-id" data-copy-value="` + esc(row.value) + `" data-copy-label="` + esc(copyLabel) + `" data-copied-label="` + esc(copiedLabel) + `" data-copy-failed-label="` + esc(failedLabel) + `" aria-label="` + esc(copyLabel) + `">` + esc(tr(lang, "production.copy")) + `</button></dd>`)
 	}
-	return `<details id="technical-details" class="production-settings-section production-settings-disclosure advanced-details"` + open + `><summary>` + esc(t(lang, "技術情報", "Technical details")) + `</summary><dl class="detail-list production-technical-details">` + rows.String() + `</dl><script>(function(){var buttons=document.querySelectorAll('.production-copy-id');buttons.forEach(function(button){button.addEventListener('click',async function(){var value=button.getAttribute('data-copy-value')||'';var copied=false;try{if(navigator.clipboard&&navigator.clipboard.writeText){await navigator.clipboard.writeText(value);copied=true}else{var field=document.createElement('textarea');field.value=value;field.setAttribute('readonly','');field.style.position='fixed';field.style.opacity='0';document.body.appendChild(field);field.select();try{copied=document.execCommand('copy')}finally{field.remove()}}}catch(_){}var label=copied?button.getAttribute('data-copied-label'):button.getAttribute('data-copy-failed-label');button.textContent=label;button.setAttribute('aria-label',label)})})})();</script></details>`
+	return `<details id="technical-details" class="production-settings-section production-settings-disclosure advanced-details"` + open + `><summary>` + esc(tr(lang, "production.technical_details")) + `</summary><dl class="detail-list production-technical-details">` + rows.String() + `</dl><script>(function(){var buttons=document.querySelectorAll('.production-copy-id');buttons.forEach(function(button){button.addEventListener('click',async function(){var value=button.getAttribute('data-copy-value')||'';var copied=false;try{if(navigator.clipboard&&navigator.clipboard.writeText){await navigator.clipboard.writeText(value);copied=true}else{var field=document.createElement('textarea');field.value=value;field.setAttribute('readonly','');field.style.position='fixed';field.style.opacity='0';document.body.appendChild(field);field.select();try{copied=document.execCommand('copy')}finally{field.remove()}}}catch(_){}var label=copied?button.getAttribute('data-copied-label'):button.getAttribute('data-copy-failed-label');button.textContent=label;button.setAttribute('aria-label',label)})})})();</script></details>`
 }
 
 var reviewerProductionTeamReader = func(db *gorm.DB, projectID string) ([]kitsu.Person, error) {
@@ -1262,14 +1262,14 @@ func handleCurrentProductionUserMutation(w http.ResponseWriter, r *http.Request,
 }
 
 func renderSelectedProductionNotifications(db *gorm.DB, r *http.Request, p model.Project, lang, class, label, hint string, botTokens ...string) string {
-	statusLabel := t(lang, "未設定", "Not configured")
+	statusLabel := tr(lang, "wizard.not_configured")
 	switch class {
 	case "success", "ok":
-		statusLabel = t(lang, "正常", "Healthy")
+		statusLabel = tr(lang, "common.healthy")
 	case "warning", "danger", "bad":
-		statusLabel = t(lang, "要確認", "Needs review")
+		statusLabel = tr(lang, "status.needs_review")
 	case "blocked":
-		statusLabel = t(lang, "利用不可", "Unavailable")
+		statusLabel = tr(lang, "wizard.unavailable")
 	}
 	editing := r != nil && r.URL.Query().Get("edit_routing") == "1"
 	forumSettings, _, _ := model.LoadProductionForumSettings(db, p.KitsuProjectID)
@@ -1277,7 +1277,7 @@ func renderSelectedProductionNotifications(db *gorm.DB, r *http.Request, p model
 	data := loadProductionNotificationReviewerView(db, p, routeCount > 0 || editing, routeCount > 0 || editing, botTokens...)
 	if class == "success" || class == "ok" {
 		if guildDirectoryDegraded(p.DiscordGuildID, data.BotToken) {
-			class, statusLabel = "warning", t(lang, "要確認", "Needs review")
+			class, statusLabel = "warning", tr(lang, "status.needs_review")
 		}
 	}
 	var routing string
@@ -1465,14 +1465,14 @@ func renderProductionWFATargetChips(values []string, emptyLabel, unavailableLabe
 func compactAutomaticReviewerLabel(value, lang string) string {
 	switch strings.TrimSpace(value) {
 	case "No matching Supervisor.", "該当するSupervisorはいません。":
-		return t(lang, "Supervisorなし", "No Supervisor")
+		return tr(lang, "ia.no_supervisor")
 	case "Discord membership could not be verified.", "Discordメンバーを確認できません。",
 		"Discord membership is loading.", "Discordメンバーを取得中です。",
 		"Production Team unavailable.", "プロダクションのチームを読み込めません。",
 		"Kitsu connection required.", "Kitsu接続が必要です。",
 		"Task Type data unavailable.", "Task Type情報を読み込めません。",
 		"Supervisor data unavailable.", "Supervisor情報を読み込めません。":
-		return t(lang, "確認不可", "Unavailable")
+		return tr(lang, "wizard.unavailable")
 	default:
 		return value
 	}
@@ -1564,7 +1564,7 @@ func renderPendingAutomaticReviewerSource(taskTypes []kitsu.TaskType, data produ
 			continue
 		}
 		automatic := productionAutomaticReviewerLabel(taskType, data, lang)
-		pending.WriteString(`<div data-task-type-id="` + esc(id) + `"><div class="production-wfa-summary"><div class="production-wfa-summary-line"><span class="production-wfa-group" data-wfa-group="automatic"><span class="production-wfa-kind">` + esc(t(lang, "自動", "Automatic")) + `</span><span class="production-wfa-value" data-wfa-automatic-value>` + esc(compactAutomaticReviewerLabel(automatic, lang)) + `</span></span></div></div></div>`)
+		pending.WriteString(`<div data-task-type-id="` + esc(id) + `"><div class="production-wfa-summary"><div class="production-wfa-summary-line"><span class="production-wfa-group" data-wfa-group="automatic"><span class="production-wfa-kind">` + esc(tr(lang, "ia.automatic")) + `</span><span class="production-wfa-value" data-wfa-automatic-value>` + esc(compactAutomaticReviewerLabel(automatic, lang)) + `</span></span></div></div></div>`)
 	}
 	return pending.String()
 }
@@ -1576,13 +1576,13 @@ func renderSelectedProductionActivity(db *gorm.DB, p model.Project, lang string,
 		db.Where("project_id = ?", strings.TrimSpace(p.KitsuProjectID)).Where("(task_id = '' OR task_id IS NULL OR success = ?)", false).Order("created_at desc").Limit(5).Find(&logs)
 	}
 	if len(logs) == 0 {
-		return `<section id="recent-activity" tabindex="-1" class="production-settings-section production-detail-surface production-activity-section"><h2 class="production-detail-section-title">` + esc(t(lang, "最近のアクティビティ", "Recent activity")) + `</h2><div class="production-detail-state-row production-activity-empty" role="status">` + esc(t(lang, "最近のアクティビティはありません。", "No recent activity.")) + `</div></section>`
+		return `<section id="recent-activity" tabindex="-1" class="production-settings-section production-detail-surface production-activity-section"><h2 class="production-detail-section-title">` + esc(tr(lang, "production.recent_activity")) + `</h2><div class="production-detail-state-row production-activity-empty" role="status">` + esc(tr(lang, "dashboard.no_recent_activity")) + `</div></section>`
 	}
 	for _, log := range logs {
-		result := t(lang, "成功", "Success")
+		result := tr(lang, "audit.success")
 		resultClass := "success"
 		if !log.Success {
-			result = t(lang, "要確認", "Needs review")
+			result = tr(lang, "status.needs_review")
 			resultClass = "warning"
 		}
 		context := strings.TrimSpace(log.TaskType)
@@ -1595,14 +1595,14 @@ func renderSelectedProductionActivity(db *gorm.DB, p model.Project, lang string,
 		}
 		rows.WriteString(`<li class="activity-row"><time class="activity-date" datetime="` + esc(log.CreatedAt.Format(time.RFC3339)) + `">` + esc(log.CreatedAt.Format("2006-01-02 15:04")) + `</time><strong>` + esc(iaActivityAction(lang, log)) + `</strong>` + contextMarkup + `<span class="status-badge status-badge-` + resultClass + ` activity-result">` + esc(result) + `</span></li>`)
 	}
-	return `<section id="recent-activity" tabindex="-1" class="production-settings-section production-detail-surface production-activity-section"><h2 class="production-detail-section-title">` + esc(t(lang, "最近のアクティビティ", "Recent activity")) + `</h2><ul class="activity-list" role="log">` + rows.String() + `</ul><a class="btn-ghost" href="` + esc(withLang("/bot/admin/audit", r)) + `">` + esc(t(lang, "監査ログを表示", "View audit log")) + `</a></section>`
+	return `<section id="recent-activity" tabindex="-1" class="production-settings-section production-detail-surface production-activity-section"><h2 class="production-detail-section-title">` + esc(tr(lang, "production.recent_activity")) + `</h2><ul class="activity-list" role="log">` + rows.String() + `</ul><a class="btn-ghost" href="` + esc(withLang("/bot/admin/audit", r)) + `">` + esc(tr(lang, "production.view_audit_log")) + `</a></section>`
 }
 
 func renderCurrentProductionTroubleshooting(db *gorm.DB, p model.Project, lang string, expanded bool) string {
 	diagnoses := model.ListNotificationRoutingDiagnoses(db, p.KitsuProjectID, 10)
-	problemClass, problemLabel := "success", t(lang, "問題なし", "No current problems")
+	problemClass, problemLabel := "success", tr(lang, "system.no_current_problems")
 	if len(diagnoses) > 0 {
-		problemClass, problemLabel = "warning", t(lang, "要確認", "Needs review")
+		problemClass, problemLabel = "warning", tr(lang, "status.needs_review")
 	}
 	readiness := sharedBotRuntimeReadiness(db, model.GetSetting(db, "kitsu.hostname"), storedRuntimeDiscordBotToken(db))
 	forumSettings, hasForum, forumErr := model.LoadProductionForumSettings(db, p.KitsuProjectID)
@@ -1626,40 +1626,40 @@ func renderCurrentProductionTroubleshooting(db *gorm.DB, p model.Project, lang s
 	item := func(label, value, class, explanation string) string {
 		return `<div class="production-diagnostic-item"><strong>` + esc(label) + `</strong><span class="status-pill ` + esc(normalizeStatusClass(class)) + `" role="status">` + esc(value) + `</span><small>` + esc(explanation) + `</small></div>`
 	}
-	kitsuValue, kitsuClass := t(lang, "未設定", "Not configured"), "warning"
+	kitsuValue, kitsuClass := tr(lang, "wizard.not_configured"), "warning"
 	if strings.TrimSpace(os.Getenv("KitsuJWTToken")) != "" {
-		kitsuValue, kitsuClass = t(lang, "接続済み", "Connected"), "success"
+		kitsuValue, kitsuClass = tr(lang, "wizard.connected"), "success"
 	} else if readiness.KitsuConfigured {
-		kitsuValue = t(lang, "要確認", "Needs review")
+		kitsuValue = tr(lang, "status.needs_review")
 	}
-	discordValue, discordClass := t(lang, "未設定", "Not configured"), "warning"
+	discordValue, discordClass := tr(lang, "wizard.not_configured"), "warning"
 	if readiness.DiscordConfigured {
-		discordValue, discordClass = t(lang, "設定済", "Configured"), "success"
+		discordValue, discordClass = tr(lang, "connections.status_configured"), "success"
 	}
-	routingValue, routingClass := t(lang, "未設定", "Not configured"), "warning"
+	routingValue, routingClass := tr(lang, "wizard.not_configured"), "warning"
 	if forumErr == nil && hasForum && routeCount > 0 {
-		routingValue, routingClass = t(lang, "正常", "Healthy"), "success"
+		routingValue, routingClass = tr(lang, "common.healthy"), "success"
 	}
-	participantValue, participantClass := t(lang, "確認待", "Waiting"), "warning"
+	participantValue, participantClass := tr(lang, "system.waiting"), "warning"
 	if participantCount > 0 {
-		participantValue, participantClass = t(lang, "取得済", "Loaded"), "success"
+		participantValue, participantClass = tr(lang, "system.loaded"), "success"
 	}
-	linkValue, linkClass := t(lang, "記録なし", "No records"), "neutral"
+	linkValue, linkClass := tr(lang, "dashboard.no_records"), "neutral"
 	if linkedCount > 0 {
-		linkValue, linkClass = t(lang, "設定済", "Configured"), "success"
+		linkValue, linkClass = tr(lang, "connections.status_configured"), "success"
 	}
-	processingValue, processingClass := t(lang, "記録なし", "Not recorded"), "neutral"
-	processingExplanation := t(lang, "このプロダクションの通知処理記録はありません。", "No notification processing records exist for this Production.")
+	processingValue, processingClass := tr(lang, "system.not_recorded"), "neutral"
+	processingExplanation := tr(lang, "system.no_notification_processing_records_exist_for")
 	if recentCount > 0 {
-		processingValue, processingClass = t(lang, "正常", "Healthy"), "success"
-		processingExplanation = fmt.Sprintf(t(lang, "直近の記録%d件、失敗%d件。", "%d recent records, %d failures."), recentCount, recentFailures)
+		processingValue, processingClass = tr(lang, "common.healthy"), "success"
+		processingExplanation = trf(lang, "system.recent_records_failures", recentCount, recentFailures)
 		if recentFailures > 0 {
-			processingValue, processingClass = t(lang, "要確認", "Needs review"), "warning"
+			processingValue, processingClass = tr(lang, "status.needs_review"), "warning"
 		}
 	}
 	var diagnosticDetails strings.Builder
 	if len(diagnoses) > 0 {
-		diagnosticDetails.WriteString(`<details class="advanced-details"><summary>` + esc(t(lang, "現在の問題の詳細", "Current issue details")) + `</summary><ul class="list-tight">`)
+		diagnosticDetails.WriteString(`<details class="advanced-details"><summary>` + esc(tr(lang, "system.current_issue_details")) + `</summary><ul class="list-tight">`)
 		for _, diagnosis := range diagnoses {
 			detail := strings.TrimSpace(diagnosis.Detail)
 			if detail == "" {
@@ -1672,18 +1672,18 @@ func renderCurrentProductionTroubleshooting(db *gorm.DB, p model.Project, lang s
 		diagnosticDetails.WriteString(`</ul></details>`)
 	}
 	diagnosticDetails.WriteString(`<div class="production-diagnostics-list">`)
-	diagnosticDetails.WriteString(item(t(lang, "Kitsu接続", "Kitsu connection"), kitsuValue, kitsuClass, t(lang, "現在のランタイム認証状態。", "Current runtime authentication state.")))
-	diagnosticDetails.WriteString(item(t(lang, "Discord Bot", "Discord Bot"), discordValue, discordClass, t(lang, "現在のBot設定。", "Current Bot configuration.")))
-	diagnosticDetails.WriteString(item(t(lang, "通知ルーティング", "Notification routing"), routingValue, routingClass, fmt.Sprintf(t(lang, "%d件のフォーラム通知設定を確認しました。", "%d forum notification routes were inspected."), routeCount)))
-	diagnosticDetails.WriteString(item(t(lang, "参加者取得", "Participant retrieval"), participantValue, participantClass, fmt.Sprintf(t(lang, "KitsuプロダクションのチームAPIから%d人を取得しました。", "The Kitsu Production team API returned %d people."), participantCount)))
-	diagnosticDetails.WriteString(item(t(lang, "ユーザー紐づけ", "User linking"), linkValue, linkClass, fmt.Sprintf(t(lang, "このプロダクションのユーザー割り当て%d件。", "User assignments recorded for this Production: %d."), linkedCount)))
-	diagnosticDetails.WriteString(item(t(lang, "最近の通知処理", "Recent notification processing"), processingValue, processingClass, processingExplanation))
+	diagnosticDetails.WriteString(item(tr(lang, "connections.kitsu"), kitsuValue, kitsuClass, tr(lang, "system.current_runtime_authentication_state")))
+	diagnosticDetails.WriteString(item(tr(lang, "system.discord"), discordValue, discordClass, tr(lang, "system.current_bot_configuration")))
+	diagnosticDetails.WriteString(item(tr(lang, "production_routing.current_editor"), routingValue, routingClass, trf(lang, "system.forum_notification_routes_were_inspected", routeCount)))
+	diagnosticDetails.WriteString(item(tr(lang, "system.participant_retrieval"), participantValue, participantClass, trf(lang, "system.the_kitsu_production_team_api_returned", participantCount)))
+	diagnosticDetails.WriteString(item(tr(lang, "system.user_linking"), linkValue, linkClass, trf(lang, "system.user_assignments_recorded_for_this_production", linkedCount)))
+	diagnosticDetails.WriteString(item(tr(lang, "system.recent_notification_processing"), processingValue, processingClass, processingExplanation))
 	diagnosticDetails.WriteString(`</div>`)
 	open := ""
 	if expanded {
 		open = ` open`
 	}
-	return `<details id="diagnostics" class="production-settings-section production-settings-disclosure advanced-details production-diagnostics"` + open + `><summary>` + esc(t(lang, "診断", "Diagnostics")) + `</summary><div class="production-diagnostics-content"><div class="production-diagnostic-current"><strong>` + esc(t(lang, "現在の問題", "Current issues")) + `</strong><span class="status-pill ` + esc(normalizeStatusClass(problemClass)) + `" role="status">` + esc(problemLabel) + `</span></div>` + diagnosticDetails.String() + `</div></details>`
+	return `<details id="diagnostics" class="production-settings-section production-settings-disclosure advanced-details production-diagnostics"` + open + `><summary>` + esc(tr(lang, "system.diagnostics")) + `</summary><div class="production-diagnostics-content"><div class="production-diagnostic-current"><strong>` + esc(tr(lang, "production.current_issues")) + `</strong><span class="status-pill ` + esc(normalizeStatusClass(problemClass)) + `" role="status">` + esc(problemLabel) + `</span></div>` + diagnosticDetails.String() + `</div></details>`
 }
 
 func renderSelectedProductionDanger(r *http.Request, p model.Project, lang string, expanded bool) string {
@@ -1692,11 +1692,11 @@ func renderSelectedProductionDanger(r *http.Request, p model.Project, lang strin
 		open = ` open`
 	}
 	if p.ValidationOnly || p.ReadOnlyPreview {
-		return `<details id="danger-zone" class="production-settings-section production-settings-disclosure advanced-details danger-zone"` + open + `><summary>` + esc(t(lang, "危険な操作", "Danger Zone")) + `</summary><p class="field-help" role="status">` + esc(t(lang, "検証専用のプロダクションでは変更や削除は実行できません。", "Changes and deletion are disabled for validation-only Productions.")) + `</p></details>`
+		return `<details id="danger-zone" class="production-settings-section production-settings-disclosure advanced-details danger-zone"` + open + `><summary>` + esc(tr(lang, "ia.danger")) + `</summary><p class="field-help" role="status">` + esc(tr(lang, "production.changes_and_deletion_are_disabled_for")) + `</p></details>`
 	}
-	disconnectPhrase := t(lang, "連携解除", "DISCONNECT")
-	deletePhrase := t(lang, "削除", "DELETE")
-	return `<details id="danger-zone" class="production-settings-section production-settings-disclosure advanced-details danger-zone"` + open + `><summary>` + esc(t(lang, "危険な操作", "Danger Zone")) + `</summary><p class="danger-zone-intro">` + esc(t(lang, "危険操作は確認後にのみ実行されます。", "Destructive actions require explicit confirmation.")) + `</p><div class="danger-actions"><div class="danger-action-block"><h3>` + esc(tr(lang, "ia.disconnect_production")) + `</h3><p class="hint">` + esc(t(lang, "KitsuSyncの連携だけを解除します。Discord側のリソースは残ります。", "This removes only the KitsuSync connection. Discord resources remain.")) + `</p><form method="POST" class="delete-form" data-confirm="` + esc(t(lang, "Productionの連携を解除します。Discord側のリソースは残ります。", "This removes the Production connection. Discord resources remain.")) + `" data-require-text="` + esc(disconnectPhrase) + `"><input type="hidden" name="action" value="remove_connection"><input type="hidden" name="project_id" value="` + esc(p.KitsuProjectID) + `"><button class="btn-ghost" type="submit">` + esc(tr(lang, "ia.disconnect_production")) + `</button></form></div><div class="danger-action-block"><h3>` + esc(tr(lang, "ia.delete_discord_resources")) + `</h3><p class="hint">` + esc(t(lang, "Discord側のチャンネルとカテゴリを削除します。連携解除とは別の操作です。", "This may delete Discord channels and the category. It is separate from disconnecting the Production.")) + `</p><form method="POST" class="delete-form" data-confirm="` + esc(t(lang, "Discord側のリソースを削除します。", "This may delete Discord-side resources.")) + `" data-require-text="` + esc(deletePhrase) + `"><input type="hidden" name="action" value="preview_remove_connection_with_discord"><input type="hidden" name="project_id" value="` + esc(p.KitsuProjectID) + `"><button class="btn-danger" type="submit">` + esc(tr(lang, "ia.delete_discord_resources")) + `</button></form></div></div></details>`
+	disconnectPhrase := tr(lang, "production.disconnect")
+	deletePhrase := tr(lang, "admin.delete")
+	return `<details id="danger-zone" class="production-settings-section production-settings-disclosure advanced-details danger-zone"` + open + `><summary>` + esc(tr(lang, "ia.danger")) + `</summary><p class="danger-zone-intro">` + esc(tr(lang, "production.destructive_actions_require_explicit_confirmatio")) + `</p><div class="danger-actions"><div class="danger-action-block"><h3>` + esc(tr(lang, "ia.disconnect_production")) + `</h3><p class="hint">` + esc(tr(lang, "production.this_removes_only_the_kitsusync_connection")) + `</p><form method="POST" class="delete-form" data-confirm="` + esc(tr(lang, "production.this_removes_the_production_connection_discord")) + `" data-require-text="` + esc(disconnectPhrase) + `"><input type="hidden" name="action" value="remove_connection"><input type="hidden" name="project_id" value="` + esc(p.KitsuProjectID) + `"><button class="btn-ghost" type="submit">` + esc(tr(lang, "ia.disconnect_production")) + `</button></form></div><div class="danger-action-block"><h3>` + esc(tr(lang, "ia.delete_discord_resources")) + `</h3><p class="hint">` + esc(tr(lang, "production.this_may_delete_discord_channels_and")) + `</p><form method="POST" class="delete-form" data-confirm="` + esc(tr(lang, "production.this_may_delete_discord_side_resources")) + `" data-require-text="` + esc(deletePhrase) + `"><input type="hidden" name="action" value="preview_remove_connection_with_discord"><input type="hidden" name="project_id" value="` + esc(p.KitsuProjectID) + `"><button class="btn-danger" type="submit">` + esc(tr(lang, "ia.delete_discord_resources")) + `</button></form></div></div></details>`
 }
 
 type pipelineHealthItem struct {
@@ -1712,7 +1712,7 @@ func renderIAHealth(w http.ResponseWriter, r *http.Request, db *gorm.DB, pollInt
 	issues := recentSystemIssues(lang, r, db)
 	eventAction, eventActionLabel := "", ""
 	if stats.LastPollErr != "" && readiness.PrerequisitesReady {
-		eventAction, eventActionLabel = withLang("/bot/admin/audit", r), t(lang, "監査ログを確認", "Review audit log")
+		eventAction, eventActionLabel = withLang("/bot/admin/audit", r), tr(lang, "ia.review_audit_log")
 	}
 	notificationAction, notificationActionLabel := "", ""
 	if !readiness.OverallReady {
@@ -1722,13 +1722,13 @@ func renderIAHealth(w http.ResponseWriter, r *http.Request, db *gorm.DB, pollInt
 	routingAction, routingActionLabel := "", ""
 	if !readiness.RoutingReady && readiness.ProductionConnected {
 		routingAction = systemStatusProjectAction(lang, r, db)
-		routingActionLabel = t(lang, "プロダクションを確認", "Review Productions")
+		routingActionLabel = tr(lang, "ia.review_productions")
 	}
 	items := []pipelineHealthItem{
-		{label: t(lang, "イベント監視", "Event monitoring"), value: pipelineProcessingValue(lang, stats), class: pipelineProcessingClass(stats), explanation: pipelineProcessingHint(lang, stats, readiness), details: pipelineProcessingDetails(lang, stats), detailsLabel: t(lang, "観測診断", "Observation diagnostics"), action: eventAction, actionLabel: eventActionLabel},
-		{label: t(lang, "通知処理", "Notification processing"), value: pipelineNotificationValue(lang, readiness), class: map[bool]string{true: "success", false: "blocked"}[readiness.OverallReady], explanation: pipelineNotificationHint(lang, readiness), details: pipelineNotificationDetails(lang, stats, db), detailsLabel: t(lang, "通知診断", "Notification diagnostics"), action: notificationAction, actionLabel: notificationActionLabel},
-		{label: t(lang, "内部データ", "Internal data"), value: t(lang, "利用可能", "Available"), class: "success"},
-		{label: t(lang, "接続・ルーティング整合性", "Connection / routing integrity"), value: pipelineRoutingValue(lang, readiness), class: map[bool]string{true: "success", false: "warning"}[readiness.RoutingReady], explanation: pipelineRoutingHint(lang, readiness), details: pipelineRoutingDetails(lang, readiness, db), detailsLabel: t(lang, "接続・ルーティング診断", "Connection and routing diagnostics"), action: routingAction, actionLabel: routingActionLabel},
+		{label: tr(lang, "ia.event_monitoring"), value: pipelineProcessingValue(lang, stats), class: pipelineProcessingClass(stats), explanation: pipelineProcessingHint(lang, stats, readiness), details: pipelineProcessingDetails(lang, stats), detailsLabel: tr(lang, "ia.observation_diagnostics"), action: eventAction, actionLabel: eventActionLabel},
+		{label: tr(lang, "ia.notification_processing"), value: pipelineNotificationValue(lang, readiness), class: map[bool]string{true: "success", false: "blocked"}[readiness.OverallReady], explanation: pipelineNotificationHint(lang, readiness), details: pipelineNotificationDetails(lang, stats, db), detailsLabel: tr(lang, "ia.notification_diagnostics"), action: notificationAction, actionLabel: notificationActionLabel},
+		{label: tr(lang, "ia.internal_data"), value: tr(lang, "wizard.available"), class: "success"},
+		{label: tr(lang, "ia.connection_routing_integrity"), value: pipelineRoutingValue(lang, readiness), class: map[bool]string{true: "success", false: "warning"}[readiness.RoutingReady], explanation: pipelineRoutingHint(lang, readiness), details: pipelineRoutingDetails(lang, readiness, db), detailsLabel: tr(lang, "ia.connection_and_routing_diagnostics"), action: routingAction, actionLabel: routingActionLabel},
 	}
 	var healthRows strings.Builder
 	for index, item := range items {
@@ -1736,12 +1736,12 @@ func renderIAHealth(w http.ResponseWriter, r *http.Request, db *gorm.DB, pollInt
 	}
 	issuesSection := ""
 	if issues != "" {
-		issuesSection = `<section class="section-card glass system-issues" aria-labelledby="system-issues-title"><div class="page-heading"><div><h2 id="system-issues-title">` + esc(t(lang, "最近のシステム問題", "Recent system issues")) + `</h2><p class="hint">` + esc(t(lang, "直近の失敗と復旧記録を表示します。", "Recent failure and recovery records.")) + `</p></div></div>` + issues + `</section>`
+		issuesSection = `<section class="section-card glass system-issues" aria-labelledby="system-issues-title"><div class="page-heading"><div><h2 id="system-issues-title">` + esc(tr(lang, "ia.recent_system_issues")) + `</h2><p class="hint">` + esc(tr(lang, "ia.recent_failure_and_recovery_records")) + `</p></div></div>` + issues + `</section>`
 	}
 	livenessSection := renderLivenessSection(lang, stats, pollInterval)
 	handoffSection := renderHandoffAttentionSection(lang, db)
 	runtimeConfigBlock := renderSystemStatusRuntimeConfig(lang)
-	body := `<div class="section-stack"><section class="section-card glass pipeline-health" aria-labelledby="pipeline-health-title"><div class="page-heading"><div><h2 id="pipeline-health-title">` + esc(t(lang, "通知パイプラインの状態", "Notification pipeline health")) + `</h2><p class="hint">` + esc(t(lang, "通知に関わる各段階の状態を確認できます。取得できないメトリクスは未確認として表示します。", "Review each notification stage. Metrics that are not available are shown as unconfirmed.")) + `</p></div><span class="status-pill ` + esc(readinessView.Class) + `" role="status">` + esc(readinessView.Label) + `</span></div><div class="pipeline-health-grid">` + healthRows.String() + `</div>` + runtimeConfigBlock + `</section>` + livenessSection + handoffSection + issuesSection + `</div>`
+	body := `<div class="section-stack"><section class="section-card glass pipeline-health" aria-labelledby="pipeline-health-title"><div class="page-heading"><div><h2 id="pipeline-health-title">` + esc(tr(lang, "ia.notification_pipeline_health")) + `</h2><p class="hint">` + esc(tr(lang, "ia.review_each_notification_stage_metrics_that")) + `</p></div><span class="status-pill ` + esc(readinessView.Class) + `" role="status">` + esc(readinessView.Label) + `</span></div><div class="pipeline-health-grid">` + healthRows.String() + `</div>` + runtimeConfigBlock + `</section>` + livenessSection + handoffSection + issuesSection + `</div>`
 	body = renderRuntimeObservabilitySummary(lang, stats, readiness, windowName, body)
 	if card := currentProblemCard(lang, r, db, items); card != "" {
 		body = strings.Replace(body, `<div class="section-stack system-status-sections">`, `<div class="section-stack system-status-sections">`+card, 1)
@@ -1758,8 +1758,8 @@ func renderRuntimeObservabilitySummary(lang string, stats RuntimeSnapshot, readi
 	body = renderRuntimeObservabilitySummaryRawAt(lang, stats, windowName, body, asOf)
 	body = stripSystemStatusRedundantCopy(body)
 	body = addTelemetryViewerLocalTimesAt(body, stats, windowName, asOf)
-	body = replaceElementTextByID(body, "system-observability-title", t(lang, "API応答状態", "API response status"))
-	body = replaceElementTextByID(body, "pipeline-health-title", t(lang, "KitsuSync処理状態", "KitsuSync operational status"))
+	body = replaceElementTextByID(body, "system-observability-title", tr(lang, "ia.api_response_status"))
+	body = replaceElementTextByID(body, "pipeline-health-title", tr(lang, "ia.kitsusync_operational_status"))
 	return `<div class="section-stack system-status-sections">` + body + `</div>`
 }
 
@@ -1832,7 +1832,7 @@ func addTelemetryViewerLocalTimesAt(body string, stats RuntimeSnapshot, windowNa
 
 func renderRuntimeObservabilitySummaryRawAt(lang string, stats RuntimeSnapshot, windowName, body string, asOf time.Time) string {
 	windowName = telemetryWindow60Seconds
-	return `<section class="section-card glass system-observability" aria-labelledby="system-observability-title"><div class="page-heading"><div><h2 id="system-observability-title">` + esc(t(lang, "外部APIの健全性", "External API health")) + `</h2><p class="hint">` + esc(t(lang, "実測できた応答時間を時間順に表示します。", "Shows real response times in chronological order.")) + `</p></div><div class="telemetry-window-actions"><span class="system-live-indicator" role="status"><i aria-hidden="true"></i><span data-system-live-label>` + esc(t(lang, "自動更新", "Auto-refresh")) + `</span></span></div></div><div class="system-observability-grid"><article class="api-observation-card" data-telemetry-card="kitsu"><div class="api-observation-summary"><h3>Kitsu API</h3><span class="status-pill ` + apiObservationStatusClassAt(stats, "kitsu", asOf) + `" role="status" data-telemetry-status>` + esc(apiObservationStatusAt(lang, stats, "kitsu", asOf)) + `</span></div><div class="api-observation-details" data-telemetry-details="kitsu">` + apiObservationDetailsAt(lang, stats, "kitsu", windowName, asOf) + `</div></article><article class="api-observation-card" data-telemetry-card="discord"><div class="api-observation-summary"><h3>Discord API</h3><span class="status-pill ` + apiObservationStatusClassAt(stats, "discord", asOf) + `" role="status" data-telemetry-status>` + esc(apiObservationStatusAt(lang, stats, "discord", asOf)) + `</span></div><div class="api-observation-details" data-telemetry-details="discord">` + apiObservationDetailsAt(lang, stats, "discord", windowName, asOf) + `</div></article></div></section>` + body
+	return `<section class="section-card glass system-observability" aria-labelledby="system-observability-title"><div class="page-heading"><div><h2 id="system-observability-title">` + esc(tr(lang, "ia.external_api_health")) + `</h2><p class="hint">` + esc(tr(lang, "ia.shows_real_response_times_in_chronological")) + `</p></div><div class="telemetry-window-actions"><span class="system-live-indicator" role="status"><i aria-hidden="true"></i><span data-system-live-label>` + esc(tr(lang, "ia.auto_refresh")) + `</span></span></div></div><div class="system-observability-grid"><article class="api-observation-card" data-telemetry-card="kitsu"><div class="api-observation-summary"><h3>Kitsu API</h3><span class="status-pill ` + apiObservationStatusClassAt(stats, "kitsu", asOf) + `" role="status" data-telemetry-status>` + esc(apiObservationStatusAt(lang, stats, "kitsu", asOf)) + `</span></div><div class="api-observation-details" data-telemetry-details="kitsu">` + apiObservationDetailsAt(lang, stats, "kitsu", windowName, asOf) + `</div></article><article class="api-observation-card" data-telemetry-card="discord"><div class="api-observation-summary"><h3>Discord API</h3><span class="status-pill ` + apiObservationStatusClassAt(stats, "discord", asOf) + `" role="status" data-telemetry-status>` + esc(apiObservationStatusAt(lang, stats, "discord", asOf)) + `</span></div><div class="api-observation-details" data-telemetry-details="discord">` + apiObservationDetailsAt(lang, stats, "discord", windowName, asOf) + `</div></article></div></section>` + body
 }
 
 // EffectiveRuntimeConfig holds read-only startup conf.toml values surfaced on
@@ -1864,22 +1864,16 @@ func getEffectiveRuntimeConfig() EffectiveRuntimeConfig {
 
 func renderSystemStatusRuntimeConfig(lang string) string {
 	cfg := getEffectiveRuntimeConfig()
-	lookback := t(lang, "無制限 (0)", "unlimited (0)")
+	lookback := tr(lang, "system.unlimited_0")
 	if cfg.IgnoreMessagesDaysOld > 0 {
-		lookback = fmt.Sprintf(t(lang, "%d 日", "%d days"), cfg.IgnoreMessagesDaysOld)
+		lookback = trf(lang, "system.days", cfg.IgnoreMessagesDaysOld)
 	}
 	preset := strings.TrimSpace(cfg.TplPreset)
 	if preset == "" {
-		preset = t(lang, "既定", "default")
+		preset = tr(lang, "system.default")
 	}
-	baselineLine := t(lang,
-		"初回起動時の動作: 初回は現在のタスク状態のみを記録し、すでに WFA / RETAKE のタスクには通知を送信しません。",
-		"First-run baseline: records current task state only and does not send notifications for tasks already in WFA/RETAKE.",
-	)
-	confLine := fmt.Sprintf(t(lang,
-		"有効な conf.toml 設定（読み取り専用）: 初回遡り日数 (ignoreMessagesDaysOld) = %s ・ テンプレート (tplPreset) = %s",
-		"Effective conf.toml (read-only): first-run lookback (ignoreMessagesDaysOld) = %s · template preset (tplPreset) = %s",
-	), lookback, preset)
+	baselineLine := tr(lang, "system.first_run_baseline_records_current_task")
+	confLine := trf(lang, "system.effective_conf_toml_read_only_first", lookback, preset)
 	return `<div class="pipeline-health-config-meta" data-effective-config-summary style="margin-top:16px;padding-top:12px;border-top:1px solid var(--border-subtle,rgba(255,255,255,0.08));">` +
 		`<p class="field-help">` + esc(baselineLine) + `</p>` +
 		`<p class="field-help">` + esc(confLine) + `</p>` +
@@ -1907,36 +1901,36 @@ func currentProblemCard(lang string, r *http.Request, db *gorm.DB, items []pipel
 		break
 	}
 	if DiscordApplicationPublicKey(db) == "" && AppOperationPattern(db) != OperationPatternInternal {
-		rows.WriteString(`<div class="current-problem-row"><span class="dot" aria-hidden="true"></span><div class="body">` + esc(t(lang, "Discord ボタンの受け口が未設定です", "The Discord button receiver is not configured")) + `</div><a class="linkbtn" href="` + esc(withLang("/bot/admin/bot", r)) + `">` + esc(t(lang, "接続設定", "Connection settings")) + `</a></div>`)
+		rows.WriteString(`<div class="current-problem-row"><span class="dot" aria-hidden="true"></span><div class="body">` + esc(tr(lang, "system.the_discord_button_receiver_is_not")) + `</div><a class="linkbtn" href="` + esc(withLang("/bot/admin/bot", r)) + `">` + esc(tr(lang, "common.connection_settings")) + `</a></div>`)
 	}
 	routeState := evaluatePublicRouteState(db)
 	if routeState.NeedsRoute && (routeState.URLMismatch || !routeState.HasPing) {
 		var msg string
 		if routeState.URLMismatch {
-			msg = t(lang, "公開 HTTPS URL の設定と観測結果が一致していません", "Configured and observed public HTTPS URLs disagree")
+			msg = tr(lang, "system.configured_and_observed_public_https_urls")
 		} else {
-			msg = t(lang, "Discord からの Interactions PING がまだ到達していません", "No Discord Interactions PING has arrived on the public HTTPS route yet")
+			msg = tr(lang, "system.no_discord_interactions_ping_has_arrived")
 		}
-		rows.WriteString(`<div class="current-problem-row"><span class="dot" aria-hidden="true"></span><div class="body">` + esc(msg) + `</div><a class="linkbtn" href="` + esc(withLang("/bot/admin/bot", r)) + `">` + esc(t(lang, "接続設定", "Connection settings")) + `</a></div>`)
+		rows.WriteString(`<div class="current-problem-row"><span class="dot" aria-hidden="true"></span><div class="body">` + esc(msg) + `</div><a class="linkbtn" href="` + esc(withLang("/bot/admin/bot", r)) + `">` + esc(tr(lang, "common.connection_settings")) + `</a></div>`)
 	}
 	for _, prob := range LoadAllForumPermissionProblems(db) {
 		var detail string
 		if prob.CheckFailed {
-			detail = fmt.Sprintf(t(lang, "%s（%s）のフォーラム権限を確認できませんでした", "Could not verify forum permissions for %s (%s)"), prob.ProductionName, prob.TaskTypeName)
+			detail = trf(lang, "system.could_not_verify_forum_permissions_for", prob.ProductionName, prob.TaskTypeName)
 		} else {
 			missing := prob.MissingEN
 			if lang == "ja" {
 				missing = prob.MissingJA
 			}
-			detail = fmt.Sprintf(t(lang, "%s（%s）のフォーラム権限が不足しています: %s", "Missing forum permissions for %s (%s): %s"), prob.ProductionName, prob.TaskTypeName, strings.Join(missing, t(lang, "、", ", ")))
+			detail = trf(lang, "system.missing_forum_permissions_for", prob.ProductionName, prob.TaskTypeName, strings.Join(missing, tr(lang, "system.list_separator")))
 		}
 		forumURL := withLang("/bot/admin/forum?project="+url.QueryEscape(prob.ProductionID), r)
-		rows.WriteString(`<div class="current-problem-row"><span class="dot" aria-hidden="true"></span><div class="body">` + esc(detail) + `</div><a class="linkbtn" href="` + esc(forumURL) + `">` + esc(t(lang, "フォーラム設定", "Forum settings")) + `</a></div>`)
+		rows.WriteString(`<div class="current-problem-row"><span class="dot" aria-hidden="true"></span><div class="body">` + esc(detail) + `</div><a class="linkbtn" href="` + esc(forumURL) + `">` + esc(tr(lang, "diagnostics.forum_settings")) + `</a></div>`)
 	}
 	if rows.Len() == 0 {
 		return ""
 	}
-	return `<section class="section-card glass current-problem" aria-labelledby="current-problem-title"><h2 id="current-problem-title">` + esc(t(lang, "現在の問題", "Current problem")) + `</h2>` + rows.String() + `</section>`
+	return `<section class="section-card glass current-problem" aria-labelledby="current-problem-title"><h2 id="current-problem-title">` + esc(tr(lang, "system.current_problem")) + `</h2>` + rows.String() + `</section>`
 }
 
 func renderPipelineHealthItem(lang string, item pipelineHealthItem, index int) string {
@@ -1962,14 +1956,14 @@ func apiObservationDetailsAt(lang string, stats RuntimeSnapshot, service, window
 	if len(items) == 0 {
 		// No measurement history yet: one line says so, instead of an
 		// empty graph frame pretending to be a chart.
-		return `<div class="api-observation-not-checked">` + esc(t(lang, "まだ計測データがありません", "No measurements yet")) + `</div>`
+		return `<div class="api-observation-not-checked">` + esc(tr(lang, "ia.no_measurements_yet")) + `</div>`
 	}
 	last := items[len(items)-1]
-	value := t(lang, "リクエスト失敗", "Request failed")
+	value := tr(lang, "ia.request_failed")
 	if last.Success {
 		value = strconv.FormatInt(last.Duration.Milliseconds(), 10) + " ms"
 	}
-	normalMeta := fmt.Sprintf("%s %s", t(lang, "最終更新", "Last updated"), last.At.Local().Format("15:04:05"))
+	normalMeta := fmt.Sprintf("%s %s", tr(lang, "ia.last_updated"), last.At.Local().Format("15:04:05"))
 	scale := stableObservationScale(service, windowName, items)
 	return `<div class="api-observation-latency"><div class="api-observation-primary"><strong data-telemetry-value>` + esc(value) + `</strong></div><span class="api-observation-meta" data-telemetry-meta>` + esc(normalMeta) + `</span></div>` + apiObservationLineGraphAt(items, lang, asOf, observationYDomain{Lower: 0, Upper: scale})
 }
@@ -2075,9 +2069,9 @@ func apiObservationLineGraphAt(items []APIObservation, lang string, asOf time.Ti
 func telemetryObservationLabel(lang string, item APIObservation) string {
 	when := item.At.Local().Format("15:04:05")
 	if !item.Success {
-		return when + " " + t(lang, "リクエスト失敗", "Request failed")
+		return when + " " + tr(lang, "ia.request_failed")
 	}
-	return when + " " + strconv.FormatInt(item.Duration.Milliseconds(), 10) + " ms " + t(lang, "正常", "Healthy")
+	return when + " " + strconv.FormatInt(item.Duration.Milliseconds(), 10) + " ms " + tr(lang, "common.healthy")
 }
 
 type telemetryChartLayout struct {
@@ -2168,15 +2162,15 @@ func apiObservationStatusClassAt(stats RuntimeSnapshot, service string, asOf tim
 func apiObservationStatusAt(lang string, stats RuntimeSnapshot, service string, asOf time.Time) string {
 	items := stats.APIObservations[service]
 	if len(items) == 0 {
-		return t(lang, "未確認", "Not checked")
+		return tr(lang, "ia.not_checked")
 	}
 	if apiObservationIsStale(items, asOf) {
-		return t(lang, "古いデータ", "Stale")
+		return tr(lang, "ia.stale")
 	}
 	if items[len(items)-1].Success {
-		return t(lang, "正常", "Healthy")
+		return tr(lang, "common.healthy")
 	}
-	return t(lang, "要確認", "Needs review")
+	return tr(lang, "status.needs_review")
 }
 
 func apiObservationIsStale(items []APIObservation, asOf time.Time) bool {
@@ -2190,25 +2184,25 @@ func latestAPIObservationFailed(stats RuntimeSnapshot, service string) bool {
 
 func overallRuntimeStatus(lang string, readiness SharedBotRuntimeReadiness, stats RuntimeSnapshot) (string, string, string) {
 	if !readiness.KitsuConfigured || !readiness.DiscordConfigured {
-		return t(lang, "未設定", "Not configured"), "warning", t(lang, "接続設定を確認してください。", "Review the connection settings.")
+		return tr(lang, "wizard.not_configured"), "warning", tr(lang, "ia.review_the_connection_settings")
 	}
 	if stats.LastPollErr != "" || latestAPIObservationFailed(stats, "kitsu") || latestAPIObservationFailed(stats, "discord") {
-		return t(lang, "要確認", "Needs review"), "warning", t(lang, "直近の実測で問題が確認されています。", "A recent observation recorded an issue.")
+		return tr(lang, "status.needs_review"), "warning", tr(lang, "ia.a_recent_observation_recorded_an_issue")
 	}
 	if stats.LastPollTime.IsZero() && len(stats.APIObservations) == 0 {
-		return t(lang, "未確認", "Not checked"), "neutral", t(lang, "まだ実測値がありません。", "No runtime observations are available yet.")
+		return tr(lang, "ia.not_checked"), "neutral", tr(lang, "ia.no_runtime_observations_are_available_yet")
 	}
 	if !readiness.KitsuConfigured || !readiness.DiscordConfigured {
-		return t(lang, "未設定", "Not configured"), "warning", t(lang, "接続設定を確認してください。", "Review the connection settings.")
+		return tr(lang, "wizard.not_configured"), "warning", tr(lang, "ia.review_the_connection_settings")
 	}
-	return t(lang, "正常", "Healthy"), "success", t(lang, "直近の実測値に問題はありません。", "Recent runtime observations are healthy.")
+	return tr(lang, "common.healthy"), "success", tr(lang, "ia.recent_runtime_observations_are_healthy")
 }
 
 func pipelineProcessingValue(lang string, stats RuntimeSnapshot) string {
 	if !stats.LastPollTime.IsZero() && stats.LastPollErr == "" {
-		return t(lang, "稼働中", "Running")
+		return tr(lang, "dashboard.running")
 	}
-	return t(lang, "未確認", "Unconfirmed")
+	return tr(lang, "health.unconfirmed")
 }
 
 func pipelineProcessingClass(stats RuntimeSnapshot) string {
@@ -2220,32 +2214,32 @@ func pipelineProcessingClass(stats RuntimeSnapshot) string {
 
 func pipelineProcessingHint(lang string, stats RuntimeSnapshot, readiness SharedBotRuntimeReadiness) string {
 	if stats.LastPollErr != "" {
-		return t(lang, "直近の処理で問題が記録されています。", "The most recent processing cycle recorded an issue.")
+		return tr(lang, "ia.the_most_recent_processing_cycle_recorded")
 	}
 	if stats.LastPollTime.IsZero() {
 		if !readiness.PrerequisitesReady {
 			return readinessViewFor(lang, nil, readiness).Hint
 		}
-		return t(lang, "初回の観測を待っています。", "Waiting for the first observation.")
+		return tr(lang, "ia.waiting_for_the_first_observation")
 	}
 	return ""
 }
 
 func pipelineProcessingDetails(lang string, stats RuntimeSnapshot) string {
 	if stats.LastPollTime.IsZero() {
-		return `<dl class="pipeline-detail-list"><div><dt>` + esc(t(lang, "最終観測", "Last observation")) + `</dt><dd>` + esc(t(lang, "未確認", "Not checked")) + `</dd></div></dl>`
+		return `<dl class="pipeline-detail-list"><div><dt>` + esc(tr(lang, "ia.last_observation")) + `</dt><dd>` + esc(tr(lang, "ia.not_checked")) + `</dd></div></dl>`
 	}
-	return `<dl class="pipeline-detail-list"><div><dt>` + esc(t(lang, "最終観測", "Last observation")) + `</dt><dd>` + esc(stats.LastPollTime.Format("2006-01-02 15:04:05")) + `</dd></div><div><dt>` + esc(t(lang, "処理時間", "Processing duration")) + `</dt><dd>` + esc(stats.LastPollDuration.Round(time.Millisecond).String()) + `</dd></div></dl>`
+	return `<dl class="pipeline-detail-list"><div><dt>` + esc(tr(lang, "ia.last_observation")) + `</dt><dd>` + esc(stats.LastPollTime.Format("2006-01-02 15:04:05")) + `</dd></div><div><dt>` + esc(tr(lang, "ia.processing_duration")) + `</dt><dd>` + esc(stats.LastPollDuration.Round(time.Millisecond).String()) + `</dd></div></dl>`
 }
 
 func pipelineRoutingValue(lang string, readiness SharedBotRuntimeReadiness) string {
 	if !readiness.ProductionConnected && !readiness.RoutingReady {
-		return t(lang, "接続待ち", "Waiting")
+		return tr(lang, "ia.waiting")
 	}
 	if readiness.RoutingReady {
-		return t(lang, "設定済み", "Configured")
+		return tr(lang, "connections.status_configured")
 	}
-	return t(lang, "要確認", "Needs review")
+	return tr(lang, "status.needs_review")
 }
 
 func pipelineRoutingHint(lang string, readiness SharedBotRuntimeReadiness) string {
@@ -2253,16 +2247,16 @@ func pipelineRoutingHint(lang string, readiness SharedBotRuntimeReadiness) strin
 		return ""
 	}
 	if !readiness.ProductionConnected {
-		return t(lang, "通知可能なプロダクションがありません。", "No Production is currently available for notifications.")
+		return tr(lang, "ia.no_production_is_currently_available_for")
 	}
-	return t(lang, "Productionはありますが、有効な通知先設定がありません。", "A Production exists, but its notification routing is missing or invalid.")
+	return tr(lang, "ia.a_production_exists_but_its_notification")
 }
 
 func pipelineNotificationValue(lang string, readiness SharedBotRuntimeReadiness) string {
 	if readiness.OverallReady {
-		return t(lang, "利用可能", "Available")
+		return tr(lang, "wizard.available")
 	}
-	return t(lang, "利用不可", "Unavailable")
+	return tr(lang, "wizard.unavailable")
 }
 
 func pipelineNotificationHint(lang string, readiness SharedBotRuntimeReadiness) string {
@@ -2274,22 +2268,22 @@ func pipelineNotificationHint(lang string, readiness SharedBotRuntimeReadiness) 
 
 func pipelineNotificationDetails(lang string, stats RuntimeSnapshot, db *gorm.DB) string {
 	var rows strings.Builder
-	rows.WriteString(`<dl class="pipeline-detail-list"><div><dt>` + esc(t(lang, "成功", "Successful")) + `</dt><dd>` + strconv.FormatInt(stats.SendSuccessTotal, 10) + `</dd></div><div><dt>` + esc(t(lang, "失敗", "Failed")) + `</dt><dd>` + strconv.FormatInt(stats.SendFailureTotal, 10) + `</dd></div>`)
+	rows.WriteString(`<dl class="pipeline-detail-list"><div><dt>` + esc(tr(lang, "ia.successful")) + `</dt><dd>` + strconv.FormatInt(stats.SendSuccessTotal, 10) + `</dd></div><div><dt>` + esc(tr(lang, "copy.failed")) + `</dt><dd>` + strconv.FormatInt(stats.SendFailureTotal, 10) + `</dd></div>`)
 	deliveries, err := model.ListUnresolvedNotificationDeliveries(db, 50)
 	if err != nil {
-		rows.WriteString(`<div><dt>` + esc(t(lang, "未解決の通知状態", "Unresolved delivery state")) + `</dt><dd>` + esc(t(lang, "確認不可", "Unavailable")) + `</dd></div>`)
+		rows.WriteString(`<div><dt>` + esc(tr(lang, "ia.unresolved_delivery_state")) + `</dt><dd>` + esc(tr(lang, "wizard.unavailable")) + `</dd></div>`)
 	} else if len(deliveries) == 0 {
-		rows.WriteString(`<div><dt>` + esc(t(lang, "未解決の通知状態", "Unresolved delivery state")) + `</dt><dd>0</dd></div>`)
+		rows.WriteString(`<div><dt>` + esc(tr(lang, "ia.unresolved_delivery_state")) + `</dt><dd>0</dd></div>`)
 	} else {
-		rows.WriteString(`<div><dt>` + esc(t(lang, "未解決の通知状態", "Unresolved delivery state")) + `</dt><dd>` + strconv.Itoa(len(deliveries)) + `</dd></div>`)
+		rows.WriteString(`<div><dt>` + esc(tr(lang, "ia.unresolved_delivery_state")) + `</dt><dd>` + strconv.Itoa(len(deliveries)) + `</dd></div>`)
 		for _, item := range deliveries {
 			label := item.Disposition
 			if item.Cleanup {
-				label = t(lang, "旧メッセージ削除待ち", "Prior-message cleanup pending")
+				label = tr(lang, "ia.prior_message_cleanup_pending")
 			}
 			detail := label
 			if item.ConflictCount > 0 {
-				detail += " · " + strconv.Itoa(item.ConflictCount) + t(lang, "件", " conflicts")
+				detail += " · " + strconv.Itoa(item.ConflictCount) + tr(lang, "ia.conflicts")
 			}
 			if item.FailureClass != "" {
 				detail += " · " + item.FailureClass
@@ -2302,13 +2296,13 @@ func pipelineNotificationDetails(lang string, stats RuntimeSnapshot, db *gorm.DB
 }
 
 func pipelineRoutingDetails(lang string, readiness SharedBotRuntimeReadiness, db *gorm.DB) string {
-	connection := t(lang, "未接続", "Disconnected")
+	connection := tr(lang, "production.unconnected.status")
 	if readiness.ProductionConnected {
-		connection = t(lang, "接続済み", "Connected")
+		connection = tr(lang, "wizard.connected")
 	}
-	routing := t(lang, "未設定", "Not configured")
+	routing := tr(lang, "wizard.not_configured")
 	if readiness.RoutingReady {
-		routing = t(lang, "設定済み", "Configured")
+		routing = tr(lang, "connections.status_configured")
 	}
 	projects := model.ListProjects(db)
 	connected := connectedProductionCount(projects)
@@ -2320,7 +2314,7 @@ func pipelineRoutingDetails(lang string, readiness SharedBotRuntimeReadiness, db
 			configCount++
 		}
 	}
-	return `<dl class="pipeline-detail-list"><div><dt>` + esc(t(lang, "プロダクション接続", "Production connection")) + `</dt><dd>` + esc(connection) + `</dd></div><div><dt>` + esc(t(lang, "接続済みProduction", "Connected Productions")) + `</dt><dd>` + strconv.Itoa(connected) + `</dd></div><div><dt>` + esc(t(lang, "設定済みルート", "Configured routes")) + `</dt><dd>` + strconv.Itoa(routeCount) + `</dd></div><div><dt>` + esc(t(lang, "通知設定", "Notification configurations")) + `</dt><dd>` + strconv.Itoa(configCount) + `</dd></div><div><dt>` + esc(t(lang, "ルート設定", "Route configuration")) + `</dt><dd>` + esc(routing) + `</dd></div></dl>`
+	return `<dl class="pipeline-detail-list"><div><dt>` + esc(tr(lang, "ia.production_connection")) + `</dt><dd>` + esc(connection) + `</dd></div><div><dt>` + esc(tr(lang, "ia.connected_productions")) + `</dt><dd>` + strconv.Itoa(connected) + `</dd></div><div><dt>` + esc(tr(lang, "ia.configured_routes")) + `</dt><dd>` + strconv.Itoa(routeCount) + `</dd></div><div><dt>` + esc(tr(lang, "ia.notification_configurations")) + `</dt><dd>` + strconv.Itoa(configCount) + `</dd></div><div><dt>` + esc(tr(lang, "ia.route_configuration")) + `</dt><dd>` + esc(routing) + `</dd></div></dl>`
 }
 
 // recentSystemIssues renders the newest failed audit rows as a small
@@ -2340,9 +2334,9 @@ func recentSystemIssues(lang string, r *http.Request, db *gorm.DB) string {
 		count++
 		content := esc(log.ErrorMessage)
 		if name := strings.TrimSpace(log.ProjectName); name != "" {
-			content += ` <a href="` + esc(withLang("/bot/admin/audit?production="+url.QueryEscape(name), r)) + `">` + esc(t(lang, "監査ログで見る", "View in audit log")) + `</a>`
+			content += ` <a href="` + esc(withLang("/bot/admin/audit?production="+url.QueryEscape(name), r)) + `">` + esc(tr(lang, "ia.view_in_audit_log")) + `</a>`
 		}
-		rows.WriteString(`<tr><td>` + esc(log.CreatedAt.Format("2006-01-02 15:04")) + `</td><td>` + content + `</td><td><span class="status-pill bad" role="status">` + esc(t(lang, "失敗", "Failed")) + `</span></td></tr>`)
+		rows.WriteString(`<tr><td>` + esc(log.CreatedAt.Format("2006-01-02 15:04")) + `</td><td>` + content + `</td><td><span class="status-pill bad" role="status">` + esc(tr(lang, "copy.failed")) + `</span></td></tr>`)
 		if count >= 5 {
 			break
 		}
@@ -2350,7 +2344,7 @@ func recentSystemIssues(lang string, r *http.Request, db *gorm.DB) string {
 	if count == 0 {
 		return ""
 	}
-	return `<table class="data-table system-issues-table health-status-table"><thead><tr><th scope="col">` + esc(t(lang, "時刻", "Time")) + `</th><th scope="col">` + esc(t(lang, "内容", "Content")) + `</th><th scope="col">` + esc(t(lang, "状態", "State")) + `</th></tr></thead><tbody>` + rows.String() + `</tbody></table>`
+	return `<table class="data-table system-issues-table health-status-table"><thead><tr><th scope="col">` + esc(tr(lang, "ia.time")) + `</th><th scope="col">` + esc(tr(lang, "ia.content")) + `</th><th scope="col">` + esc(tr(lang, "health.state")) + `</th></tr></thead><tbody>` + rows.String() + `</tbody></table>`
 }
 
 func normalizeStatusClass(class string) string {
@@ -2388,7 +2382,7 @@ func renderIAAudit(w http.ResponseWriter, r *http.Request, db *gorm.DB) {
 	// Production, user, and result filters: view-only narrowing of the rows below.
 	// Unknown values fall back to showing everything.
 	displayName := func(log model.AuditLog) string {
-		return fallbackText(log.ProjectName, t(lang, "未割り当て", "Unassigned"))
+		return fallbackText(log.ProjectName, tr(lang, "audit.unassigned"))
 	}
 	selected := strings.TrimSpace(r.URL.Query().Get("production"))
 	selectedUser := strings.TrimSpace(r.URL.Query().Get("user"))
@@ -2435,7 +2429,7 @@ func renderIAAudit(w http.ResponseWriter, r *http.Request, db *gorm.DB) {
 		shown = append(shown, log)
 	}
 	var prodOptions strings.Builder
-	prodOptions.WriteString(`<option value="">` + esc(t(lang, "全体", "All")) + `</option>`)
+	prodOptions.WriteString(`<option value="">` + esc(tr(lang, "audit.all")) + `</option>`)
 	for _, name := range productionNames {
 		sel := ""
 		if name == selected {
@@ -2444,7 +2438,7 @@ func renderIAAudit(w http.ResponseWriter, r *http.Request, db *gorm.DB) {
 		prodOptions.WriteString(`<option value="` + esc(name) + `"` + sel + `>` + esc(name) + `</option>`)
 	}
 	var userOptions strings.Builder
-	userOptions.WriteString(`<option value="">` + esc(t(lang, "全ユーザー", "All users")) + `</option>`)
+	userOptions.WriteString(`<option value="">` + esc(tr(lang, "audit.all_users")) + `</option>`)
 	for _, actor := range actorNames {
 		sel := ""
 		if actor == selectedUser {
@@ -2452,43 +2446,43 @@ func renderIAAudit(w http.ResponseWriter, r *http.Request, db *gorm.DB) {
 		}
 		userOptions.WriteString(`<option value="` + esc(actor) + `"` + sel + `>` + esc(actor) + `</option>`)
 	}
-	resultOptions := `<option value="">` + esc(t(lang, "全ての結果", "All results")) + `</option>` +
-		`<option value="success"` + map[bool]string{true: " selected"}[selectedResult == "success"] + `>` + esc(t(lang, "成功", "Success")) + `</option>` +
-		`<option value="failed"` + map[bool]string{true: " selected"}[selectedResult == "failed"] + `>` + esc(t(lang, "失敗", "Failed")) + `</option>`
+	resultOptions := `<option value="">` + esc(tr(lang, "audit.all_results")) + `</option>` +
+		`<option value="success"` + map[bool]string{true: " selected"}[selectedResult == "success"] + `>` + esc(tr(lang, "audit.success")) + `</option>` +
+		`<option value="failed"` + map[bool]string{true: " selected"}[selectedResult == "failed"] + `>` + esc(tr(lang, "copy.failed")) + `</option>`
 	langInput := ""
 	if qLang := strings.TrimSpace(r.URL.Query().Get("lang")); qLang != "" {
 		langInput = `<input type="hidden" name="lang" value="` + esc(qLang) + `">`
 	}
 	filter := ""
 	if len(logs) > 0 {
-		countLabel := fmt.Sprintf("%d%s", len(shown), t(lang, " 件", " entries"))
-		filter = `<form class="audit-filter-form" method="get" action="` + esc(withLang("/bot/admin/audit", r)) + `" aria-label="` + esc(t(lang, "プロダクションで絞り込む", "Filter audit log")) + `">` +
+		countLabel := fmt.Sprintf("%d%s", len(shown), tr(lang, "audit.entries"))
+		filter = `<form class="audit-filter-form" method="get" action="` + esc(withLang("/bot/admin/audit", r)) + `" aria-label="` + esc(tr(lang, "audit.filter_audit_log")) + `">` +
 			langInput +
-			`<label class="lbl" for="audit-filter-production">` + esc(t(lang, "プロダクション", "Production")) + `</label>` +
+			`<label class="lbl" for="audit-filter-production">` + esc(tr(lang, "wizard.production_label")) + `</label>` +
 			`<select id="audit-filter-production" name="production" onchange="this.form.submit()">` + prodOptions.String() + `</select>` +
 			`<div class="right">` +
-			`<label class="lbl" for="audit-filter-user">` + esc(t(lang, "ユーザー", "User")) + `</label>` +
+			`<label class="lbl" for="audit-filter-user">` + esc(tr(lang, "audit.user")) + `</label>` +
 			`<select id="audit-filter-user" name="user" onchange="this.form.submit()">` + userOptions.String() + `</select>` +
-			`<label class="lbl" for="audit-filter-result">` + esc(t(lang, "状態", "Result")) + `</label>` +
+			`<label class="lbl" for="audit-filter-result">` + esc(tr(lang, "audit.result")) + `</label>` +
 			`<select id="audit-filter-result" name="result" onchange="this.form.submit()">` + resultOptions + `</select>` +
 			`<span class="count">` + esc(countLabel) + `</span>` +
 			`</div></form>`
 	}
 	var rows strings.Builder
 	for _, log := range shown {
-		result := t(lang, "成功", "Success")
+		result := tr(lang, "audit.success")
 		if !log.Success {
-			result = t(lang, "失敗", "Failed")
+			result = tr(lang, "copy.failed")
 		}
-		rows.WriteString(`<tr><td class="mobile-card-lead" data-label="` + esc(t(lang, "日時", "Date and time")) + `">` + esc(log.CreatedAt.Format("2006-01-02 15:04")) + `</td><td data-label="` + esc(t(lang, "プロダクション", "Production")) + `">` + esc(log.ProjectName) + `</td><td data-label="` + esc(t(lang, "操作内容", "Action")) + `">` + esc(iaActivityAction(lang, log)) + `</td><td data-label="` + esc(t(lang, "操作ユーザー", "Acting user")) + `">` + esc(auditActorLabel(lang, log)) + `</td><td data-label="` + esc(t(lang, "結果", "Result")) + `"><span class="status-pill ` + map[bool]string{true: "ok", false: "bad"}[log.Success] + `">` + esc(result) + `</span></td></tr>`)
+		rows.WriteString(`<tr><td class="mobile-card-lead" data-label="` + esc(tr(lang, "audit.date_and_time")) + `">` + esc(log.CreatedAt.Format("2006-01-02 15:04")) + `</td><td data-label="` + esc(tr(lang, "wizard.production_label")) + `">` + esc(log.ProjectName) + `</td><td data-label="` + esc(tr(lang, "audit.action")) + `">` + esc(iaActivityAction(lang, log)) + `</td><td data-label="` + esc(tr(lang, "audit.acting_user")) + `">` + esc(auditActorLabel(lang, log)) + `</td><td data-label="` + esc(tr(lang, "wizard.result")) + `"><span class="status-pill ` + map[bool]string{true: "ok", false: "bad"}[log.Success] + `">` + esc(result) + `</span></td></tr>`)
 	}
 	if rows.Len() == 0 {
-		rows.WriteString(`<tr><td colspan="5" class="muted">` + esc(t(lang, "監査ログはありません", "No audit log entries")) + `</td></tr>`)
+		rows.WriteString(`<tr><td colspan="5" class="muted">` + esc(tr(lang, "audit.no_audit_log_entries")) + `</td></tr>`)
 	}
-	body := `<div class="audit-log-content"><p class="hint">` + esc(t(lang, "設定変更、通知、失敗、復旧の履歴を確認できます。技術的な識別子は詳細表示に限定します。", "Review configuration, notification, failure, and recovery history. Technical identifiers remain in details.")) + `</p>` + filter + `<div class="table-wrap audit-log-table"><table class="mobile-card-table"><thead><tr><th>` + esc(t(lang, "日時", "Date and time")) + `</th><th>` + esc(t(lang, "プロダクション", "Production")) + `</th><th>` + esc(t(lang, "操作内容", "Action")) + `</th><th>` + esc(t(lang, "操作ユーザー", "Acting user")) + `</th><th>` + esc(t(lang, "結果", "Result")) + `</th></tr></thead><tbody>` + rows.String() + `</tbody></table></div></div>`
+	body := `<div class="audit-log-content"><p class="hint">` + esc(tr(lang, "audit.review_configuration_notification_failure_and_re")) + `</p>` + filter + `<div class="table-wrap audit-log-table"><table class="mobile-card-table"><thead><tr><th>` + esc(tr(lang, "audit.date_and_time")) + `</th><th>` + esc(tr(lang, "wizard.production_label")) + `</th><th>` + esc(tr(lang, "audit.action")) + `</th><th>` + esc(tr(lang, "audit.acting_user")) + `</th><th>` + esc(tr(lang, "wizard.result")) + `</th></tr></thead><tbody>` + rows.String() + `</tbody></table></div></div>`
 	for _, log := range shown {
-		oldTime := `<td class="mobile-card-lead" data-label="` + esc(t(lang, "日時", "Date and time")) + `">` + esc(log.CreatedAt.Format("2006-01-02 15:04")) + `</td>`
-		newTime := `<td class="mobile-card-lead" data-label="` + esc(t(lang, "日時", "Date and time")) + `"><time class="audit-time" datetime="` + esc(log.CreatedAt.UTC().Format(time.RFC3339)) + `">` + esc(log.CreatedAt.Format("2006-01-02 15:04")) + `</time></td>`
+		oldTime := `<td class="mobile-card-lead" data-label="` + esc(tr(lang, "audit.date_and_time")) + `">` + esc(log.CreatedAt.Format("2006-01-02 15:04")) + `</td>`
+		newTime := `<td class="mobile-card-lead" data-label="` + esc(tr(lang, "audit.date_and_time")) + `"><time class="audit-time" datetime="` + esc(log.CreatedAt.UTC().Format(time.RFC3339)) + `">` + esc(log.CreatedAt.Format("2006-01-02 15:04")) + `</time></td>`
 		body = strings.Replace(body, oldTime, newTime, 1)
 	}
 	body += `<script data-audit-local-time>(function(){document.querySelectorAll(".audit-time").forEach(function(node){var date=new Date(node.getAttribute("datetime"));if(Number.isNaN(date.getTime())){return}node.textContent=new Intl.DateTimeFormat("` + auditLocale(lang) + `",{year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit"}).format(date);node.title="UTC "+node.getAttribute("datetime")})})();</script>`
@@ -2499,17 +2493,17 @@ func renderIAUsers(w http.ResponseWriter, r *http.Request, db *gorm.DB) {
 	lang := currentLang(r)
 	var rows strings.Builder
 	for _, u := range model.ListUserMap(db) {
-		identity := t(lang, "Discordユーザー（紐づけ済み）", "Discord user linked")
+		identity := tr(lang, "ia.discord_user_linked")
 		if strings.TrimSpace(u.DiscordID) == "" {
-			identity = t(lang, "未設定", "Not set")
+			identity = tr(lang, "common.not_set")
 		}
 		edit := withLang("/bot/admin/users?legacy=1&edit="+fmt.Sprint(u.ID), r)
-		rows.WriteString(`<tr><td>` + esc(u.KitsuName) + `</td><td>` + esc(identity) + `</td><td><a class="btn-ghost" href="` + esc(edit) + `">` + esc(t(lang, "変更", "Change")) + `</a></td></tr>`)
+		rows.WriteString(`<tr><td>` + esc(u.KitsuName) + `</td><td>` + esc(identity) + `</td><td><a class="btn-ghost" href="` + esc(edit) + `">` + esc(tr(lang, "ia.change")) + `</a></td></tr>`)
 	}
 	if rows.Len() == 0 {
-		rows.WriteString(`<tr><td colspan="3" class="muted">` + esc(t(lang, "ユーザー紐づけはありません", "No user links yet")) + `</td></tr>`)
+		rows.WriteString(`<tr><td colspan="3" class="muted">` + esc(tr(lang, "ia.no_user_links_yet")) + `</td></tr>`)
 	}
-	body := `<section class="section-card glass"><p class="hint">` + esc(t(lang, "KitsuユーザーとDiscordユーザーを紐づけます。WFA通知先はProductionの通知タブで設定します。", "Link Kitsu users to Discord users. WFA recipients are configured in each Production's Notifications tab.")) + `</p><table><thead><tr><th>Kitsu` + esc(t(lang, "ユーザー", " user")) + `</th><th>Discord` + esc(t(lang, "ユーザー", " user")) + `</th><th>` + esc(t(lang, "操作", "Action")) + `</th></tr></thead><tbody>` + rows.String() + `</tbody></table></section>`
+	body := `<section class="section-card glass"><p class="hint">` + esc(tr(lang, "ia.link_kitsu_users_to_discord_users")) + `</p><table><thead><tr><th>Kitsu` + esc(tr(lang, "ia.user")) + `</th><th>Discord` + esc(tr(lang, "ia.user")) + `</th><th>` + esc(tr(lang, "channel_plan.action")) + `</th></tr></thead><tbody>` + rows.String() + `</tbody></table></section>`
 	fmt.Fprint(w, adminPage(lang, tr(lang, "ia.user_mapping"), r, body))
 }
 
@@ -2645,22 +2639,22 @@ func globalDiscordMemberLoadMessage(lang string, loadErr error) string {
 			detail += fmt.Sprintf(" (Discord code %d)", failure.Code)
 		}
 	}
-	title := t(lang, "Discordユーザーを取得できませんでした", "Discord users could not be loaded")
-	explanation := t(lang, "Discordユーザー一覧を確認できません。Bot接続を確認して再試行してください。", "The Discord user list could not be checked. Verify the Bot connection and try again.")
+	title := tr(lang, "ia.discord_users_could_not_be_loaded")
+	explanation := tr(lang, "ia.the_discord_user_list_could_not")
 	switch kind {
 	case discordMemberFailureFixture:
-		explanation = t(lang, "QA用の合成データでは実Discordユーザーを取得しません。", "Real Discord users are not loaded for synthetic QA data.")
+		explanation = tr(lang, "ia.real_discord_users_are_not_loaded")
 	case discordMemberFailureMalformed:
-		explanation = t(lang, "Discordがユーザー一覧の要求を受け付けませんでした。", "Discord did not accept the member-list request.")
+		explanation = tr(lang, "ia.discord_did_not_accept_the_member")
 	case discordMemberFailureMismatch:
-		explanation = t(lang, "Botが接続先Discordサーバーに参加していません。", "The Bot has not joined the connected Discord server.")
+		explanation = tr(lang, "ia.the_bot_has_not_joined_the")
 	case discordMemberFailureAccess:
-		explanation = t(lang, "Botにメンバー一覧を読む権限がありません。", "The Bot cannot read the server member list.")
+		explanation = tr(lang, "ia.the_bot_cannot_read_the_server")
 	case discordMemberFailureIntent:
-		explanation = t(lang, "Discord Developer PortalのServer Members Intentを確認してください。", "Check Server Members Intent in the Discord Developer Portal.")
+		explanation = tr(lang, "ia.check_server_members_intent_in_the")
 	}
-	action := `<a class="btn-ghost" href="` + esc(appendLang("/bot/admin/bot", lang)) + `">` + esc(t(lang, "Bot接続を確認", "Check Bot Connection")) + `</a>`
-	return `<div class="user-linking-lookup-error notice notice-warning" role="status"><div class="user-linking-lookup-copy"><strong>` + esc(title) + `</strong><p>` + esc(explanation) + `</p></div>` + action + `<details class="advanced-details"><summary>` + esc(t(lang, "診断の詳細", "Diagnostic details")) + `</summary><p class="field-help">` + esc(detail) + `</p></details></div>`
+	action := `<a class="btn-ghost" href="` + esc(appendLang("/bot/admin/bot", lang)) + `">` + esc(tr(lang, "ia.check_bot_connection")) + `</a>`
+	return `<div class="user-linking-lookup-error notice notice-warning" role="status"><div class="user-linking-lookup-copy"><strong>` + esc(title) + `</strong><p>` + esc(explanation) + `</p></div>` + action + `<details class="advanced-details"><summary>` + esc(tr(lang, "user_linking.diagnostic_details")) + `</summary><p class="field-help">` + esc(detail) + `</p></details></div>`
 }
 
 func renderGlobalUserLinkForm(w http.ResponseWriter, r *http.Request, db *gorm.DB, user *model.UserMap) {
@@ -2675,7 +2669,7 @@ func renderGlobalUserLinkForm(w http.ResponseWriter, r *http.Request, db *gorm.D
 		optionHTML.WriteString(`<option value="` + esc(option.ID) + `"` + selected + `>` + esc(option.Name) + `</option>`)
 	}
 	if optionHTML.Len() == 0 {
-		optionHTML.WriteString(`<option value="">` + esc(t(lang, "選択できるDiscordユーザーがありません", "No Discord users are available")) + `</option>`)
+		optionHTML.WriteString(`<option value="">` + esc(tr(lang, "user_linking.no_discord_users_are_available")) + `</option>`)
 	}
 	disabled := ""
 	message := ""
@@ -2686,12 +2680,12 @@ func renderGlobalUserLinkForm(w http.ResponseWriter, r *http.Request, db *gorm.D
 		disabled = " disabled"
 		var failure *discordMemberListFailure
 		if errors.As(loadErr, &failure) && failure.Kind == discordMemberFailureFixture {
-			message = `<div class="notice notice-warning" role="status"><strong>` + esc(t(lang, "Discordユーザーを取得できませんでした", "Discord users could not be loaded")) + `</strong><p>` + esc(t(lang, "この検証用Productionでは実際のDiscordユーザーを取得できません。", "Real Discord users cannot be loaded for this test-fixture Production.")) + `</p><details class="advanced-details"><summary>` + esc(t(lang, "診断の詳細", "Diagnostic details")) + `</summary><p class="field-help">` + esc(t(lang, "検証用のDiscordサーバーIDは実Discord APIへ送信されません。", "Synthetic fixture server IDs are never sent to the real Discord API.")) + `</p></details></div>`
+			message = `<div class="notice notice-warning" role="status"><strong>` + esc(tr(lang, "ia.discord_users_could_not_be_loaded")) + `</strong><p>` + esc(tr(lang, "user_linking.real_discord_users_cannot_be_loaded")) + `</p><details class="advanced-details"><summary>` + esc(tr(lang, "user_linking.diagnostic_details")) + `</summary><p class="field-help">` + esc(tr(lang, "user_linking.synthetic_fixture_server_ids_are_never")) + `</p></details></div>`
 		} else {
 			message = globalDiscordMemberLoadMessage(lang, loadErr)
 		}
 	}
-	body := `<section class="section-stack"><h1>` + esc(t(lang, user.KitsuName+"の対応付けを変更", "Change link for "+user.KitsuName)) + `</h1><section class="section-card glass"><p class="hint">` + esc(t(lang, "Kitsuユーザーに、接続済みDiscordサーバーで利用できるユーザーを選択します。", "Choose a Discord user available in a connected server for this Kitsu user.")) + `</p>` + message + `<form method="POST" class="form-stack"><input type="hidden" name="action" value="save_global_link"><input type="hidden" name="user_id" value="` + fmt.Sprint(user.ID) + `"><p class="field-label">` + esc(t(lang, "Kitsuユーザー", "Kitsu user")) + `</p><p><strong>` + esc(user.KitsuName) + `</strong></p><label for="global-discord-user">` + esc(t(lang, "Discordユーザー", "Discord user")) + `</label><select id="global-discord-user" name="discord_user_id" required>` + optionHTML.String() + `</select><div class="button-row"><a class="btn-ghost" href="` + esc(withLang("/bot/admin/users", r)) + `">` + esc(t(lang, "キャンセル", "Cancel")) + `</a><button class="btn" type="submit"` + disabled + `>` + esc(t(lang, "保存", "Save")) + `</button></div></form></section></section>`
+	body := `<section class="section-stack"><h1>` + esc(t(lang, user.KitsuName+"の対応付けを変更", "Change link for "+user.KitsuName)) + `</h1><section class="section-card glass"><p class="hint">` + esc(tr(lang, "user_linking.choose_a_discord_user_available_in")) + `</p>` + message + `<form method="POST" class="form-stack"><input type="hidden" name="action" value="save_global_link"><input type="hidden" name="user_id" value="` + fmt.Sprint(user.ID) + `"><p class="field-label">` + esc(tr(lang, "user_linking.kitsu_user")) + `</p><p><strong>` + esc(user.KitsuName) + `</strong></p><label for="global-discord-user">` + esc(tr(lang, "user_linking.discord_user")) + `</label><select id="global-discord-user" name="discord_user_id" required>` + optionHTML.String() + `</select><div class="button-row"><a class="btn-ghost" href="` + esc(withLang("/bot/admin/users", r)) + `">` + esc(tr(lang, "common.cancel")) + `</a><button class="btn" type="submit"` + disabled + `>` + esc(tr(lang, "common.save")) + `</button></div></form></section></section>`
 	fmt.Fprint(w, adminPage(lang, "", r, body))
 }
 
@@ -2714,7 +2708,7 @@ func renderIANewConnection(w http.ResponseWriter, r *http.Request, db *gorm.DB) 
 	if r != nil {
 		lang := currentLang(r)
 		if ValidationOnlyModeEnabled() {
-			body := `<section class="section-card glass" role="status"><h1>` + esc(tr(lang, "ia.new_connection")) + `</h1><p class="hint">` + esc(t(lang, "この環境は実データの表示確認専用です。Production接続、Discord設定、チャンネル作成は実行できません。", "This environment is for real-data display validation only. Production connection, Discord setup, and channel creation are disabled.")) + `</p></section>`
+			body := `<section class="section-card glass" role="status"><h1>` + esc(tr(lang, "ia.new_connection")) + `</h1><p class="hint">` + esc(tr(lang, "wizard.this_environment_is_for_real_data")) + `</p></section>`
 			fmt.Fprint(w, adminPage(lang, "", r, body))
 			return
 		}
@@ -2748,7 +2742,7 @@ func renderIANewConnection(w http.ResponseWriter, r *http.Request, db *gorm.DB) 
 		projects, _ := setupKitsuProjects(db)
 		projectID := strings.TrimSpace(r.URL.Query().Get("project"))
 		var projectOptions strings.Builder
-		projectOptions.WriteString(`<option value="">` + esc(t(lang, "プロダクションを選択", "Select a Kitsu Production")) + `</option>`)
+		projectOptions.WriteString(`<option value="">` + esc(tr(lang, "wizard.select_a_kitsu_production_2")) + `</option>`)
 		for _, p := range projects {
 			selected := ""
 			if p.ID == projectID {
@@ -2756,9 +2750,9 @@ func renderIANewConnection(w http.ResponseWriter, r *http.Request, db *gorm.DB) 
 			}
 			projectOptions.WriteString(`<option value="` + esc(p.ID) + `"` + selected + `>` + esc(p.Name) + `</option>`)
 		}
-		body := `<div class="section-stack"><section class="section-card glass"><h1>` + esc(tr(lang, "ia.new_connection")) + `</h1><p class="hint">` + esc(t(lang, "プロダクションとDiscordサーバーを選び、接続内容を確認してから接続します。フォーラムは接続後にフォーラム設定で作成します。", "Select a Production and Discord server, review the connection, then connect. Forums are created afterwards in the forum settings.")) + `</p><ol class="step-list"><li>` + esc(t(lang, "Kitsu Productionを選択", "Select a Kitsu Production")) + `</li><li>` + esc(t(lang, "Discordサーバーを選択", "Select a Discord server")) + `</li><li>` + esc(t(lang, "カテゴリと通知言語を選択", "Choose the category and notification language")) + `</li><li>` + esc(t(lang, "内容を確認してから実行", "Confirm the exact plan before execution")) + `</li></ol><form method="GET" class="section-stack"><input type="hidden" name="lang" value="` + esc(lang) + `">` + repairInput(r) + `<label for="new-connection-production">` + esc(t(lang, "Kitsu Production", "Kitsu Production")) + `</label><select id="new-connection-production" name="project">` + projectOptions.String() + `</select><button class="btn" type="submit">` + esc(t(lang, "次へ", "Continue")) + `</button></form></section>`
+		body := `<div class="section-stack"><section class="section-card glass"><h1>` + esc(tr(lang, "ia.new_connection")) + `</h1><p class="hint">` + esc(tr(lang, "wizard.select_a_production_and_discord_server")) + `</p><ol class="step-list"><li>` + esc(tr(lang, "wizard.select_a_kitsu_production")) + `</li><li>` + esc(tr(lang, "wizard.select_server")) + `</li><li>` + esc(tr(lang, "wizard.choose_the_category_and_notification_language")) + `</li><li>` + esc(tr(lang, "wizard.confirm_the_exact_plan_before_execution")) + `</li></ol><form method="GET" class="section-stack"><input type="hidden" name="lang" value="` + esc(lang) + `">` + repairInput(r) + `<label for="new-connection-production">` + esc(tr(lang, "wizard.kitsu_production")) + `</label><select id="new-connection-production" name="project">` + projectOptions.String() + `</select><button class="btn" type="submit">` + esc(tr(lang, "wizard.continue")) + `</button></form></section>`
 		if strings.TrimSpace(botToken) == "" {
-			body += `<section class="section-card glass" role="status"><h2>` + esc(t(lang, "対応が必要", "Action required")) + `</h2><p class="hint">` + esc(t(lang, "Discordサーバーを読み込むにはBot接続が必要です。先にBot接続を設定してください。", "Bot Connection is required to read Discord servers. Complete Bot Connection first.")) + `</p><a class="btn" href="` + esc(withLang("/bot/admin/bot", r)) + `">` + esc(tr(lang, "ia.bot_connection")) + `</a></section>`
+			body += `<section class="section-card glass" role="status"><h2>` + esc(tr(lang, "status.action_required")) + `</h2><p class="hint">` + esc(tr(lang, "wizard.bot_connection_is_required_to_read")) + `</p><a class="btn" href="` + esc(withLang("/bot/admin/bot", r)) + `">` + esc(tr(lang, "ia.bot_connection")) + `</a></section>`
 		}
 		body += `</div>`
 		fmt.Fprint(w, adminPage(lang, "", r, body))
@@ -2885,23 +2879,23 @@ func renderWizardPrerequisitesShared(lang string, r *http.Request, readiness Sha
 	view := readinessViewFor(lang, r, readiness)
 	status := func(ok bool) string {
 		if ok {
-			return t(lang, "接続済み", "Connected")
+			return tr(lang, "wizard.connected")
 		}
-		return t(lang, "未設定", "Not configured")
+		return tr(lang, "wizard.not_configured")
 	}
-	productionValue := t(lang, "0件", "0 connected")
+	productionValue := tr(lang, "wizard.0_connected")
 	if readiness.ProductionConnected {
-		productionValue = t(lang, "接続済み", "Connected")
+		productionValue = tr(lang, "wizard.connected")
 	}
 	body := `<section class="section-card glass" aria-labelledby="wizard-prerequisites-title"><h2 id="wizard-prerequisites-title">` + esc(tr(lang, "wizard.prerequisites_title")) + `</h2><dl class="status-list">` +
-		statusSummaryRow(t(lang, "Kitsu接続", "Kitsu connection"), map[bool]string{true: "success", false: "blocked"}[readiness.KitsuConfigured], status(readiness.KitsuConfigured), "", "") +
-		statusSummaryRow(t(lang, "Discord Bot", "Discord Bot"), map[bool]string{true: "success", false: "blocked"}[readiness.DiscordConfigured], status(readiness.DiscordConfigured), "", "") +
-		statusSummaryRow(t(lang, "プロダクション接続", "Production connections"), map[bool]string{true: "success", false: "neutral"}[readiness.ProductionConnected], productionValue, "", "") +
-		statusSummaryRow(t(lang, "通知状態", "Notifications"), view.NotificationClass, view.Notification, "", "") + `</dl>`
+		statusSummaryRow(tr(lang, "connections.kitsu"), map[bool]string{true: "success", false: "blocked"}[readiness.KitsuConfigured], status(readiness.KitsuConfigured), "", "") +
+		statusSummaryRow(tr(lang, "system.discord"), map[bool]string{true: "success", false: "blocked"}[readiness.DiscordConfigured], status(readiness.DiscordConfigured), "", "") +
+		statusSummaryRow(tr(lang, "system.production"), map[bool]string{true: "success", false: "neutral"}[readiness.ProductionConnected], productionValue, "", "") +
+		statusSummaryRow(tr(lang, "system.notifications"), view.NotificationClass, view.Notification, "", "") + `</dl>`
 	if !readiness.PrerequisitesReady {
 		body += `<p class="state-explanation" role="status" aria-live="polite">` + esc(view.Hint) + `</p><a class="btn" href="` + esc(view.ActionURL) + `">` + esc(view.ActionLabel) + `</a>`
 	} else {
-		body += `<p class="state-explanation" role="status" aria-live="polite">` + esc(t(lang, "接続の前提条件が整いました。次にタスクステータスを割り当てます。", "Connection prerequisites are ready. Next, assign the task statuses.")) + `</p><a class="btn" href="` + esc(setupWizardURL(r, wizardStepStatuses, "", "", false)) + `">` + esc(t(lang, "次へ", "Next")) + `</a>`
+		body += `<p class="state-explanation" role="status" aria-live="polite">` + esc(tr(lang, "wizard.connection_prerequisites_are_ready_next_assign")) + `</p><a class="btn" href="` + esc(setupWizardURL(r, wizardStepStatuses, "", "", false)) + `">` + esc(tr(lang, "wizard.next")) + `</a>`
 	}
 	return body + `</section>`
 }
@@ -2911,9 +2905,9 @@ var wizardGuildLister = ListBotGuilds
 func renderWizardProductionLocalized(lang string, r *http.Request, db *gorm.DB, projects []KitsuProject, projectsErr error) string {
 	errorMessage := ""
 	if projectsErr != nil {
-		errorMessage = `<p class="state-explanation" role="alert">` + esc(t(lang, "KitsuからProductionリストを取得できませんでした。Kitsu接続を確認して再試行してください。", "Production list could not be loaded from Kitsu. Check the Kitsu connection and try again.")) + `</p>`
+		errorMessage = `<p class="state-explanation" role="alert">` + esc(tr(lang, "wizard.production_list_could_not_be_loaded")) + `</p>`
 	} else if len(projects) == 0 {
-		errorMessage = `<p class="state-explanation" role="status" aria-live="polite">` + esc(t(lang, "KitsuからProductionが返されませんでした。", "Kitsu returned no Productions.")) + `</p>`
+		errorMessage = `<p class="state-explanation" role="status" aria-live="polite">` + esc(tr(lang, "wizard.kitsu_returned_no_productions")) + `</p>`
 	}
 	if projectsErr != nil || len(projects) == 0 {
 		return `<section class="section-card glass" aria-labelledby="wizard-production-title"><h2 id="wizard-production-title">` + esc(tr(lang, "wizard.production_title")) + `</h2>` + errorMessage + `<div class="button-row"><a class="btn-ghost" href="` + esc(setupWizardURL(r, 1, "", "", false)) + `">` + esc(tr(lang, "wizard.back")) + `</a><a class="btn" href="` + esc(withLang("/bot/admin/bot", r)) + `">` + esc(tr(lang, "ia.bot_connection")) + `</a></div></section>`
@@ -2964,11 +2958,11 @@ func renderWizardServer(lang string, r *http.Request, botToken, projectID string
 		var message string
 		switch {
 		case tokenMissing:
-			message = `<p class="state-explanation" role="alert">` + esc(t(lang, "Botトークンが設定されていません。接続設定を確認してください。", "Bot token is not configured. Check the connection settings.")) + `</p>`
+			message = `<p class="state-explanation" role="alert">` + esc(tr(lang, "wizard.bot_token_is_not_configured_check")) + `</p>`
 		case guildsErr != nil:
-			message = `<p class="state-explanation" role="alert">` + esc(t(lang, "Discordサーバーリストを取得できませんでした。Bot接続を確認して再試行してください。", "Discord server list could not be loaded. Check the Bot connection and try again.")) + `</p>`
+			message = `<p class="state-explanation" role="alert">` + esc(tr(lang, "wizard.discord_server_list_could_not_be")) + `</p>`
 		default:
-			message = `<p class="state-explanation" role="status" aria-live="polite">` + esc(t(lang, "参加中のDiscordサーバーが見つかりませんでした。Botをサーバーに招待してから再試行してください。", "No Discord servers were found. Invite the Bot to a server and try again.")) + `</p>`
+			message = `<p class="state-explanation" role="status" aria-live="polite">` + esc(tr(lang, "wizard.no_discord_servers_were_found_invite")) + `</p>`
 		}
 		return `<section class="section-card glass" aria-labelledby="wizard-server-title"><h2 id="wizard-server-title">` + esc(tr(lang, "wizard.server_title")) + `</h2>` + message + `<div class="button-row"><a class="btn-ghost" href="` + esc(setupWizardURL(r, wizardStepProduction, projectID, "", false)) + `">` + esc(tr(lang, "wizard.back")) + `</a><a class="btn" href="` + esc(withLang("/bot/admin/bot", r)) + `">` + esc(tr(lang, "ia.bot_connection")) + `</a></div></section>`
 	}
@@ -3010,7 +3004,7 @@ func renderWizardPlan(lang string, r *http.Request, db *gorm.DB, botToken string
 		return `<section class="section-card glass" role="alert">` + esc(tr(lang, "wizard.plan_blocked")) + `</section>`
 	}
 	refetchURL := withLang("/bot/admin/refresh-discord-channels?guild="+url.QueryEscape(guildID)+"&back="+url.QueryEscape(r.URL.RequestURI()), r)
-	refetchButton := `<div class="button-row"><a class="btn-ghost" href="` + esc(refetchURL) + `">` + esc(t(lang, "チャンネル情報を再取得", "Refresh channel info")) + `</a></div>`
+	refetchButton := `<div class="button-row"><a class="btn-ghost" href="` + esc(refetchURL) + `">` + esc(tr(lang, "forum.refresh_channel_info")) + `</a></div>`
 	view := guildChannelListCache.view(guildID, botToken)
 	var channels []DiscordGuildChannel
 	if view.hasData() {
@@ -3050,18 +3044,18 @@ func renderWizardPlan(lang string, r *http.Request, db *gorm.DB, botToken string
 	if categoryID != "__create__" && categoryOptions == "" {
 		categoryOptions = `<option value="` + esc(categoryID) + `" selected>` + esc(KitsuSyncCategoryName(project.Name)) + `</option>`
 	}
-	categoryOptions += `<option value="__create__"` + map[bool]string{true: " selected", false: ""}[categoryID == "__create__"] + `>` + esc(t(lang, "新しいカテゴリを作成", "Create a new category")) + `</option>`
+	categoryOptions += `<option value="__create__"` + map[bool]string{true: " selected", false: ""}[categoryID == "__create__"] + `>` + esc(tr(lang, "wizard.create_a_new_category")) + `</option>`
 	notificationLanguage := normalizedProductionNotificationLanguage(r.FormValue("notification_language"))
 	staleNotice := ""
 	if !view.fresh && view.fetchFailed {
 		staleNotice = `<p class="field-help" role="status">` + esc(guildChannelStaleNoticeText(lang, view.rateLimited)) + `</p>` + refetchButton
 	}
-	languageControl := `<div class="wizard-notification-language"><label for="wizard-notification-language">` + esc(t(lang, "Discord通知の言語", "Discord notification language")) + `</label><select id="wizard-notification-language" name="notification_language">` + notificationLanguageOptions(lang, notificationLanguage) + `</select><p class="field-help">` + esc(t(lang, "このProductionの今後のDiscord通知に使う言語です。管理画面の言語とは別に設定できます。", "Used for future Discord notifications for this Production. It is independent of the admin UI language.")) + `</p></div>`
-	return `<section class="section-card glass wizard-plan-card" aria-labelledby="wizard-plan-title"><div class="page-heading"><div><h2 id="wizard-plan-title">` + esc(tr(lang, "wizard.plan_title")) + `</h2><p class="hint">` + esc(tr(lang, "wizard.plan_hint")) + `</p></div></div><form method="GET" class="wizard-plan-form" action="/bot/setup"><input type="hidden" name="project" value="` + esc(project.ID) + `"><input type="hidden" name="plan_guild" value="` + esc(guildID) + `"><input type="hidden" name="lang" value="` + esc(lang) + `">` + repairInput(r) + staleNotice + `<label for="wizard-plan-category">` + esc(t(lang, "Discordカテゴリ", "Discord category")) + `</label><select id="wizard-plan-category" name="plan_category">` + categoryOptions + `</select><p class="field-help">` + esc(t(lang, "既存カテゴリを確認するか、新しい管理対象カテゴリを作成します。", "Choose an existing category or explicitly create a new managed category.")) + `</p>` + languageControl + `<div class="button-row wizard-plan-actions"><a class="btn-ghost" href="` + esc(setupWizardURL(r, wizardStepServer, project.ID, "", false)) + `">` + esc(tr(lang, "wizard.back")) + `</a><button class="btn" type="submit" name="wizard_step" value="` + strconv.Itoa(wizardStepReview) + `">` + esc(tr(lang, "wizard.review")) + `</button></div></form></section>`
+	languageControl := `<div class="wizard-notification-language"><label for="wizard-notification-language">` + esc(tr(lang, "wizard.discord_notification_language")) + `</label><select id="wizard-notification-language" name="notification_language">` + notificationLanguageOptions(lang, notificationLanguage) + `</select><p class="field-help">` + esc(tr(lang, "wizard.used_for_future_discord_notifications_for")) + `</p></div>`
+	return `<section class="section-card glass wizard-plan-card" aria-labelledby="wizard-plan-title"><div class="page-heading"><div><h2 id="wizard-plan-title">` + esc(tr(lang, "wizard.plan_title")) + `</h2><p class="hint">` + esc(tr(lang, "wizard.plan_hint")) + `</p></div></div><form method="GET" class="wizard-plan-form" action="/bot/setup"><input type="hidden" name="project" value="` + esc(project.ID) + `"><input type="hidden" name="plan_guild" value="` + esc(guildID) + `"><input type="hidden" name="lang" value="` + esc(lang) + `">` + repairInput(r) + staleNotice + `<label for="wizard-plan-category">` + esc(tr(lang, "wizard.discord_category")) + `</label><select id="wizard-plan-category" name="plan_category">` + categoryOptions + `</select><p class="field-help">` + esc(tr(lang, "wizard.choose_an_existing_category_or_explicitly")) + `</p>` + languageControl + `<div class="button-row wizard-plan-actions"><a class="btn-ghost" href="` + esc(setupWizardURL(r, wizardStepServer, project.ID, "", false)) + `">` + esc(tr(lang, "wizard.back")) + `</a><button class="btn" type="submit" name="wizard_step" value="` + strconv.Itoa(wizardStepReview) + `">` + esc(tr(lang, "wizard.review")) + `</button></div></form></section>`
 }
 
 func renderWizardPlanReview(lang string, r *http.Request, project KitsuProject, guildID, botToken, categoryID, notificationLanguage string) string {
-	guildName := t(lang, "選択したDiscordサーバー", "Selected Discord server")
+	guildName := tr(lang, "wizard.selected_server")
 	if guilds, err := ListBotGuilds(botToken); err == nil {
 		for _, guild := range guilds {
 			if strings.TrimSpace(guild.ID) == strings.TrimSpace(guildID) && strings.TrimSpace(guild.Name) != "" {
@@ -3070,11 +3064,11 @@ func renderWizardPlanReview(lang string, r *http.Request, project KitsuProject, 
 			}
 		}
 	}
-	categoryLabel := t(lang, "新しいカテゴリを作成", "Create a new category")
+	categoryLabel := tr(lang, "wizard.create_a_new_category")
 	if categoryID != "__create__" && strings.TrimSpace(categoryID) != "" {
-		categoryLabel = t(lang, "既存カテゴリを再利用", "Reuse an existing category")
+		categoryLabel = tr(lang, "wizard.reuse_an_existing_category")
 	}
-	body := `<section class="section-card glass wizard-review-card" aria-labelledby="wizard-review-title"><div class="page-heading"><div><h2 id="wizard-review-title">` + esc(tr(lang, "wizard.review_title")) + `</h2><p class="hint">` + esc(tr(lang, "wizard.review_hint")) + `</p></div></div><dl class="wizard-connection-summary"><div><dt>` + esc(tr(lang, "wizard.production_summary")) + `</dt><dd>` + esc(project.Name) + `</dd></div><div><dt>` + esc(tr(lang, "wizard.server_summary")) + `</dt><dd>` + esc(guildName) + `</dd></div><div><dt>` + esc(tr(lang, "wizard.area_summary")) + `</dt><dd>` + esc(KitsuSyncCategoryName(project.Name)) + `</dd></div><div><dt>` + esc(t(lang, "カテゴリの扱い", "Category mode")) + `</dt><dd>` + esc(categoryLabel) + `</dd></div><div><dt>` + esc(t(lang, "Discord通知の言語", "Discord notification language")) + `</dt><dd>` + esc(notificationLanguageLabel(lang, notificationLanguage)) + `</dd></div></dl><p class="field-help">` + esc(tr(lang, "wizard.no_write")) + `</p><form method="POST" action="` + esc(withLang("/bot/setup", r)) + `" class="wizard-confirm-form"><input type="hidden" name="action" value="execute_production_connection"><input type="hidden" name="project_id" value="` + esc(project.ID) + `"><input type="hidden" name="guild_id" value="` + esc(guildID) + `"><input type="hidden" name="category_id" value="` + esc(categoryID) + `"><input type="hidden" name="notification_language" value="` + esc(notificationLanguage) + `">` + repairInput(r) + `<label class="wizard-confirm-control" for="wizard-confirm"><input id="wizard-confirm" type="checkbox" name="confirm_plan" value="yes" required> ` + esc(tr(lang, "wizard.confirm")) + `</label><div class="button-row"><a class="btn-ghost" href="` + esc(setupWizardURL(r, wizardStepPlan, project.ID, guildID, false)) + `">` + esc(tr(lang, "wizard.back")) + `</a><button id="wizard-execute" class="btn" type="submit" disabled>` + esc(tr(lang, "wizard.execute")) + `</button></div></form><script>(function(){var check=document.getElementById('wizard-confirm'),button=document.getElementById('wizard-execute');if(check&&button){var sync=function(){button.disabled=!check.checked;};check.addEventListener('change',sync);sync();}})();</script></section>`
+	body := `<section class="section-card glass wizard-review-card" aria-labelledby="wizard-review-title"><div class="page-heading"><div><h2 id="wizard-review-title">` + esc(tr(lang, "wizard.review_title")) + `</h2><p class="hint">` + esc(tr(lang, "wizard.review_hint")) + `</p></div></div><dl class="wizard-connection-summary"><div><dt>` + esc(tr(lang, "wizard.production_summary")) + `</dt><dd>` + esc(project.Name) + `</dd></div><div><dt>` + esc(tr(lang, "wizard.server_summary")) + `</dt><dd>` + esc(guildName) + `</dd></div><div><dt>` + esc(tr(lang, "wizard.area_summary")) + `</dt><dd>` + esc(KitsuSyncCategoryName(project.Name)) + `</dd></div><div><dt>` + esc(tr(lang, "wizard.category_mode")) + `</dt><dd>` + esc(categoryLabel) + `</dd></div><div><dt>` + esc(tr(lang, "wizard.discord_notification_language")) + `</dt><dd>` + esc(notificationLanguageLabel(lang, notificationLanguage)) + `</dd></div></dl><p class="field-help">` + esc(tr(lang, "wizard.no_write")) + `</p><form method="POST" action="` + esc(withLang("/bot/setup", r)) + `" class="wizard-confirm-form"><input type="hidden" name="action" value="execute_production_connection"><input type="hidden" name="project_id" value="` + esc(project.ID) + `"><input type="hidden" name="guild_id" value="` + esc(guildID) + `"><input type="hidden" name="category_id" value="` + esc(categoryID) + `"><input type="hidden" name="notification_language" value="` + esc(notificationLanguage) + `">` + repairInput(r) + `<label class="wizard-confirm-control" for="wizard-confirm"><input id="wizard-confirm" type="checkbox" name="confirm_plan" value="yes" required> ` + esc(tr(lang, "wizard.confirm")) + `</label><div class="button-row"><a class="btn-ghost" href="` + esc(setupWizardURL(r, wizardStepPlan, project.ID, guildID, false)) + `">` + esc(tr(lang, "wizard.back")) + `</a><button id="wizard-execute" class="btn" type="submit" disabled>` + esc(tr(lang, "wizard.execute")) + `</button></div></form><script>(function(){var check=document.getElementById('wizard-confirm'),button=document.getElementById('wizard-execute');if(check&&button){var sync=function(){button.disabled=!check.checked;};check.addEventListener('change',sync);sync();}})();</script></section>`
 	return body
 }
 
@@ -3092,7 +3086,7 @@ func auditLocale(lang string) string {
 func notificationLanguageLabel(lang, code string) string {
 	language, ok := locales.Lookup(discord.NotificationLanguage(code))
 	if !ok || language.Code == "ja" {
-		return t(lang, "日本語", "Japanese")
+		return tr(lang, "copy.japanese")
 	}
 	return language.NativeName
 }
@@ -3105,7 +3099,7 @@ func notificationLanguageOptions(lang, selected string) string {
 	for _, language := range locales.Selectable(uiText["en"]) {
 		label := language.NativeName
 		if language.Code == "ja" {
-			label = t(lang, "日本語", "Japanese")
+			label = tr(lang, "copy.japanese")
 		}
 		out.WriteString(`<option value="` + esc(language.Code) + `"` + selectedAttr(selected == language.Code) + `>` + esc(label) + `</option>`)
 	}
@@ -3117,7 +3111,7 @@ func renderWizardFrame(lang string, step int, body string) string {
 }
 
 func renderSetupSteps(lang string, step int, blockFuture bool) string {
-	labels := []string{tr(lang, "wizard.step_prerequisites"), t(lang, "タスクステータス", "Task statuses"), tr(lang, "wizard.step_production"), tr(lang, "wizard.step_server"), tr(lang, "wizard.step_plan"), tr(lang, "wizard.step_review"), tr(lang, "wizard.step_execute"), tr(lang, "wizard.step_complete")}
+	labels := []string{tr(lang, "wizard.step_prerequisites"), tr(lang, "common.task_statuses"), tr(lang, "wizard.step_production"), tr(lang, "wizard.step_server"), tr(lang, "wizard.step_plan"), tr(lang, "wizard.step_review"), tr(lang, "wizard.step_execute"), tr(lang, "wizard.step_complete")}
 	var steps strings.Builder
 	for i, label := range labels {
 		n := i + 1
@@ -3144,7 +3138,7 @@ func renderWizardComplete(lang string, r *http.Request, db *gorm.DB, projectID s
 	if project := model.FindProjectByKitsuID(db, projectID); project != nil {
 		name = project.Name
 	}
-	return `<section class="section-card glass" role="status" aria-live="polite"><h2>` + esc(tr(lang, "wizard.complete_title")) + `</h2><p>` + esc(trf(lang, "wizard.complete_message", name)) + `</p><p class="field-help">` + esc(t(lang, "次はフォーラム設定でタスクタイプごとのフォーラムを作成してください。", "Next, create the per-Task-Type forums in the forum settings.")) + `</p><div class="button-row"><a class="btn" href="` + esc(withLang("/bot/admin/forum?project="+url.QueryEscape(projectID), r)) + `">` + esc(t(lang, "フォーラム設定を開く", "Open forum settings")) + `</a><a class="btn-ghost" href="` + esc(withLang("/bot/admin/projects?project="+url.QueryEscape(projectID), r)) + `">` + esc(tr(lang, "wizard.open_production")) + `</a></div></section>`
+	return `<section class="section-card glass" role="status" aria-live="polite"><h2>` + esc(tr(lang, "wizard.complete_title")) + `</h2><p>` + esc(trf(lang, "wizard.complete_message", name)) + `</p><p class="field-help">` + esc(tr(lang, "wizard.next_create_the_per_task_type")) + `</p><div class="button-row"><a class="btn" href="` + esc(withLang("/bot/admin/forum?project="+url.QueryEscape(projectID), r)) + `">` + esc(tr(lang, "forum.open_forum_settings")) + `</a><a class="btn-ghost" href="` + esc(withLang("/bot/admin/projects?project="+url.QueryEscape(projectID), r)) + `">` + esc(tr(lang, "wizard.open_production")) + `</a></div></section>`
 }
 
 func renderDashboardMenuRefined(lang string, r *http.Request, db *gorm.DB, projects []model.Project, attentionCount int, readiness SharedBotRuntimeReadiness, runtimeHealthy func() bool) string {
@@ -3154,11 +3148,11 @@ func renderDashboardMenuRefined(lang string, r *http.Request, db *gorm.DB, proje
 	systemClass = canonicalDashboardBadgeClass(systemClass)
 	auditFirst, auditSecond, auditClass, auditSecondClass := dashboardAuditSummaryCanonical(lang, db)
 	cards := []card{
-		{tr(lang, "connections.title"), "/bot/admin/bot", t(lang, "KitsuとDiscordの接続状態を確認します。", "Kitsu and Discord connection health."), "", "", "", ""},
-		{tr(lang, "ia.production_list"), "/bot/admin/projects", t(lang, "接続済みと未接続のプロダクションを確認します。", "Review connected and disconnected Productions."), "", "", "", ""},
-		{tr(lang, "ia.user_mapping"), "/bot/admin/users", t(lang, "人間のKitsuユーザーとDiscordユーザーの紐づけを管理します。", "Human Kitsu-to-Discord links."), t(lang, "設定済", "Configured"), "", "ok", ""},
-		{tr(lang, "ia.system_status"), "/bot/admin/health", t(lang, "実測されたシステム健全性を確認します。", "Review measured system health."), systemLabel, "", systemClass, ""},
-		{tr(lang, "ia.audit_log"), "/bot/admin/audit", t(lang, "操作履歴と通知イベントを確認します。", "Action history and notification events."), t(lang, "記録なし", "No records"), "", "muted", ""},
+		{tr(lang, "connections.title"), "/bot/admin/bot", tr(lang, "dashboard.kitsu_and_discord_connection_health"), "", "", "", ""},
+		{tr(lang, "ia.production_list"), "/bot/admin/projects", tr(lang, "dashboard.review_connected_and_disconnected_productions"), "", "", "", ""},
+		{tr(lang, "ia.user_mapping"), "/bot/admin/users", tr(lang, "dashboard.human_kitsu_to_discord_links"), tr(lang, "connections.status_configured"), "", "ok", ""},
+		{tr(lang, "ia.system_status"), "/bot/admin/health", tr(lang, "dashboard.review_measured_system_health"), systemLabel, "", systemClass, ""},
+		{tr(lang, "ia.audit_log"), "/bot/admin/audit", tr(lang, "dashboard.action_history_and_notification_events"), tr(lang, "dashboard.no_records"), "", "muted", ""},
 	}
 	cards[4].first, cards[4].second, cards[4].firstClass, cards[4].secondClass = auditFirst, auditSecond, auditClass, auditSecondClass
 	kitsuStatus, discordStatus := canonicalConnectionStatuses(lang, db, readiness, runtimeHealthy)
@@ -3166,12 +3160,12 @@ func renderDashboardMenuRefined(lang string, r *http.Request, db *gorm.DB, proje
 	cards[0].second = discordStatus.Label
 	cards[0].firstClass = kitsuStatus.Class
 	cards[0].secondClass = discordStatus.Class
-	cards[1].first = fmt.Sprintf("%s %d", t(lang, "接続済み", "Connected"), connectedProductionCount(projects))
-	cards[1].first = fmt.Sprintf("%s %d", t(lang, "接続済み", "Connected"), productionCounts.Connected)
-	cards[1].second = fmt.Sprintf("%s %d", t(lang, "未接続", "Disconnected"), productionCounts.Disconnected)
+	cards[1].first = fmt.Sprintf("%s %d", tr(lang, "wizard.connected"), connectedProductionCount(projects))
+	cards[1].first = fmt.Sprintf("%s %d", tr(lang, "wizard.connected"), productionCounts.Connected)
+	cards[1].second = fmt.Sprintf("%s %d", tr(lang, "production.unconnected.status"), productionCounts.Disconnected)
 	cards[1].secondClass = map[bool]string{true: "warning", false: "ok"}[productionCounts.Disconnected > 0]
 	var body strings.Builder
-	body.WriteString(`<section class="dashboard-cta"><div><h2>` + esc(tr(lang, "ia.new_connection")) + `</h2></div><a class="btn dashboard-cta-action" href="` + esc(withLang("/bot/setup", r)) + `">` + esc(t(lang, "新しい接続を開始", "Open setup")) + `</a></section><section class="dashboard-menu"><h2>` + esc(t(lang, "管理メニュー", "Management")) + `</h2><div class="dashboard-menu-grid">`)
+	body.WriteString(`<section class="dashboard-cta"><div><h2>` + esc(tr(lang, "ia.new_connection")) + `</h2></div><a class="btn dashboard-cta-action" href="` + esc(withLang("/bot/setup", r)) + `">` + esc(tr(lang, "dashboard.open_setup")) + `</a></section><section class="dashboard-menu"><h2>` + esc(tr(lang, "dashboard.management")) + `</h2><div class="dashboard-menu-grid">`)
 	for _, item := range cards {
 		statusMarkup := `<span class="dashboard-status-chip ` + item.firstClass + `">` + esc(item.first) + `</span>`
 		if item.label == tr(lang, "connections.title") {
@@ -3211,11 +3205,11 @@ func productionConnectionCounts(projects []model.Project) productionCounts {
 }
 
 func dashboardProductionMetric(lang string, counts productionCounts) string {
-	return `<div class="metric-card"><div class="metric-label">` + esc(t(lang, "プロダクション", "Production")) + `</div><div class="metric-value">` + strconv.Itoa(counts.Total) + `</div><div class="production-count-breakdown"><span>` + esc(t(lang, "接続済み", "Connected")) + ` <strong>` + strconv.Itoa(counts.Connected) + `</strong></span><span>` + esc(t(lang, "未接続", "Disconnected")) + ` <strong>` + strconv.Itoa(counts.Disconnected) + `</strong></span></div></div>`
+	return `<div class="metric-card"><div class="metric-label">` + esc(tr(lang, "wizard.production_label")) + `</div><div class="metric-value">` + strconv.Itoa(counts.Total) + `</div><div class="production-count-breakdown"><span>` + esc(tr(lang, "wizard.connected")) + ` <strong>` + strconv.Itoa(counts.Connected) + `</strong></span><span>` + esc(tr(lang, "production.unconnected.status")) + ` <strong>` + strconv.Itoa(counts.Disconnected) + `</strong></span></div></div>`
 }
 
 func productionListConnectionSummary(lang string, counts productionCounts) string {
-	return `<div class="production-list-summary" aria-label="` + esc(t(lang, "プロダクション接続の概要", "Production connection summary")) + `"><span>` + esc(t(lang, "接続済み", "Connected")) + ` <strong>` + strconv.Itoa(counts.Connected) + `</strong></span><span>` + esc(t(lang, "未接続", "Disconnected")) + ` <strong>` + strconv.Itoa(counts.Disconnected) + `</strong></span></div>`
+	return `<div class="production-list-summary" aria-label="` + esc(tr(lang, "production.production_connection_summary")) + `"><span>` + esc(tr(lang, "wizard.connected")) + ` <strong>` + strconv.Itoa(counts.Connected) + `</strong></span><span>` + esc(tr(lang, "production.unconnected.status")) + ` <strong>` + strconv.Itoa(counts.Disconnected) + `</strong></span></div>`
 }
 
 func connectedProductionCount(projects []model.Project) int {
@@ -3224,9 +3218,9 @@ func connectedProductionCount(projects []model.Project) int {
 
 func productionConnectionStatus(project model.Project, lang string) (string, string) {
 	if project.ReadOnlyPreview || project.ValidationOnly {
-		return "neutral", t(lang, "未接続", "Disconnected")
+		return "neutral", tr(lang, "production.unconnected.status")
 	}
-	return "ok", t(lang, "接続済み", "Connected")
+	return "ok", tr(lang, "wizard.connected")
 }
 
 func renderIAConnectedProductionDeleteResultRefined(lang string, r *http.Request, project model.Project, result connectedProductionChannelDeleteExecution) string {
@@ -3241,20 +3235,20 @@ func renderIAConnectedProductionDeleteResultRefined(lang string, r *http.Request
 		issues++
 	}
 	complete := result.ConnectionDeleted && result.CategoryDeleted && issues == 0
-	label, class := t(lang, "削除完了", "Deletion complete"), "ok"
+	label, class := tr(lang, "production.deletion_complete"), "ok"
 	if !complete {
-		label, class = t(lang, "要確認", "Needs review"), "warn"
+		label, class = tr(lang, "status.needs_review"), "warn"
 	}
-	lead := t(lang, "Discord側のリソースとKitsuSyncの連携状態を削除しました。", "The Discord resources and KitsuSync connection state were removed.")
+	lead := tr(lang, "production.the_discord_resources_and_kitsusync_connection")
 	if strongDeleteRemovedNothing(project, result) {
-		lead = t(lang, "Discord側もKitsuSyncの連携状態も削除されていません。理由は下の確認事項を見てください。", "Nothing was removed from Discord or KitsuSync. See the follow-up items below for the reason.")
+		lead = tr(lang, "production.nothing_was_removed_from_discord_or")
 	} else if !complete {
-		lead = t(lang, "一部を削除しました。残りは下の確認事項を見てください。", "Some resources were removed. See the follow-up items below for what remains.")
+		lead = tr(lang, "production.some_resources_were_removed_see_the")
 	}
 	var body strings.Builder
 	body.WriteString(`<section class="section-card glass delete-result-card" role="status" aria-live="polite"><div class="page-heading"><div><h1>` + esc(label) + `</h1><p class="hint">` + esc(lead) + `</p></div><span class="status-pill ` + class + `">` + esc(label) + `</span></div><dl class="status-list delete-result-summary"><div><dt>Production</dt><dd>` + esc(project.Name) + `</dd></div><div><dt>Discord category</dt><dd>` + strconv.Itoa(map[bool]int{true: 1, false: 0}[result.CategoryDeleted]) + `</dd></div><div><dt>Discord channels</dt><dd>` + strconv.Itoa(len(result.Deleted)) + `</dd></div><div><dt>Webhook</dt><dd>` + strconv.Itoa(result.DeletedWebhookCount) + `</dd></div></dl>`)
 	if !complete {
-		body.WriteString(`<section class="result-issues"><h2>` + esc(t(lang, "確認事項", "Follow-up items")) + `</h2><ul>`)
+		body.WriteString(`<section class="result-issues"><h2>` + esc(tr(lang, "production.follow_up_items")) + `</h2><ul>`)
 		for _, item := range append(append(append([]connectedProductionChannelValidationResult{}, result.Failed...), result.CleanupWarnings...), result.Skipped...) {
 			body.WriteString(`<li>` + esc(item.Reason) + `</li>`)
 		}
@@ -3266,7 +3260,7 @@ func renderIAConnectedProductionDeleteResultRefined(lang string, r *http.Request
 		}
 		body.WriteString(`</ul></section>`)
 	}
-	body.WriteString(`<div class="button-row"><a class="btn" href="` + esc(withLang("/bot/admin/projects", r)) + `">` + esc(t(lang, "プロダクション一覧へ戻る", "Back to Productions")) + `</a></div></section>`)
+	body.WriteString(`<div class="button-row"><a class="btn" href="` + esc(withLang("/bot/admin/projects", r)) + `">` + esc(tr(lang, "production.unconnected.back")) + `</a></div></section>`)
 	return adminPage(lang, "", r, body.String())
 }
 
@@ -3275,7 +3269,7 @@ func renderIAConnectedProductionDeleteResultRefined(lang string, r *http.Request
 func productionDirectoryNoticeMarkup(lang string, p model.Project, data productionNotificationReviewerView) string {
 	var notice strings.Builder
 	if data.GuildPending || data.RolesPending {
-		notice.WriteString(`<p class="field-help guild-directory-notice" role="status">` + esc(t(lang, "Discordのメンバー・ロールは未取得（背景で取得中）です。取得が終わるまで一部の通知先は確認できません。", "Discord members and roles are not loaded yet (fetching in the background). Some recipients stay unverified until it finishes.")) + `</p>`)
+		notice.WriteString(`<p class="field-help guild-directory-notice" role="status">` + esc(tr(lang, "production.discord_members_and_roles_are_not")) + `</p>`)
 	}
 	notice.WriteString(guildNoticeMarkup(guildDirectoryNotice(lang, guildMemberListCache.view(p.DiscordGuildID, data.BotToken))))
 	return notice.String()

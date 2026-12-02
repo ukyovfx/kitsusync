@@ -237,16 +237,16 @@ func Handler(kitsuHost, fallbackGuildID, botToken string, db *gorm.DB, runtimeRe
 			adminEmail := strings.TrimSpace(r.FormValue("admin_email"))
 			adminPassword := r.FormValue("admin_password")
 			if adminEmail == "" || adminPassword == "" {
-				fmt.Fprint(w, page(lang, t(lang, "管理者認証に失敗しました", "Admin authentication failed"), "#ff6a50", projectName, `<li>`+t(lang, "メールアドレスとパスワードを入力してください。", "Please enter email and password.")+`</li>`, `<a href="`+withLang("/bot/setup", r)+`">`+t(lang, "戻る", "Back")+`</a>`))
+				fmt.Fprint(w, page(lang, tr(lang, "setup.admin_authentication_failed"), "#ff6a50", projectName, `<li>`+tr(lang, "setup.please_enter_email_and_password")+`</li>`, `<a href="`+withLang("/bot/setup", r)+`">`+tr(lang, "wizard.back")+`</a>`))
 				return
 			}
 			if !allowSetupProbe(r) {
 				w.WriteHeader(http.StatusTooManyRequests)
-				fmt.Fprint(w, page(lang, t(lang, "管理者認証に失敗しました", "Admin authentication failed"), "#ff6a50", projectName, `<li>`+t(lang, "試行回数が多すぎます。1分ほど待ってから再試行してください。", "Too many attempts. Wait about a minute and try again.")+`</li>`, `<a href="`+withLang("/bot/setup", r)+`">`+t(lang, "戻る", "Back")+`</a>`))
+				fmt.Fprint(w, page(lang, tr(lang, "setup.admin_authentication_failed"), "#ff6a50", projectName, `<li>`+tr(lang, "connections.too_many_attempts_wait_about_a")+`</li>`, `<a href="`+withLang("/bot/setup", r)+`">`+tr(lang, "wizard.back")+`</a>`))
 				return
 			}
 			if err := authenticateDeleteAdmin(r.Context(), db, kitsuHost, adminEmail, adminPassword); err != nil {
-				fmt.Fprint(w, page(lang, t(lang, "管理者認証に失敗しました", "Admin authentication failed"), "#ff6a50", projectName, `<li>`+t(lang, "Kitsu 管理者のメールアドレスとパスワードを確認してください。", "Check the Kitsu admin email and password.")+`</li>`, `<a href="`+withLang("/bot/setup", r)+`">`+t(lang, "戻る", "Back")+`</a>`))
+				fmt.Fprint(w, page(lang, tr(lang, "setup.admin_authentication_failed"), "#ff6a50", projectName, `<li>`+tr(lang, "setup.check_the_kitsu_admin_email_and")+`</li>`, `<a href="`+withLang("/bot/setup", r)+`">`+tr(lang, "wizard.back")+`</a>`))
 				return
 			}
 			logs, err := DeleteProject(pid, botToken, db)
@@ -267,9 +267,9 @@ func Handler(kitsuHost, fallbackGuildID, botToken string, db *gorm.DB, runtimeRe
 			_ = r.ParseForm()
 			pid := r.FormValue("kitsu_project_id")
 			projectName := r.FormValue("project_name")
-			expected := t(lang, "削除", "delete")
+			expected := tr(lang, "admin.delete_3")
 			if strings.TrimSpace(r.FormValue("confirm_text")) != expected {
-				fmt.Fprint(w, page(lang, t(lang, "削除確認の入力が一致しませんでした", "Deletion confirmation did not match"), "#ff6a50", projectName, `<li>`+html.EscapeString(expected)+`</li>`, `<a href="`+withLang("/bot/setup", r)+`">`+t(lang, "戻る", "Back")+`</a>`))
+				fmt.Fprint(w, page(lang, tr(lang, "setup.deletion_confirmation_did_not_match"), "#ff6a50", projectName, `<li>`+html.EscapeString(expected)+`</li>`, `<a href="`+withLang("/bot/setup", r)+`">`+tr(lang, "wizard.back")+`</a>`))
 				return
 			}
 			fmt.Fprint(w, renderDeleteReauthPage(lang, pid, projectName, r))
@@ -306,28 +306,27 @@ func renderDeleteReauthPage(lang, pid, projectName string, r *http.Request) stri
 		`<p style="color:#ff6a50;font-weight:600;margin-bottom:8px">⚠️ %s</p>`+
 			`<p style="color:var(--muted);font-size:.88rem;margin-bottom:16px">%s</p>`,
 		esc(t(lang, projectName+" を完全に削除します。この操作は取り消せません。", "Permanently deleting "+projectName+". This cannot be undone.")),
-		esc(t(lang, "連携済みの Discord Webhook チャンネルと Discord カテゴリも削除されます。Kitsu 管理者の認証情報を入力して確認してください。",
-			"The linked Discord webhook channels and the Discord category will also be deleted. Enter Kitsu admin credentials to confirm.")))
+		esc(tr(lang, "setup.the_linked_discord_webhook_channels_and")))
 	form := `<form method="POST" class="section-stack">` +
 		`<input type="hidden" name="action" value="delete_final">` +
 		`<input type="hidden" name="kitsu_project_id" value="` + esc(pid) + `">` +
 		`<input type="hidden" name="project_name" value="` + esc(projectName) + `">` +
 		`<div class="form-grid">` +
-		`<div><label>` + t(lang, "Kitsu 管理者メール", "Kitsu admin email") + `</label>` +
+		`<div><label>` + tr(lang, "setup.kitsu_admin_email") + `</label>` +
 		`<input type="email" name="admin_email" placeholder="admin@studio.local" required autocomplete="username"></div>` +
-		`<div><label>` + t(lang, "Kitsu 管理者パスワード", "Kitsu admin password") + `</label>` +
+		`<div><label>` + tr(lang, "setup.kitsu_admin_password") + `</label>` +
 		`<input type="password" name="admin_password" placeholder="Password" required autocomplete="current-password"></div>` +
 		`</div>` +
 		`<div class="button-row">` +
-		`<a class="btn-ghost" href="` + backURL + `">` + esc(t(lang, "キャンセル", "Cancel")) + `</a>` +
-		`<button type="submit" class="btn-danger">` + esc(t(lang, "完全に削除する", "Delete permanently")) + `</button>` +
+		`<a class="btn-ghost" href="` + backURL + `">` + esc(tr(lang, "common.cancel")) + `</a>` +
+		`<button type="submit" class="btn-danger">` + esc(tr(lang, "setup.delete_permanently")) + `</button>` +
 		`</div></form>`
 	body := fmt.Sprintf(
 		`<div class="page-card glass" style="width:100%%;max-width:760px;margin:6vh auto 0">`+
-			`<div class="page-heading"><div><div class="eyebrow">`+t(lang, "新規連携セットアップ", "New Connection Setup")+`</div>`+
+			`<div class="page-heading"><div><div class="eyebrow">`+tr(lang, "setup.new_connection_setup")+`</div>`+
 			`<h1 style="color:#ff6a50">%s</h1></div></div>`+
 			`<div class="section-card glass">%s%s</div></div>`,
-		esc(t(lang, "プロジェクト削除の確認", "Confirm project deletion")),
+		esc(tr(lang, "setup.confirm_project_deletion")),
 		warning, form)
 	return appShell("KitsuSync", "", lang, nil, "", body)
 }
@@ -336,12 +335,10 @@ func renderDeleteReauthPage(lang, pid, projectName string, r *http.Request) stri
 // be deleted from its Production page, before any Discord or database mutation.
 func renderLegacyDeleteForumRefused(lang, projectName string, r *http.Request) string {
 	return page(lang,
-		t(lang, "この画面では削除できません", "This screen cannot delete this Production"),
+		tr(lang, "setup.this_screen_cannot_delete_this_production"),
 		"#ff6a50", projectName,
-		`<li>`+esc(t(lang,
-			"この Production にはフォーラム設定があります。この画面はフォーラムチャンネルを削除しないため、削除すると Discord 上にフォーラムが残ります。Production ページの削除から実行してください。",
-			"This Production has forum settings. This screen does not delete forum channels, so they would be left on Discord. Delete it from the Production page instead."))+`</li>`,
-		`<a href="`+withLang("/bot/setup", r)+`">`+t(lang, "戻る", "Back")+`</a>`)
+		`<li>`+esc(tr(lang, "setup.this_production_has_forum_settings_this"))+`</li>`,
+		`<a href="`+withLang("/bot/setup", r)+`">`+tr(lang, "wizard.back")+`</a>`)
 }
 
 func renderDeleteResult(lang, projectName string, logs []string) string {
@@ -349,7 +346,7 @@ func renderDeleteResult(lang, projectName string, logs []string) string {
 	for _, line := range logs {
 		lines.WriteString(`<li>` + html.EscapeString(line) + `</li>`)
 	}
-	return page(lang, t(lang, "削除完了", "Delete Complete"), "#ff6a50", projectName, lines.String(), `<a href="`+appendLang("/bot/setup", lang)+`">`+t(lang, "戻る", "Back")+`</a>`)
+	return page(lang, tr(lang, "setup.delete_complete"), "#ff6a50", projectName, lines.String(), `<a href="`+appendLang("/bot/setup", lang)+`">`+tr(lang, "wizard.back")+`</a>`)
 }
 
 func page(lang, title, color, sub, listItems, footer string) string {
@@ -365,5 +362,5 @@ func renderKitsuConnectionError(lang string, args ...interface{}) string {
 			errMsg = message
 		}
 	}
-	return page(lang, t(lang, "Kitsu接続を確認できませんでした", "Kitsu connection could not be verified"), "#ff6a50", t(lang, "Bot tokenを確認し、接続設定からもう一度試してください。", "Check the Bot token and try again from Connections."), `<li>`+html.EscapeString(errMsg)+`</li>`, `<a href="`+appendLang("/bot/admin/bot?edit=1", lang)+`">`+t(lang, "接続設定へ戻る", "Back to Connections")+`</a>`)
+	return page(lang, tr(lang, "setup.kitsu_connection_could_not_be_verified"), "#ff6a50", tr(lang, "setup.check_the_bot_token_and_try"), `<li>`+html.EscapeString(errMsg)+`</li>`, `<a href="`+appendLang("/bot/admin/bot?edit=1", lang)+`">`+tr(lang, "common.back_to_connections")+`</a>`)
 }

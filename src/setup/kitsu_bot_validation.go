@@ -2,13 +2,17 @@ package setup
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
+	"regexp"
+	"strconv"
 	"strings"
 
 	"app/src/model"
@@ -71,7 +75,7 @@ func recordBotTokenRead(result *BotTokenValidationResult, stage string, read Bot
 	}
 	slog.Info("Kitsu Bot token validation read",
 		"stage", stage,
-		"endpoint", read.Endpoint,
+		"endpoint", strings.NewReplacer("\n", "\\n", "\r", "\\r").Replace(read.Endpoint),
 		"status", read.StatusCode,
 		"classification", classification,
 		"error_class", read.ErrorClass,
@@ -114,9 +118,23 @@ func ValidateKitsuBotToken(db *gorm.DB, hostname, token string, includeComments 
 		result.Failure = BotTokenReadResult{ErrorClass: connectionErrorClass(err)}
 		return result
 	}
-	base := strings.TrimSuffix(connection.ResolvedAPIBaseURL, "/api")
 	client := safeKitsuClient(connection, connection.VerifiedIPs)
-	identityBody, read := botTokenGET(client, base+"/api/auth/authenticated", token, nil)
+	if parsedBase, err := url.Parse(strings.TrimSuffix(connection.ResolvedAPIBaseURL, "/api")); err == nil && parsedBase.Scheme == "https" {
+		if tr, ok := client.Transport.(*http.Transport); ok {
+			cloned := tr.Clone()
+			if cloned.TLSClientConfig == nil {
+				cloned.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+			}
+			cloned.TLSClientConfig.ServerName = parsedBase.Hostname()
+			defer cloned.CloseIdleConnections()
+			client = &http.Client{
+				Transport:     cloned,
+				Timeout:       client.Timeout,
+				CheckRedirect: client.CheckRedirect,
+			}
+		}
+	}
+	identityBody, read := botTokenGET(client, connection, "/api/auth/authenticated", token, nil)
 	result.Stage = "token_authentication"
 	recordBotTokenRead(&result, result.Stage, read)
 	if !read.Success {
@@ -197,7 +215,7 @@ func ValidateKitsuBotToken(db *gorm.DB, hostname, token string, includeComments 
 	}
 	for _, check := range checks {
 		result.Stage = check.stage
-		_, read = botTokenGET(client, base+check.endpoint, token, nil)
+		_, read = botTokenGET(client, connection, check.endpoint, token, nil)
 		recordBotTokenRead(&result, result.Stage, read)
 		if !read.Success {
 			result.Failure = read
@@ -209,7 +227,7 @@ func ValidateKitsuBotToken(db *gorm.DB, hostname, token string, includeComments 
 		// Diagnostic/enrichment read: record its result and flag degraded state
 		// when comments are permission-restricted or unavailable so verification
 		// does not pass silently.
-		_, read = botTokenGET(client, base+"/api/data/comments", token, nil)
+		_, read = botTokenGET(client, connection, "/api/data/comments", token, nil)
 		recordBotTokenRead(&result, "comments", read)
 		if !read.Success {
 			result.CommentsDegraded = true
@@ -231,7 +249,7 @@ func ValidateKitsuBotToken(db *gorm.DB, hostname, token string, includeComments 
 			} else {
 				result.Stage = "target_production"
 			}
-			_, read = botTokenGET(client, base+endpoint, token, nil)
+			_, read = botTokenGET(client, connection, endpoint, token, nil)
 			recordBotTokenRead(&result, result.Stage, read)
 			if !read.Success {
 				result.Failure = read
@@ -293,13 +311,67 @@ func classifyBotTokenReadFailure(read BotTokenReadResult) string {
 	return UnknownFailure
 }
 
-func botTokenGET(client *http.Client, endpoint, token string, target interface{}) ([]byte, BotTokenReadResult) {
-	read := BotTokenReadResult{Endpoint: endpointPath(endpoint)}
-	req, err := http.NewRequest(http.MethodGet, endpoint, nil)
+var safeKitsuPathSegmentPattern = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+
+func botTokenGET(client *http.Client, connection KitsuURLModel, apiPath, token string, target interface{}) ([]byte, BotTokenReadResult) {
+	read := BotTokenReadResult{Endpoint: endpointPath(apiPath)}
+	if len(connection.VerifiedIPs) == 0 {
+		read.ErrorClass = "invalid_endpoint"
+		return nil, read
+	}
+	parsedBase, err := url.Parse(strings.TrimSuffix(connection.ResolvedAPIBaseURL, "/api"))
+	if err != nil || (parsedBase.Scheme != "http" && parsedBase.Scheme != "https") || parsedBase.Host == "" {
+		read.ErrorClass = "invalid_endpoint"
+		return nil, read
+	}
+	scheme := "http"
+	portNum := 80
+	if parsedBase.Scheme == "https" {
+		scheme = "https"
+		portNum = 443
+	}
+	if rawPort := parsedBase.Port(); rawPort != "" {
+		p, err := strconv.Atoi(rawPort)
+		if err != nil || p < 1 || p > 65535 {
+			read.ErrorClass = "invalid_endpoint"
+			return nil, read
+		}
+		portNum = p
+	}
+	basePath := ""
+	for _, seg := range strings.Split(strings.Trim(parsedBase.Path, "/"), "/") {
+		if seg == "" {
+			continue
+		}
+		if seg == "." || seg == ".." || !safeKitsuPathSegmentPattern.MatchString(seg) {
+			read.ErrorClass = "invalid_endpoint"
+			return nil, read
+		}
+		basePath += "/" + seg
+	}
+	parsedAPI, err := url.Parse(apiPath)
+	if err != nil || parsedAPI.Scheme != "" || parsedAPI.Host != "" || !strings.HasPrefix(parsedAPI.Path, "/api/") {
+		read.ErrorClass = "invalid_endpoint"
+		return nil, read
+	}
+	fullPath := basePath + parsedAPI.Path
+	read.Endpoint = fullPath
+	if parsedAPI.RawQuery != "" {
+		read.Endpoint += "?" + parsedAPI.RawQuery
+	}
+	pinnedHost := net.JoinHostPort(connection.VerifiedIPs[0].String(), strconv.Itoa(portNum))
+	targetURL := &url.URL{
+		Scheme:   scheme,
+		Host:     pinnedHost,
+		Path:     fullPath,
+		RawQuery: parsedAPI.RawQuery,
+	}
+	req, err := http.NewRequest(http.MethodGet, targetURL.String(), nil)
 	if err != nil {
 		read.ErrorClass = "request_creation_error"
 		return nil, read
 	}
+	req.Host = parsedBase.Host
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Accept", "application/json")
 	resp, err := client.Do(req)
@@ -353,30 +425,30 @@ func botTokenValidationError(result BotTokenValidationResult) error {
 func botTokenValidationUserMessage(lang string, result BotTokenValidationResult) string {
 	switch result.Classification {
 	case BotTokenExpiredOrInactive:
-		return t(lang, "Bot tokenが無効または期限切れです。Botの状態を確認してください。", "The Bot token is invalid, expired, or inactive. Check the Bot status.")
+		return tr(lang, "kitsu_validation.the_bot_token_is_invalid_expired_2")
 	case BotTokenPermissionInsufficient:
-		return t(lang, "Bot tokenは有効ですが、必要なKitsu APIの読み取り権限が不足しています。", "The Bot token is valid, but it lacks a required Kitsu API read permission.")
+		return tr(lang, "kitsu_validation.the_bot_token_is_valid_but_2")
 	case KitsuUnreachable:
-		return t(lang, "Kitsuサーバーに接続できませんでした。接続先を確認してください。", "Kitsu could not be reached. Check the configured host.")
+		return tr(lang, "kitsu_validation.kitsu_could_not_be_reached_check")
 	case BotTokenInvalid:
-		return t(lang, "Kitsu Bot tokenを確認できませんでした。", "The Kitsu Bot token could not be verified.")
+		return tr(lang, "kitsu_validation.the_kitsu_bot_token_could_not")
 	default:
-		return t(lang, "Kitsu Bot tokenの検証に失敗しました。", "Kitsu Bot token validation failed.")
+		return tr(lang, "kitsu_validation.kitsu_bot_token_validation_failed")
 	}
 }
 
 func botTokenValidationUserMessageSafe(lang string, result BotTokenValidationResult) string {
 	switch result.Classification {
 	case BotTokenExpiredOrInactive:
-		return t(lang, "Bot tokenが無効、期限切れ、または無効化されています。Botの状態を確認してください。", "The Bot token is invalid, expired, or inactive. Check the Bot status.")
+		return tr(lang, "kitsu_validation.the_bot_token_is_invalid_expired")
 	case BotTokenPermissionInsufficient:
-		return t(lang, "Bot tokenは有効ですが、Kitsu APIの読み取り権限が不足しています。", "The Bot token is valid, but it lacks a required Kitsu API read permission.")
+		return tr(lang, "kitsu_validation.the_bot_token_is_valid_but")
 	case KitsuUnreachable:
-		return t(lang, "Kitsuサーバーに接続できませんでした。接続先を確認してください。", "Kitsu could not be reached. Check the configured host.")
+		return tr(lang, "kitsu_validation.kitsu_could_not_be_reached_check")
 	case BotTokenInvalid:
-		return t(lang, "Kitsu Bot tokenを確認できませんでした。", "The Kitsu Bot token could not be verified.")
+		return tr(lang, "kitsu_validation.the_kitsu_bot_token_could_not")
 	default:
-		return t(lang, "Kitsu Bot tokenの検証に失敗しました。", "Kitsu Bot token validation failed.")
+		return tr(lang, "kitsu_validation.kitsu_bot_token_validation_failed")
 	}
 }
 
@@ -402,11 +474,11 @@ func RecordKitsuCommentsVerificationState(db *gorm.DB, validation BotTokenValida
 func botTokenCommentsDegradedMessage(lang, errorClass string) string {
 	switch strings.TrimSpace(errorClass) {
 	case "http_401":
-		return t(lang, "Kitsu コメントの読み取り確認に失敗しました（認証エラー: http_401）。コメント通知が動作しない可能性があります。", "Kitsu comment-read verification failed (unauthorized: http_401). Comment notifications may not work.")
+		return tr(lang, "kitsu_validation.kitsu_comment_read_verification_failed_unauthori")
 	case "http_403":
-		return t(lang, "Kitsu コメントの読み取り確認に失敗しました（権限不足: http_403）。コメント通知が動作しない可能性があります。", "Kitsu comment-read verification failed (permission denied: http_403). Comment notifications may not work.")
+		return tr(lang, "kitsu_validation.kitsu_comment_read_verification_failed_permissio")
 	case "http_404":
-		return t(lang, "Kitsu コメントの読み取り確認に失敗しました（エンドポイント未検出: http_404）。", "Kitsu comment-read verification failed (endpoint not found: http_404).")
+		return tr(lang, "kitsu_validation.kitsu_comment_read_verification_failed_endpoint")
 	case "network_error", "request_creation_error", "response_read_error":
 		return t(lang, "Kitsu コメントの読み取り確認に失敗しました（通信エラー: "+strings.TrimSpace(errorClass)+"）。", "Kitsu comment-read verification failed (network error: "+strings.TrimSpace(errorClass)+").")
 	default:

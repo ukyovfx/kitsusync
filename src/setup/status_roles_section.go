@@ -83,7 +83,7 @@ var speakingRoles = []struct {
 }
 
 func intLabel(n int, lang string) string {
-	return strings.TrimSpace(strconv.Itoa(n) + t(lang, "件", ""))
+	return strings.TrimSpace(strconv.Itoa(n) + tr(lang, "status_roles.text"))
 }
 
 // renderRoleBoxes renders the three speaking-role boxes plus the
@@ -105,7 +105,7 @@ func renderRoleBoxes(lang string, block statusRoleBlock, edit bool) string {
 		}
 	}
 	var b strings.Builder
-	b.WriteString(`<div class="role-boxes-group" data-role-boxes-group data-count-suffix="` + esc(t(lang, "件", "")) + `">`)
+	b.WriteString(`<div class="role-boxes-group" data-role-boxes-group data-count-suffix="` + esc(tr(lang, "status_roles.text")) + `">`)
 	if edit {
 		b.WriteString(`<div class="role-hidden-inputs" style="display:none">`)
 		for _, status := range block.statuses {
@@ -119,7 +119,7 @@ func renderRoleBoxes(lang string, block statusRoleBlock, edit bool) string {
 	}
 	var unassignedOptions strings.Builder
 	if edit {
-		unassignedOptions.WriteString(`<option value="">` + esc(t(lang, "ステータスを選ぶ", "Choose a status")) + `</option>`)
+		unassignedOptions.WriteString(`<option value="">` + esc(tr(lang, "status_roles.choose_a_status")) + `</option>`)
 		for _, status := range tray {
 			unassignedOptions.WriteString(`<option value="` + esc(status.id) + `">` + esc(status.name) + `</option>`)
 		}
@@ -129,11 +129,11 @@ func renderRoleBoxes(lang string, block statusRoleBlock, edit bool) string {
 		label := forumRoleLabel(lang, speaking.role)
 		switch speaking.role {
 		case model.ForumRoleWFA:
-			label = t(lang, "確認待ち", "Waiting")
+			label = tr(lang, "status_roles.waiting")
 		case model.ForumRoleRetake:
-			label = t(lang, "リテイク", "Retake")
+			label = tr(lang, "forum.retake")
 		case model.ForumRoleDone:
-			label = t(lang, "完了", "Done")
+			label = tr(lang, "forum.done")
 		}
 		b.WriteString(`<div class="role-box" data-role-box="` + esc(speaking.role) + `"><div class="role-box-head"><span class="dot" style="background:` + speaking.dot + `"></span>` + esc(label) + `<span class="cnt" data-role-count>` + esc(intLabel(len(byRole[speaking.role]), lang)) + `</span></div>`)
 		if edit {
@@ -142,7 +142,7 @@ func renderRoleBoxes(lang string, block statusRoleBlock, edit bool) string {
 				b.WriteString(`<span class="role-chip" data-role-chip="` + esc(status.id) + `">` + esc(status.name) + `<button type="button" data-role-remove aria-label="` + esc(status.name) + `">×</button></span>`)
 			}
 			b.WriteString(`</div>`)
-			b.WriteString(`<div class="role-box-add"><select data-role-add-select aria-label="` + esc(label+": "+t(lang, "ステータスを選ぶ", "Choose a status")) + `">` + unassignedOptions.String() + `</select><button type="button" class="btn sm" data-role-add>` + esc(t(lang, "追加", "Add")) + `</button></div>`)
+			b.WriteString(`<div class="role-box-add"><select data-role-add-select aria-label="` + esc(label+": "+tr(lang, "status_roles.choose_a_status")) + `">` + unassignedOptions.String() + `</select><button type="button" class="btn sm" data-role-add>` + esc(tr(lang, "wizard.add")) + `</button></div>`)
 		} else {
 			for _, status := range byRole[speaking.role] {
 				b.WriteString(`<span class="role-chip role-chip-static">` + esc(status.name) + `</span>`)
@@ -150,7 +150,7 @@ func renderRoleBoxes(lang string, block statusRoleBlock, edit bool) string {
 		}
 		b.WriteString(`</div>`)
 	}
-	b.WriteString(`</div><div class="role-tray" data-role-tray><div class="role-tray-head">` + esc(t(lang, "未割り当て", "Unassigned")) + `</div>`)
+	b.WriteString(`</div><div class="role-tray" data-role-tray><div class="role-tray-head">` + esc(tr(lang, "audit.unassigned")) + `</div>`)
 	if edit {
 		b.WriteString(`<div class="role-tray-list" data-role-tray-list>`)
 		for _, status := range tray {
@@ -172,19 +172,19 @@ func renderStatusRolesSection(db *gorm.DB, lang string, r *http.Request) string 
 	block, statusErr := studioStatusRoleBlock(db)
 	if len(block.statuses) == 0 {
 		if statusErr != nil {
-			return `<section class="section-card glass"><p class="state-explanation" role="alert">` + esc(t(lang, "Kitsuからステータス一覧を取得できませんでした。Kitsu接続を確認して再試行してください。", "Could not load task statuses from Kitsu. Check the Kitsu connection and try again.")) + `</p><div class="button-row"><a class="btn-ghost" href="` + esc(withLang("/bot/admin/bot", r)) + `">` + esc(t(lang, "接続設定へ戻る", "Back to Connections")) + `</a></div></section>`
+			return `<section class="section-card glass"><p class="state-explanation" role="alert">` + esc(tr(lang, "status_roles.could_not_load_task_statuses_from")) + `</p><div class="button-row"><a class="btn-ghost" href="` + esc(withLang("/bot/admin/bot", r)) + `">` + esc(tr(lang, "common.back_to_connections")) + `</a></div></section>`
 		}
 		return ""
 	}
 	note := ""
 	if statusErr != nil {
-		note = `<p class="field-help" role="status">` + esc(t(lang, "Kitsuのステータス一覧を取得できませんでした。保存済みのステータス設定だけを表示しています。", "Could not read the Kitsu status list. Only saved status settings are shown.")) + `</p>`
+		note = `<p class="field-help" role="status">` + esc(tr(lang, "status_roles.could_not_read_the_kitsu_status")) + `</p>`
 	}
 	return `<form method="post" action="` + esc(withLang("/bot/admin/bot/statuses", r)) + `" class="section-stack">` +
 		`<input type="hidden" name="action" value="save_status_roles">` +
 		`<section class="flat-section" id="status-roles">` +
 		note + renderRoleBoxes(lang, block, true) +
-		`<div class="button-row"><a class="btn-ghost" href="` + esc(withLang("/bot/admin/bot", r)) + `">` + esc(t(lang, "接続設定へ戻る", "Back to Connections")) + `</a><button type="submit" class="btn">` + esc(t(lang, "保存", "Save")) + `</button></div></section></form>` + statusRolesEditorScript
+		`<div class="button-row"><a class="btn-ghost" href="` + esc(withLang("/bot/admin/bot", r)) + `">` + esc(tr(lang, "common.back_to_connections")) + `</a><button type="submit" class="btn">` + esc(tr(lang, "common.save")) + `</button></div></section></form>` + statusRolesEditorScript
 }
 
 // renderStatusRolesDisplay is the read-only form of the studio-wide assignment.
@@ -193,7 +193,7 @@ func renderStatusRolesDisplay(db *gorm.DB, lang string, r *http.Request) string 
 	if len(block.statuses) == 0 {
 		return ""
 	}
-	return `<section class="flat-section" aria-labelledby="status-roles-display-title"><div class="flat-section-head"><h2 id="status-roles-display-title">` + esc(t(lang, "タスクステータス", "Task statuses")) + `</h2><a class="btn-ghost" href="` + esc(withLang("/bot/admin/bot/statuses", r)) + `">` + esc(t(lang, "編集", "Edit")) + `</a></div>` + renderRoleBoxes(lang, block, false) + `</section>`
+	return `<section class="flat-section" aria-labelledby="status-roles-display-title"><div class="flat-section-head"><h2 id="status-roles-display-title">` + esc(tr(lang, "common.task_statuses")) + `</h2><a class="btn-ghost" href="` + esc(withLang("/bot/admin/bot/statuses", r)) + `">` + esc(tr(lang, "common.edit")) + `</a></div>` + renderRoleBoxes(lang, block, false) + `</section>`
 }
 
 func natureForForumRole(role string) (string, error) {

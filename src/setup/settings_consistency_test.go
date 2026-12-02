@@ -233,10 +233,10 @@ func TestButtonOrderIsBackThenPrimary(t *testing.T) {
 
 	files := settingsSourceFiles(t)
 	for _, check := range []struct{ file, pattern string }{
-		{"admin.go", `Cancel"\) \+ ` + "`" + `</a><button type="submit" class="btn">`},
-		{"ia_views.go", `Cancel"\)\) \+ ` + "`" + `</a><button class="btn" type="submit"`},
-		{"current_routing.go", `Cancel"\)\) \+ ` + "`" + `</a><button type="submit" class="btn" data-apply-submit`},
-		{"handler.go", `Cancel"\)\) \+ ` + "`" + `</a>` + "`" + ` \+\s*` + "`" + `<button type="submit" class="btn-danger">`},
+		{"admin.go", `common\.cancel"\) \+ ` + "`" + `</a><button type="submit" class="btn">`},
+		{"ia_views.go", `common\.cancel"\)\) \+ ` + "`" + `</a><button class="btn" type="submit"`},
+		{"current_routing.go", `common\.cancel"\)\) \+ ` + "`" + `</a><button type="submit" class="btn" data-apply-submit`},
+		{"handler.go", `common\.cancel"\)\) \+ ` + "`" + `</a>` + "`" + ` \+\s*` + "`" + `<button type="submit" class="btn-danger">`},
 	} {
 		if !regexp.MustCompile(check.pattern).MatchString(files[check.file]) {
 			t.Errorf("%s: the cancel link must come before the primary button", check.file)

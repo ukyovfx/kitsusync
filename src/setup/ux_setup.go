@@ -202,26 +202,26 @@ func buildEnvChecks(db *gorm.DB, kitsuHost, botToken, guildID, lang string) []Se
 	password := strings.TrimSpace(os.Getenv(RuntimeKitsuPasswordEnv))
 	credentialState := InspectRuntimeKitsuCredential(db)
 	if email != "" {
-		checks = append(checks, SetupCheck{Key: "kitsu_runtime_email", Label: t(lang, "Kitsu連携アカウント", "Kitsu integration account"), Status: SetupOK, Summary: t(lang, "設定済み", "Configured"), Detail: email})
+		checks = append(checks, SetupCheck{Key: "kitsu_runtime_email", Label: tr(lang, "connections.account"), Status: SetupOK, Summary: tr(lang, "connections.status_configured"), Detail: email})
 	} else {
-		checks = append(checks, SetupCheck{Key: "kitsu_runtime_email", Label: t(lang, "Kitsu連携アカウント", "Kitsu integration account"), Status: SetupError, Summary: t(lang, "未設定", "Missing"), Fix: t(lang, "接続設定でKitsu連携アカウントを保存してください。", "Save the Kitsu integration account in Connections.")})
+		checks = append(checks, SetupCheck{Key: "kitsu_runtime_email", Label: tr(lang, "connections.account"), Status: SetupError, Summary: tr(lang, "ux_setup.missing"), Fix: tr(lang, "ux_setup.save_the_kitsu_integration_account_in")})
 	}
 	if password != "" || credentialState.Decryptable {
-		checks = append(checks, SetupCheck{Key: "kitsu_runtime_password", Label: t(lang, "Kitsu連携アカウントのパスワード", "Kitsu integration account password"), Status: SetupOK, Summary: t(lang, "設定済み", "Configured"), Detail: "hidden"})
+		checks = append(checks, SetupCheck{Key: "kitsu_runtime_password", Label: tr(lang, "ux_setup.kitsu_integration_account_password_2"), Status: SetupOK, Summary: tr(lang, "connections.status_configured"), Detail: "hidden"})
 	} else if credentialState.CiphertextPresent && credentialState.ErrorClass != "" {
-		checks = append(checks, SetupCheck{Key: "kitsu_runtime_password", Label: t(lang, "Kitsu runtime password", "Kitsu integration account password"), Status: SetupError, Summary: t(lang, "復旧が必要", "Recovery required"), Detail: t(lang, "保存済みのruntime認証情報を復号できません。", "The stored runtime credential could not be decrypted."), Fix: t(lang, "接続設定でKitsuパスワードを再入力してください。", "Re-enter the Kitsu password in Connections.")})
+		checks = append(checks, SetupCheck{Key: "kitsu_runtime_password", Label: tr(lang, "ux_setup.kitsu_integration_account_password"), Status: SetupError, Summary: tr(lang, "ux_setup.recovery_required"), Detail: tr(lang, "ux_setup.the_stored_runtime_credential_could_not"), Fix: tr(lang, "ux_setup.re_enter_the_kitsu_password_in")})
 	} else {
-		checks = append(checks, SetupCheck{Key: "kitsu_runtime_password", Label: t(lang, "Kitsu連携アカウントのパスワード", "Kitsu integration account password"), Status: SetupError, Summary: t(lang, "未設定", "Missing"), Fix: t(lang, "接続設定でKitsu連携アカウントのパスワードを保存してください。", "Save the Kitsu integration account password in Connections.")})
+		checks = append(checks, SetupCheck{Key: "kitsu_runtime_password", Label: tr(lang, "ux_setup.kitsu_integration_account_password_2"), Status: SetupError, Summary: tr(lang, "ux_setup.missing"), Fix: tr(lang, "ux_setup.save_the_kitsu_integration_account_password")})
 	}
 	if strings.TrimSpace(kitsuHost) != "" {
-		checks = append(checks, SetupCheck{Key: "kitsu_hostname", Label: t(lang, "Kitsuホスト", "Kitsu host"), Status: SetupOK, Summary: t(lang, "設定済み", "Configured"), Detail: strings.TrimSpace(kitsuHost)})
+		checks = append(checks, SetupCheck{Key: "kitsu_hostname", Label: tr(lang, "connections.host"), Status: SetupOK, Summary: tr(lang, "connections.status_configured"), Detail: strings.TrimSpace(kitsuHost)})
 	} else {
-		checks = append(checks, SetupCheck{Key: "kitsu_hostname", Label: t(lang, "Kitsuホスト", "Kitsu host"), Status: SetupError, Summary: t(lang, "未設定", "Missing"), Fix: t(lang, "接続設定でKitsuホストを確認してください。", "Review the Kitsu host in Connections.")})
+		checks = append(checks, SetupCheck{Key: "kitsu_hostname", Label: tr(lang, "connections.host"), Status: SetupError, Summary: tr(lang, "ux_setup.missing"), Fix: tr(lang, "ux_setup.review_the_kitsu_host_in_connections")})
 	}
 	if strings.TrimSpace(botToken) != "" {
-		checks = append(checks, SetupCheck{Key: "discord_bot_token", Label: t(lang, "Discord Bot", "Discord Bot"), Status: SetupOK, Summary: t(lang, "設定済み", "Configured"), Detail: "hidden"})
+		checks = append(checks, SetupCheck{Key: "discord_bot_token", Label: tr(lang, "system.discord"), Status: SetupOK, Summary: tr(lang, "connections.status_configured"), Detail: "hidden"})
 	} else {
-		checks = append(checks, SetupCheck{Key: "discord_bot_token", Label: t(lang, "Discord Bot", "Discord Bot"), Status: SetupError, Summary: t(lang, "未設定", "Missing"), Fix: t(lang, "接続設定でDiscord Botを保存してください。", "Save the Discord Bot in Connections.")})
+		checks = append(checks, SetupCheck{Key: "discord_bot_token", Label: tr(lang, "system.discord"), Status: SetupError, Summary: tr(lang, "ux_setup.missing"), Fix: tr(lang, "ux_setup.save_the_discord_bot_in_connections")})
 	}
 	if strings.TrimSpace(guildID) != "" {
 		checks = append(checks, SetupCheck{Key: "discord_guild_id", Label: "Discord guild fallback", Status: SetupWarn, Summary: "Configured", Detail: strings.TrimSpace(guildID), Fix: "Per-project guilds are preferred; fallback guild is only a compatibility default."})
@@ -242,7 +242,7 @@ func buildKitsuCheck(kitsuHost, lang string) SetupCheck {
 	case info.Reachable:
 		check.Status = SetupWarn
 		check.Summary = "Reachable"
-		check.Detail = t(lang, "Kitsu server は応答しましたが、認証は完了していません。", "Kitsu server answered, but authentication is not complete.")
+		check.Detail = tr(lang, "ux_setup.kitsu_server_answered_but_authentication_is")
 		if info.Error != nil {
 			check.Fix = *info.Error
 		}
@@ -373,7 +373,7 @@ func buildTestNotificationCheck(db *gorm.DB, lang string) SetupCheck {
 		Key:     "test_notification",
 		Label:   "Final Health Check",
 		Summary: "Not confirmed yet",
-		Detail:  t(lang, "setup を完了扱いにする前に Health で通知先と runtime 状態を確認してください。", "Review Health to confirm the notification destination and runtime status before treating setup as complete."),
+		Detail:  tr(lang, "ux_setup.review_health_to_confirm_the_notification"),
 		Fix:     "Open Health and confirm the runtime is healthy and project webhook status looks correct.",
 	}
 	if verified {

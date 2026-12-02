@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"app/locales"
 	"app/src/api/discord"
 	"app/src/model"
 	"app/src/setup"
@@ -449,5 +450,88 @@ func TestRunMorningDigestIfDueGating(t *testing.T) {
 	runMorningDigestIfDueAt(digestTestConfig(), db, day3)
 	if fixture.sendsFor("111111111111111111") != 3 {
 		t.Fatalf("expected 3 total DMs when morning digest has non-off value, got %d", fixture.sendsFor("111111111111111111"))
+	}
+}
+
+func TestRenderForumDigestCardUsesNotificationPack(t *testing.T) {
+	recipient := forumDigestRecipient{
+		Waiting: []forumDigestItem{
+			{TaskID: "task-wfa", EntityKind: model.ForumEntityKindShot, Title: "Compositing sq010 sh001"},
+		},
+		Retakes: []forumDigestItem{
+			{TaskID: "task-retake", EntityKind: model.ForumEntityKindShot, Title: "Lighting sq010 sh002"},
+		},
+		Handoffs: []model.HandoffEvent{{
+			EntityName: "sq010_sh001", ProductName: "camera", SourceAuthorName: "Alice",
+			SourceTaskTypeName: "Animation", ProductionID: "p1",
+			EntityKind: model.ForumEntityKindShot, NotifyTaskID: "task-recv",
+		}},
+		HandoffsMore: 2,
+	}
+
+	jaForbidden := []string{
+		"朝のダイジェスト",
+		"チェック待ち",
+		"差し戻し",
+		"素材の受け渡し",
+		"他に未返事が",
+	}
+
+	for _, lang := range []string{"ko", "fr", "zh-Hans", "zh-Hant", "es"} {
+		pack, err := locales.Catalog(lang)
+		if err != nil {
+			t.Fatalf("%s: %v", lang, err)
+		}
+		card := renderForumDigestCard("Muse", "p1", recipient, "https://kitsu.example.org", lang)
+		wantTitle := fmt.Sprintf(pack["notifications.digest_title"], "Muse")
+		if card.Title != wantTitle {
+			t.Errorf("%s: title = %q, want %q", lang, card.Title, wantTitle)
+		}
+		for _, want := range []string{
+			fmt.Sprintf(pack["notifications.digest_waiting"], 1),
+			fmt.Sprintf(pack["notifications.digest_retakes"], 1),
+			fmt.Sprintf(pack["notifications.digest_handoffs"], 1),
+			fmt.Sprintf(pack["notifications.digest_more"], 2),
+		} {
+			if !strings.Contains(card.Description, want) {
+				t.Errorf("%s: description missing %q:\n%s", lang, want, card.Description)
+			}
+		}
+		for _, forbidden := range jaForbidden {
+			if strings.Contains(card.Title, forbidden) || strings.Contains(card.Description, forbidden) {
+				t.Errorf("%s: leaked Japanese string %q in title=%q description=%q", lang, forbidden, card.Title, card.Description)
+			}
+		}
+	}
+
+	// ja and en renders stay byte-identical to their established literals.
+	jaCard := renderForumDigestCard("Muse", "p1", recipient, "https://kitsu.example.org", "ja")
+	if jaCard.Title != "📋 朝のダイジェスト — Muse" {
+		t.Errorf("ja title = %q", jaCard.Title)
+	}
+	for _, want := range []string{
+		"・チェック待ち (WFA): 1件",
+		"・差し戻し (RETAKE): 1件",
+		"・素材の受け渡し: 1件",
+		"他に未返事が 2 件あります",
+	} {
+		if !strings.Contains(jaCard.Description, want) {
+			t.Errorf("ja description missing %q:\n%s", want, jaCard.Description)
+		}
+	}
+
+	enCard := renderForumDigestCard("Muse", "p1", recipient, "https://kitsu.example.org", "en")
+	if enCard.Title != "📋 Morning digest — Muse" {
+		t.Errorf("en title = %q", enCard.Title)
+	}
+	for _, want := range []string{
+		"- Awaiting review (WFA): 1",
+		"- Retakes (RETAKE): 1",
+		"- Asset handoffs: 1",
+		"2 more awaiting a reply",
+	} {
+		if !strings.Contains(enCard.Description, want) {
+			t.Errorf("en description missing %q:\n%s", want, enCard.Description)
+		}
 	}
 }

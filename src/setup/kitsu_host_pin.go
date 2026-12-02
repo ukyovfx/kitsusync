@@ -108,9 +108,7 @@ func logSafe(value string) string {
 func rejectPinnedKitsuEndpointChange(w http.ResponseWriter, lang, source string) {
 	slog.Warn("Kitsu endpoint change rejected", "source", source, "reason", "operator_pinned_kitsu_hostname")
 	w.WriteHeader(http.StatusConflict)
-	fmt.Fprint(w, renderKitsuConnectionError(lang, t(lang,
-		"Kitsuの接続先は運用者が環境変数 KITSU_HOSTNAME で固定しているため、画面から変更できません。変更するには環境変数を更新して再起動してください。",
-		"The Kitsu endpoint is pinned by the operator through the KITSU_HOSTNAME environment variable and cannot be changed from this screen. Update the environment variable and restart to change it.")))
+	fmt.Fprint(w, renderKitsuConnectionError(lang, tr(lang, "connections.the_kitsu_endpoint_is_pinned_by")))
 }
 
 // logKitsuEndpointChange records an applied endpoint change with credential-free

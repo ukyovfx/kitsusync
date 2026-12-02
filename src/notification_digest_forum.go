@@ -312,19 +312,11 @@ func forumDigestReviewerIDs(db *gorm.DB, projectID uint) []string {
 // 4096-character embed description. lang is the Production's notification
 // language.
 func renderForumDigestCard(productionName, productionID string, recipient forumDigestRecipient, publicURL, lang string) discord.Embed {
-	en := discord.NotificationLanguage(lang) == "en"
-	digestTitle := "📋 朝のダイジェスト — %s"
-	waitingLabel := "・チェック待ち (WFA): %d件"
-	retakeLabel := "・差し戻し (RETAKE): %d件"
-	handoffLabel := "・素材の受け渡し: %d件"
-	moreLabel := "他に未返事が %d 件あります"
-	if en {
-		digestTitle = "📋 Morning digest — %s"
-		waitingLabel = "- Awaiting review (WFA): %d"
-		retakeLabel = "- Retakes (RETAKE): %d"
-		handoffLabel = "- Asset handoffs: %d"
-		moreLabel = "%d more awaiting a reply"
-	}
+	digestTitle := discord.NotificationText(lang, "notifications.digest_title", "📋 Morning digest — %s", "📋 朝のダイジェスト — %s")
+	waitingLabel := discord.NotificationText(lang, "notifications.digest_waiting", "- Awaiting review (WFA): %d", "・チェック待ち (WFA): %d件")
+	retakeLabel := discord.NotificationText(lang, "notifications.digest_retakes", "- Retakes (RETAKE): %d", "・差し戻し (RETAKE): %d件")
+	handoffLabel := discord.NotificationText(lang, "notifications.digest_handoffs", "- Asset handoffs: %d", "・素材の受け渡し: %d件")
+	moreLabel := discord.NotificationText(lang, "notifications.digest_more", "%d more awaiting a reply", "他に未返事が %d 件あります")
 	var b strings.Builder
 	fmt.Fprintf(&b, waitingLabel, len(recipient.Waiting))
 	if items := forumDigestLines(recipient.Waiting, productionID, publicURL); len(items) > 0 {
