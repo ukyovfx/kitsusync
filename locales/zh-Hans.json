@@ -1171,5 +1171,8 @@
   "wizard.select_a_production_and_discord_server": "选择项目和 Discord 服务器，核对连接信息后执行连接。论坛将在连接完成后于论坛设置中创建。",
   "wizard.the_assignment_is_already_saved_the": "分配已保存。当前分配如下所示；如需更改，请打开编辑器。",
   "wizard.this_environment_is_for_real_data": "此环境仅用于真实数据显示验证。项目连接、Discord 设置和频道创建均已禁用。",
-  "wizard.used_for_future_discord_notifications_for": "用于该项目后续的 Discord 通知。它与管理界面语言相互独立。"
+  "wizard.used_for_future_discord_notifications_for": "用于该项目后续的 Discord 通知。它与管理界面语言相互独立。",
+  "system.ambiguous_statuses_warning": "有 %d 个未分类的任务状态（%s）。在分配角色之前不会触发通知。",
+  "system.failed_thread_creations_warning": "有 %d 个任务的论坛帖子创建已永久失败。保存论坛设置后将重新排队重试。",
+  "system.no_recipient_drops_warning": "过去24小时内有 %d 条通知因无收件人被抑制"
 }

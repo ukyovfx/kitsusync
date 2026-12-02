@@ -365,6 +365,9 @@ func SaveProductionForumSettings(db *gorm.DB, settings ProductionForumSettings) 
 				return err
 			}
 		}
+		if _, err := RequeueFailedForumThreadCreations(tx, productionID, settings.Routes); err != nil {
+			return err
+		}
 		return nil
 	})
 }

@@ -44,7 +44,13 @@ func studioStatusRoleBlock(db *gorm.DB) (statusRoleBlock, error) {
 			if policy, ok := policies[status.ID]; ok {
 				roleByStatus[status.ID] = model.StatusNatureRole(policy.Nature)
 			} else {
-				roleByStatus[status.ID] = model.StatusNatureRole(model.ClassifyStatusName(name))
+				roleByStatus[status.ID] = model.StatusNatureRole(model.ClassifyStatus(model.StatusInfo{
+					ID:                status.ID,
+					Name:              name,
+					IsDone:            status.IsDone,
+					IsRetake:          status.IsRetake,
+					IsFeedbackRequest: status.IsFeedbackRequest,
+				}))
 			}
 		}
 	}

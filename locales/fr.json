@@ -1171,5 +1171,8 @@
   "wizard.select_a_production_and_discord_server": "Sélectionnez une Production et un serveur Discord, vérifiez la connexion, puis connectez. Les forums sont créés ensuite dans les paramètres de forum.",
   "wizard.the_assignment_is_already_saved_the": "L'attribution est déjà enregistrée. L'attribution actuelle est affichée ci-dessous ; ouvrez l'éditeur pour la modifier.",
   "wizard.this_environment_is_for_real_data": "Cet environnement est uniquement destiné à la validation de l'affichage de données réelles. La connexion de Production, la configuration Discord et la création de salons sont désactivées.",
-  "wizard.used_for_future_discord_notifications_for": "Utilisée pour les futures notifications Discord de cette Production. Elle est indépendante de la langue de l'interface d'administration."
+  "wizard.used_for_future_discord_notifications_for": "Utilisée pour les futures notifications Discord de cette Production. Elle est indépendante de la langue de l'interface d'administration.",
+  "system.ambiguous_statuses_warning": "%d statut(s) de tâche non classé(s) (%s) ne déclencheront pas de notifications tant qu'un rôle ne leur aura pas été attribué.",
+  "system.failed_thread_creations_warning": "%d tâche(s) ont définitivement échoué à créer un fil de forum. Enregistrez les paramètres du forum pour les remettre en file d'attente.",
+  "system.no_recipient_drops_warning": "%d notification(s) ont été supprimées au cours des dernières 24 h faute de destinataires"
 }

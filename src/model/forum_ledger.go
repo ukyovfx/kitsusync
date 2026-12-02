@@ -310,6 +310,93 @@ func ForumCreateThreadFailed(db *gorm.DB, taskID string, generation int) (bool, 
 	return count > 0, err
 }
 
+// RequeueFailedForumThreadCreations resets permanently failed create_thread
+// outbox rows of the current generation for tasks in productionID that still
+// have no thread, so saving updated forum settings heals prior failures.
+func RequeueFailedForumThreadCreations(db *gorm.DB, productionID string, routes []ProductionForumRoute) (int, error) {
+	if db == nil || strings.TrimSpace(productionID) == "" {
+		return 0, nil
+	}
+	if !db.Migrator().HasTable(&ForumTask{}) || !db.Migrator().HasTable(&ForumOutbox{}) {
+		return 0, nil
+	}
+	forumByTaskType := make(map[string]string, len(routes))
+	for _, r := range routes {
+		if tt := strings.TrimSpace(r.TaskTypeID); tt != "" && strings.TrimSpace(r.ForumChannelID) != "" {
+			forumByTaskType[tt] = strings.TrimSpace(r.ForumChannelID)
+		}
+	}
+	var tasks []ForumTask
+	if err := db.Where("project_id = ? AND thread_id IS NULL", productionID).Find(&tasks).Error; err != nil {
+		return 0, err
+	}
+	requeued := 0
+	now := time.Now().UTC()
+	for _, task := range tasks {
+		dedupeKey := ForumCreateThreadDedupeKey(task.TaskID, task.ThreadGeneration)
+		var row ForumOutbox
+		err := db.Where("task_id = ? AND kind = ? AND dedupe_key = ? AND state = ?",
+			task.TaskID, ForumOutboxCreateThread, dedupeKey, ForumOutboxFailed).
+			First(&row).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			continue
+		}
+		if err != nil {
+			return requeued, err
+		}
+		updates := map[string]interface{}{
+			"state":            ForumOutboxPending,
+			"attempts":         0,
+			"not_before":       now,
+			"next_attempt_at":  now,
+			"claimed_at":       nil,
+			"finished_at":      nil,
+			"last_error_class": "",
+			"note":             "requeued_on_settings_save",
+		}
+		if newForumID, ok := forumByTaskType[task.TaskTypeID]; ok {
+			var payload ForumCreateThreadPayload
+			if json.Unmarshal([]byte(row.Payload), &payload) == nil && payload.ForumID != newForumID {
+				payload.ForumID = newForumID
+				if encoded, mErr := json.Marshal(payload); mErr == nil {
+					updates["payload"] = string(encoded)
+				}
+			}
+		}
+		if err := db.Model(&ForumOutbox{}).Where("id = ?", row.ID).Updates(updates).Error; err != nil {
+			return requeued, err
+		}
+		requeued++
+	}
+	return requeued, nil
+}
+
+// CountFailedForumThreadCreations returns how many tasks without a thread have
+// a permanently failed create_thread outbox row for their current generation.
+func CountFailedForumThreadCreations(db *gorm.DB) (int64, error) {
+	if db == nil {
+		return 0, nil
+	}
+	if !db.Migrator().HasTable(&ForumTask{}) || !db.Migrator().HasTable(&ForumOutbox{}) {
+		return 0, nil
+	}
+	var tasks []ForumTask
+	if err := db.Where("thread_id IS NULL").Find(&tasks).Error; err != nil {
+		return 0, err
+	}
+	var failed int64
+	for _, task := range tasks {
+		isFailed, err := ForumCreateThreadFailed(db, task.TaskID, task.ThreadGeneration)
+		if err != nil {
+			return failed, err
+		}
+		if isFailed {
+			failed++
+		}
+	}
+	return failed, nil
+}
+
 // ForumBaselineExists reports whether the (project, task type) pair is seeded.
 func ForumBaselineExists(db *gorm.DB, projectID, taskTypeID string) (bool, error) {
 	var count int64

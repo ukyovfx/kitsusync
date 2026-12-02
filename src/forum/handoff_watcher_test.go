@@ -367,3 +367,79 @@ func TestHandoffWatcherZeroAssigneesUseNoAssigneeFallback(t *testing.T) {
 		t.Fatalf("recipients = fallback %q persons %q, want admin fallback with no pinned IDs", events[0].FallbackUsed, events[0].NotifyPersonIDs)
 	}
 }
+
+func TestHandoffWatcherWatermarkPersistsAndRecoversFromFailure(t *testing.T) {
+	db := newForumDB(t)
+	migrateWatcherTables(t, db)
+	if err := db.AutoMigrate(&model.Setting{}); err != nil {
+		t.Fatalf("migrate setting: %v", err)
+	}
+	seedWatcherSettings(t, db)
+	if err := db.Create(&model.UserMap{KitsuID: "person-comp", DiscordID: "discord-comp"}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	// Pre-existing transition before first watermark init should be skipped.
+	insertTransition(t, db, "task-old", "s-wip", "s-done")
+	wm, err := model.InitHandoffTransitionWatermark(db)
+	if err != nil {
+		t.Fatalf("init watermark: %v", err)
+	}
+	if wm == 0 {
+		t.Fatalf("expected non-zero initial watermark")
+	}
+
+	// New transition after init.
+	insertTransition(t, db, "task-lay-1", "s-wip", "s-done")
+
+	// Simulate transient DB failure on route lookup by dropping studio_task_routes.
+	if err := db.Migrator().DropTable(&model.StudioTaskRoute{}); err != nil {
+		t.Fatalf("drop table: %v", err)
+	}
+	watcher := HandoffWatcher{DB: db}
+	if _, err := watcher.WatchHandoffs(watcherPayloads("s-wip"), wm); err == nil {
+		t.Fatalf("expected WatchHandoffs to fail when route lookup fails")
+	}
+	// Watermark was not advanced; InitHandoffTransitionWatermark still returns old wm.
+	wmAfterFail, err := model.InitHandoffTransitionWatermark(db)
+	if err != nil || wmAfterFail != wm {
+		t.Fatalf("watermark after failure = %d (err=%v), want %d", wmAfterFail, err, wm)
+	}
+
+	// Restore table and route; re-run with persisted watermark -> succeeds.
+	if err := db.AutoMigrate(&model.StudioTaskRoute{}); err != nil {
+		t.Fatalf("re-migrate studio_task_routes: %v", err)
+	}
+	if err := model.SaveStudioTaskRoute(db, model.StudioTaskRoute{
+		FromTaskTypeID:    "tt-layout",
+		FromTaskTypeName:  "Layout",
+		NotifyTaskTypeIDs: "tt-comp",
+	}); err != nil {
+		t.Fatalf("re-seed route: %v", err)
+	}
+	res, err := watcher.WatchHandoffs(watcherPayloads("s-wip"), wmAfterFail)
+	if err != nil {
+		t.Fatalf("recovery WatchHandoffs: %v", err)
+	}
+	if res.Fired != 1 || res.LastTransitionID <= wmAfterFail {
+		t.Fatalf("recovery result = %+v, want Fired=1 and LastTransitionID > %d", res, wmAfterFail)
+	}
+	if err := model.SaveHandoffTransitionWatermark(db, res.LastTransitionID); err != nil {
+		t.Fatalf("save watermark: %v", err)
+	}
+	if events := episodeEvents(t, db); len(events) != 1 {
+		t.Fatalf("events after recovery = %d, want 1", len(events))
+	}
+
+	// Reprocessing with the old watermark is idempotent (episode dedupe prevents duplicates).
+	res2, err := watcher.WatchHandoffs(watcherPayloads("s-wip"), wmAfterFail)
+	if err != nil {
+		t.Fatalf("reprocess WatchHandoffs: %v", err)
+	}
+	if res2.Fired != 0 {
+		t.Fatalf("reprocess Fired = %d, want 0", res2.Fired)
+	}
+	if events := episodeEvents(t, db); len(events) != 1 {
+		t.Fatalf("events after reprocess = %d, want 1", len(events))
+	}
+}

@@ -56,9 +56,18 @@ func MakeKitsuResponseContext(ctx context.Context, conf config.Config) (notifiab
 	pollFetchStart := time.Now()
 	taskCommentReads.Store(0)
 
-	projects, err := kitsu.GetProjectsWithContext(ctx)
+	projects, err := kitsu.GetOpenProjectsWithContext(ctx)
 	if err != nil {
 		return nil, nil, fmt.Errorf("fetch projects: %w", err)
+	}
+	if allowed := registeredProjectIDsFromContext(ctx); allowed != nil {
+		filtered := make([]kitsu.Project, 0, len(projects.Each))
+		for _, p := range projects.Each {
+			if _, ok := allowed[p.ID]; ok {
+				filtered = append(filtered, p)
+			}
+		}
+		projects.Each = filtered
 	}
 	if conf.Log {
 		slog.Info("Got projects: " + strconv.Itoa(len(projects.Each)))
@@ -106,9 +115,26 @@ func MakeKitsuResponseContext(ctx context.Context, conf config.Config) (notifiab
 		slog.Info("Got taskStatuses: " + strconv.Itoa(len(taskStatuses.Each)))
 	}
 
-	entities, err := kitsu.GetEntitiesWithContext(ctx)
-	if err != nil {
-		return nil, nil, fmt.Errorf("fetch entities: %w", err)
+	var entities kitsu.Entities
+	entityProjects := make([]kitsu.Project, 0, len(projects.Each))
+	for _, p := range projects.Each {
+		if _, failed := failedProjects[p.ID]; !failed {
+			entityProjects = append(entityProjects, p)
+		}
+	}
+	fetchedEntities := fetchProjectEntities(ctx, entityProjects, conf.Threads)
+	entityFailCount := 0
+	for i, res := range fetchedEntities {
+		if res.err != nil {
+			entityFailCount++
+			failedProjects[entityProjects[i].ID] = struct{}{}
+			slog.Warn("Project entities fetch failed; skipping this project for this poll", "error_class", "kitsu_project_entities_fetch_failed", "projectID", entityProjects[i].ID, "error", res.err)
+			continue
+		}
+		entities.Each = append(entities.Each, res.entities...)
+	}
+	if len(entityProjects) > 0 && entityFailCount == len(entityProjects) {
+		return nil, nil, fmt.Errorf("fetch entities: all %d projects failed", len(entityProjects))
 	}
 	if conf.Log {
 		slog.Info("Got entities: " + strconv.Itoa(len(entities.Each)))
@@ -468,16 +494,24 @@ func runForumPoll(data []kitsu.MessagePayload, taskStatuses []kitsu.TaskStatus, 
 			if name == "" {
 				name = status.ShortName
 			}
-			infos = append(infos, model.StatusInfo{ID: status.ID, Name: name})
+			infos = append(infos, model.StatusInfo{
+				ID:                status.ID,
+				Name:              name,
+				IsDone:            status.IsDone,
+				IsRetake:          status.IsRetake,
+				IsFeedbackRequest: status.IsFeedbackRequest,
+			})
 		}
 		if err := model.ReconcileStudioStatusPolicies(db, infos); err != nil {
 			slog.Warn("Status policy reconcile failed", "error_class", "status_policy_reconcile_failed", "err", err)
 		}
 	}
-	// The handoff watcher reads only the transitions this poll's planning
-	// writes, so it needs the ledger's high-water mark from before the poll.
-	var transitionWatermark uint
-	{
+	// Persist the handoff watcher's transition watermark so a transient
+	// failure in PollProjects or WatchHandoffs does not permanently lose
+	// transitions. On first run, anchor at the current MAX(id) before polling.
+	transitionWatermark, wmErr := model.InitHandoffTransitionWatermark(db)
+	if wmErr != nil {
+		slog.Warn("Handoff watermark init failed; falling back to current max transition id", "error_class", "handoff_watermark_init_failed", "err", wmErr)
 		var maxID *uint
 		if err := db.Model(&model.ForumTransition{}).Select("MAX(id)").Scan(&maxID).Error; err == nil && maxID != nil {
 			transitionWatermark = *maxID
@@ -494,8 +528,15 @@ func runForumPoll(data []kitsu.MessagePayload, taskStatuses []kitsu.TaskStatus, 
 	watcher := forum.HandoffWatcher{DB: db}
 	if wr, err := watcher.WatchHandoffs(data, transitionWatermark); err != nil {
 		slog.Error("Handoff watch failed", "error_class", "handoff_watch_failed", "err", err)
-	} else if wr.Fired > 0 || wr.Suppressed > 0 {
-		slog.Info("Handoff watch summary", "event", "handoff_watch_summary", "fired", wr.Fired, "suppressed", wr.Suppressed)
+	} else {
+		if wr.LastTransitionID > transitionWatermark {
+			if saveErr := model.SaveHandoffTransitionWatermark(db, wr.LastTransitionID); saveErr != nil {
+				slog.Warn("Handoff watermark advance failed", "error_class", "handoff_watermark_save_failed", "err", saveErr)
+			}
+		}
+		if wr.Fired > 0 || wr.Suppressed > 0 {
+			slog.Info("Handoff watch summary", "event", "handoff_watch_summary", "fired", wr.Fired, "suppressed", wr.Suppressed)
+		}
 	}
 	// A handoff addressed to a concrete assignee is reported now; the rest
 	// wait for the morning digest, which lists them until they are answered.
@@ -516,6 +557,12 @@ func runForumPoll(data []kitsu.MessagePayload, taskStatuses []kitsu.TaskStatus, 
 	}
 	botToken, _, _ := getDiscordSettings(db, conf)
 	recipients := forumRecipients(db, conf, botToken)
+	payloadByTask := make(map[string]kitsu.MessagePayload, len(data))
+	for _, item := range data {
+		if item.Task.Task.ID != "" {
+			payloadByTask[item.Task.Task.ID] = item
+		}
+	}
 	executor := forum.Executor{
 		DB:       db,
 		BotToken: func() string { return botToken },
@@ -526,7 +573,14 @@ func runForumPoll(data []kitsu.MessagePayload, taskStatuses []kitsu.TaskStatus, 
 			return recipients.ForTask(taskID, payload)
 		},
 		AssigneeNames: forumAssigneeNames,
-		RecordSend:    setup.Stats.RecordSend,
+		RenderCard: func(taskID string) (json.RawMessage, error) {
+			item, ok := payloadByTask[taskID]
+			if !ok {
+				return nil, nil
+			}
+			return poller.RenderCard(item)
+		},
+		RecordSend: setup.Stats.RecordSend,
 	}
 	if _, err := executor.Drain(forumOutboxDrainLimit); err != nil {
 		// A rate-limited drain is a pause, not a failure: the rows stay due and
@@ -822,6 +876,48 @@ func fetchProjectTasks(ctx context.Context, projects []kitsu.Project, limit int)
 	return results
 }
 
+type registeredProjectIDsKey struct{}
+
+func withRegisteredProjectIDs(ctx context.Context, ids map[string]struct{}) context.Context {
+	return context.WithValue(ctx, registeredProjectIDsKey{}, ids)
+}
+
+func registeredProjectIDsFromContext(ctx context.Context) map[string]struct{} {
+	if ctx == nil {
+		return nil
+	}
+	ids, _ := ctx.Value(registeredProjectIDsKey{}).(map[string]struct{})
+	return ids
+}
+
+type projectEntitiesResult struct {
+	entities []kitsu.Entity
+	err      error
+}
+
+// fetchProjectEntities reads each open, registered project's entities with at
+// most `limit` reads in flight, keeping project order deterministic.
+func fetchProjectEntities(ctx context.Context, projects []kitsu.Project, limit int) []projectEntitiesResult {
+	if limit < 1 {
+		limit = 1
+	}
+	results := make([]projectEntitiesResult, len(projects))
+	slots := make(chan struct{}, limit)
+	var wg sync.WaitGroup
+	for i := range projects {
+		slots <- struct{}{}
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			defer func() { <-slots }()
+			read, err := kitsu.GetProjectEntitiesWithContext(ctx, projects[i].ID)
+			results[i] = projectEntitiesResult{entities: read.Each, err: err}
+		}(i)
+	}
+	wg.Wait()
+	return results
+}
+
 // cachedTaskComments is a task's comments as of the last_comment_date they were
 // read at, so an unchanged task costs no comment request.
 type cachedTaskComments struct {
@@ -958,7 +1054,17 @@ func runOnePollContext(ctx context.Context, conf config.Config, db *gorm.DB) {
 
 	// Poll Kitsu with runtime credentials from DB/env/conf priority.
 	lastPollTaskStatuses = nil
-	kitsuResponse, baselineResponse, err := makeKitsuResponse(ctx, conf)
+	pollCtx := ctx
+	if db != nil {
+		registered := make(map[string]struct{})
+		for _, project := range model.ListProjects(db) {
+			if id := strings.TrimSpace(project.KitsuProjectID); id != "" && !project.ValidationOnly {
+				registered[id] = struct{}{}
+			}
+		}
+		pollCtx = withRegisteredProjectIDs(ctx, registered)
+	}
+	kitsuResponse, baselineResponse, err := makeKitsuResponse(pollCtx, conf)
 	if err != nil {
 		setup.Stats.RecordPollError(err.Error())
 		slog.Error("Kitsu poll failed", "error_class", "kitsu_fetch_failed", "err", err)

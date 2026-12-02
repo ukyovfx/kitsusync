@@ -70,10 +70,8 @@ type Person struct {
 	IsBot                     bool     `json:"is_bot,omitempty"`
 	LastPresence              string   `json:"last_presence,omitempty"`
 	DesktopLogin              string   `json:"desktop_login,omitempty"`
-	ShotgunID                 string   `json:"shotgun_id,omitempty"`
 	Timezone                  string   `json:"timezone,omitempty"`
 	Locale                    string   `json:"locale,omitempty"`
-	Data                      string   `json:"data,omitempty"`
 	Role                      string   `json:"role,omitempty"`
 	ProjectRole               string   `json:"project_role,omitempty"`
 	Position                  string   `json:"position,omitempty"`
@@ -130,19 +128,20 @@ type TaskStatuses struct {
 }
 
 type TaskStatus struct {
-	ID              string      `json:"id,omitempty"`
-	CreatedAt       string      `json:"created_at,omitempty"`
-	UpdatedAt       string      `json:"updated_at,omitempty"`
-	Name            string      `json:"name,omitempty"`
-	ShortName       string      `json:"short_name,omitempty"`
-	Color           string      `json:"color,omitempty"`
-	IsDone          bool        `json:"is_done,omitempty"`
-	IsArtistAllowed bool        `json:"is_artist_allowed,omitempty"`
-	IsClientAllowed bool        `json:"is_client_allowed,omitempty"`
-	IsRetake        bool        `json:"is_retake,omitempty"`
-	ShotgunID       interface{} `json:"shotgun_id,omitempty"`
-	IsReviewable    bool        `json:"is_reviewable,omitempty"`
-	Type            string      `json:"type,omitempty"`
+	ID                string      `json:"id,omitempty"`
+	CreatedAt         string      `json:"created_at,omitempty"`
+	UpdatedAt         string      `json:"updated_at,omitempty"`
+	Name              string      `json:"name,omitempty"`
+	ShortName         string      `json:"short_name,omitempty"`
+	Color             string      `json:"color,omitempty"`
+	IsDone            bool        `json:"is_done,omitempty"`
+	IsArtistAllowed   bool        `json:"is_artist_allowed,omitempty"`
+	IsClientAllowed   bool        `json:"is_client_allowed,omitempty"`
+	IsRetake          bool        `json:"is_retake,omitempty"`
+	IsFeedbackRequest bool        `json:"is_feedback_request,omitempty"`
+	ShotgunID         interface{} `json:"shotgun_id,omitempty"`
+	IsReviewable      bool        `json:"is_reviewable,omitempty"`
+	Type              string      `json:"type,omitempty"`
 }
 
 type Comment struct {
@@ -369,6 +368,18 @@ func GetEntitiesWithContext(ctx context.Context) (Entities, error) {
 	return response, err
 }
 
+// GetProjectEntitiesWithContext reads all entities belonging to one project,
+// avoiding the unbounded global /api/data/entities/ listing. Zou has no
+// /projects/<id>/entities route; the project filter is a query parameter on
+// the entities listing (verified against the production Zou 2026-12-02).
+func GetProjectEntitiesWithContext(ctx context.Context, projectID string) (Entities, error) {
+	path := kitsuBase() + "api/data/entities/?project_id=" + url.QueryEscape(projectID)
+	response := Entities{}
+	_, err := request.DoWithError(ctx, os.Getenv("KitsuJWTToken"), http.MethodGet, path, nil, &response.Each)
+
+	return response, err
+}
+
 func GetEntityTypesWithError() (EntityTypes, error) {
 	return GetEntityTypesWithContext(context.Background())
 }
@@ -472,6 +483,16 @@ func GetProjectsWithError() (Projects, error) {
 
 func GetProjectsWithContext(ctx context.Context) (Projects, error) {
 	return getProjectsWithContext(ctx, "", os.Getenv("KitsuJWTToken"))
+}
+
+// GetOpenProjectsWithContext reads only open projects from Zou so polling does
+// not fetch tasks or entities for closed productions.
+func GetOpenProjectsWithContext(ctx context.Context) (Projects, error) {
+	path := kitsuBase() + "api/data/projects/open"
+	response := Projects{}
+	_, err := request.DoWithError(ctx, os.Getenv("KitsuJWTToken"), http.MethodGet, path, nil, &response.Each)
+
+	return response, err
 }
 
 // GetProjectsWithCredentials reads live Productions using the caller's

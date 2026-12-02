@@ -92,3 +92,52 @@ func TestConfigureMaxResponseBodyLimitRejectsNonPositive(t *testing.T) {
 		t.Fatalf("limit not applied, got %d", maxResponseBodyBytes)
 	}
 }
+
+func TestResponseBodyWarnsAbove70PercentOfCap(t *testing.T) {
+	if err := ConfigureMaxResponseBodyLimit(1000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { maxResponseBodyBytes = DefaultMaxResponseBodyBytes })
+
+	var warnedBytes, warnedLimit int64
+	var warnCount int
+	responseSizeWarnMu.Lock()
+	responseSizeWarnHook = func(_ string, bytes, limit int64) {
+		warnCount++
+		warnedBytes = bytes
+		warnedLimit = limit
+	}
+	responseSizeWarnMu.Unlock()
+	t.Cleanup(func() {
+		responseSizeWarnMu.Lock()
+		responseSizeWarnHook = nil
+		responseSizeWarnMu.Unlock()
+	})
+
+	// 600 bytes (60%): should NOT warn.
+	smallServer := newBodyLimitFixture(t, strings.Repeat("a", 600))
+	if _, err := DoWithError(context.Background(), "", http.MethodGet, smallServer.URL+"/small", nil, nil); err != nil {
+		t.Fatalf("small request failed: %v", err)
+	}
+	if warnCount != 0 {
+		t.Fatalf("warnCount = %d at 60%%, want 0", warnCount)
+	}
+	if got := LastResponseBodyBytes(); got != 600 {
+		t.Fatalf("LastResponseBodyBytes = %d, want 600", got)
+	}
+
+	// 750 bytes (75%): MUST warn and record size.
+	largeServer := newBodyLimitFixture(t, strings.Repeat("b", 750))
+	if _, err := DoWithError(context.Background(), "", http.MethodGet, largeServer.URL+"/large", nil, nil); err != nil {
+		t.Fatalf("large request failed: %v", err)
+	}
+	if warnCount != 1 || warnedBytes != 750 || warnedLimit != 1000 {
+		t.Fatalf("warn = (count=%d bytes=%d limit=%d), want (1, 750, 1000)", warnCount, warnedBytes, warnedLimit)
+	}
+	if got := LastResponseBodyBytes(); got != 750 {
+		t.Fatalf("LastResponseBodyBytes = %d, want 750", got)
+	}
+	if got := MaxResponseBodyBytes(); got < 750 {
+		t.Fatalf("MaxResponseBodyBytes = %d, want >= 750", got)
+	}
+}

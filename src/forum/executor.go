@@ -31,6 +31,9 @@ type Executor struct {
 	// AssigneeNames maps the task's Kitsu assignee IDs to display names for
 	// the embed footer.
 	AssigneeNames func(projectID string, personIDs []string) []string
+	// RenderCard renders a fresh thread starter card for a task when
+	// recreating a deleted thread instead of reusing a pruned outbox row.
+	RenderCard func(taskID string) (json.RawMessage, error)
 	// RecordSend observes one send reaching its final outcome (delivered or
 	// definitively undeliverable) so runtime stats reflect real counts.
 	// Intermediate retries and by-design cancels never reach it.
@@ -182,6 +185,19 @@ func (e Executor) executeCreateThread(row model.ForumOutbox, token string) error
 		}
 	}
 	thread, err := discord.CreateForumThread(token, payload.ForumID, body)
+	if err != nil && len(body.AppliedTags) > 0 {
+		var apiErr *discord.ForumAPIError
+		if errors.As(err, &apiErr) && apiErr.ErrorClass() == "invalid_request" {
+			slog.Warn("Forum thread creation returned 400 with tags; retrying once without tags",
+				"error_class", "forum_create_tag_fallback",
+				"task_id", row.TaskID,
+				"forum_id", payload.ForumID,
+				"tags", body.AppliedTags,
+				"err", apiErr)
+			body.AppliedTags = nil
+			thread, err = discord.CreateForumThread(token, payload.ForumID, body)
+		}
+	}
 	if err != nil {
 		return e.handleFailure(row, err)
 	}
@@ -375,6 +391,25 @@ func (e Executor) executePostMessage(row model.ForumOutbox, token string) error 
 				"error_class", "forum_no_recipient",
 				"task_id", row.TaskID,
 				"intent", payload.Intent)
+			signalKind := "status"
+			switch payload.Intent {
+			case model.ForumIntentHandoff:
+				signalKind = "handoff"
+			case model.ForumIntentComment:
+				signalKind = "comment_mention"
+			}
+			_ = model.RecordNotificationDecision(e.DB, model.NotificationDecision{
+				ProductionID:   task.ProjectID,
+				TaskID:         row.TaskID,
+				TaskTypeName:   payload.TaskType,
+				EntityName:     payload.EntityName,
+				SignalKind:     signalKind,
+				RuleID:         "executor." + payload.Intent,
+				Facts:          model.DecisionFactsJSON(map[string]interface{}{"intent": payload.Intent, "outbox_id": row.ID}),
+				Outcome:        model.DecisionOutcomeSuppressed,
+				SuppressReason: "no_recipient",
+				RefID:          task.StatusID,
+			})
 			return model.CancelForumOutboxRow(e.DB, row.ID, "no_recipient")
 		default:
 			userIDs, roleIDs = users, roles
@@ -516,35 +551,49 @@ func (e Executor) recreateThread(row model.ForumOutbox, apiErr *discord.ForumAPI
 	}
 	// A sync row whose thread is gone needs a replacement too: without it the
 	// task keeps a cleared thread and never posts again.
-	role, forumID, err := e.currentRoleAndForumFor(row.TaskID)
+	task, err := model.FindForumTaskWithError(e.DB, row.TaskID)
 	if err != nil {
 		return model.FailForumOutboxRow(e.DB, row.ID, "missing_settings", err.Error())
 	}
-	if err := e.queueReplacementThread(row, forumID, role, generation); err != nil {
+	role, forumID, err := e.currentRoleAndForum(task)
+	if err != nil {
+		return model.FailForumOutboxRow(e.DB, row.ID, "missing_settings", err.Error())
+	}
+	if err := e.queueReplacementThread(row, task, forumID, role, generation); err != nil {
 		return model.RetryForumOutboxRow(e.DB, row.ID, "transient", e.Now().Add(backoffFor(row.Attempts)))
 	}
 	e.recordSend(row, 0, 1, "thread_lost")
 	return model.CancelForumOutboxRow(e.DB, row.ID, "thread_lost")
 }
 
-func (e Executor) currentRoleAndForumFor(taskID string) (string, string, error) {
-	task, err := model.FindForumTaskWithError(e.DB, taskID)
-	if err != nil {
-		return "", "", err
+// queueReplacementThread builds a fresh create payload from the ledger's
+// ForumTask.Title and current card renderer instead of borrowing a prior
+// outbox row that may have been pruned after 30 days.
+func (e Executor) queueReplacementThread(row model.ForumOutbox, task model.ForumTask, forumID, role string, generation int) error {
+	name := strings.TrimSpace(task.Title)
+	if name == "" {
+		name = row.TaskID
 	}
-	return e.currentRoleAndForum(task)
-}
-
-// queueReplacementThread reuses the original create payload (card, name, forum)
-// for the next thread generation.
-func (e Executor) queueReplacementThread(row model.ForumOutbox, forumID, role string, generation int) error {
-	var payload model.ForumCreateThreadPayload
-	payload.ForumID = forumID
-	payload.Role = role
-	payload.ArchiveMinutes = model.ForumArchiveMinutesForRole(role)
-	if previous, ok := e.pendingCreatePayload(row.TaskID); ok {
-		payload.Name = previous.Name
-		payload.Card = previous.Card
+	var card json.RawMessage
+	if e.RenderCard != nil {
+		if rendered, err := e.RenderCard(row.TaskID); err == nil && len(rendered) > 0 {
+			card = rendered
+		}
+	}
+	if len(card) == 0 {
+		if encodedCard, err := json.Marshal(discord.Payload{
+			Embeds:          []discord.Embed{{Title: name}},
+			AllowedMentions: &discord.AllowedMentions{Parse: []string{}, Users: []string{}, Roles: []string{}},
+		}); err == nil {
+			card = encodedCard
+		}
+	}
+	payload := model.ForumCreateThreadPayload{
+		ForumID:        forumID,
+		Name:           name,
+		Role:           role,
+		ArchiveMinutes: model.ForumArchiveMinutesForRole(role),
+		Card:           card,
 	}
 	encoded, err := json.Marshal(payload)
 	if err != nil {
@@ -564,21 +613,6 @@ func (e Executor) queueReplacementThread(row model.ForumOutbox, forumID, role st
 		return nil
 	}
 	return err
-}
-
-// pendingCreatePayload finds the newest create payload for a task so a
-// replacement thread keeps the original name and card.
-func (e Executor) pendingCreatePayload(taskID string) (model.ForumCreateThreadPayload, bool) {
-	var outbox model.ForumOutbox
-	if err := e.DB.Where("task_id = ? AND kind = ?", taskID, model.ForumOutboxCreateThread).
-		Order("id desc").First(&outbox).Error; err != nil {
-		return model.ForumCreateThreadPayload{}, false
-	}
-	var payload model.ForumCreateThreadPayload
-	if json.Unmarshal([]byte(outbox.Payload), &payload) != nil {
-		return model.ForumCreateThreadPayload{}, false
-	}
-	return payload, true
 }
 
 func (e Executor) retryLater(row model.ForumOutbox, class string, wait time.Duration) error {
