@@ -2,6 +2,17 @@
 
 All notable changes to this project should be recorded here.
 
+## 1.2.2
+
+### Fixed - forum planner deadlock when a task is first observed in a trigger status
+
+- `Planner.createTask` now renders the forum card before opening its SQLite
+  transaction, and `queueStatusSignalIn`'s quote lookup now uses the active
+  transaction handle instead of the root DB pool. Previously, a task first
+  observed in a trigger status could self-deadlock on SQLite's
+  single-connection pool (`MaxOpenConns(1)`), wedging the poll loop and
+  starving DB-backed pages at startup.
+
 ## 1.2.1
 
 ### Fixed - /health no longer starves during long polls
