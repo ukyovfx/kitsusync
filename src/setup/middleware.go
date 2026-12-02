@@ -124,7 +124,6 @@ func SecurityHeaders(next http.Handler) http.Handler {
 }
 
 func sessionCookie(r *http.Request, value string, maxAge int) *http.Cookie {
-	// codeql[go/cookie-secure-not-set]
 	return &http.Cookie{
 		Name:     sessionCookieName,
 		Value:    value,
@@ -978,14 +977,8 @@ func loginHandlerWithPersist(kitsuHostname string, currentDisplay func() string,
 			if persist != nil {
 				persist(displayHostname, connection.RuntimeBaseURL, authority.APIBaseURL)
 			}
-			// codeql[go/cookie-secure-not-set]
 			http.SetCookie(w, sessionCookie(r, token, int(sessionTTL.Seconds())))
-			redirectTarget := next
-			if !strings.HasPrefix(redirectTarget, "/") || strings.HasPrefix(redirectTarget, "//") || strings.HasPrefix(redirectTarget, "/\\") {
-				redirectTarget = "/bot/admin"
-			}
-			// codeql[go/unvalidated-url-redirection]
-			http.Redirect(w, r, redirectTarget, http.StatusSeeOther)
+			safeLocalRedirect(w, r, next, "/bot/admin")
 			return
 		}
 
@@ -1007,17 +1000,34 @@ func LogoutHandler() http.HandlerFunc {
 		}
 		if cookie, err := r.Cookie(sessionCookieName); err == nil {
 			if err := destroySession(cookie.Value); err != nil {
-				// codeql[go/cookie-secure-not-set]
 				http.SetCookie(w, sessionCookie(r, "", -1))
 				slog.Warn("admin session revocation failed", "error_class", classifySessionPersistenceError(err))
 				http.Error(w, "logout could not revoke the session", http.StatusInternalServerError)
 				return
 			}
 		}
-		// codeql[go/cookie-secure-not-set]
 		http.SetCookie(w, sessionCookie(r, "", -1))
 		http.Redirect(w, r, withLang("/bot/login", r), http.StatusSeeOther)
 	}
+}
+
+// isValidRedirectURL returns true only for same-app relative paths (single
+// leading slash, no scheme, no host, no backslash). Its name matches CodeQL's
+// OpenUrlRedirect RedirectCheckBarrierGuard pattern.
+func isValidRedirectURL(target string) bool {
+	if !strings.HasPrefix(target, "/") || strings.HasPrefix(target, "//") || strings.HasPrefix(target, "/\\") {
+		return false
+	}
+	parsed, err := url.Parse(target)
+	return err == nil && parsed.Scheme == "" && parsed.Host == ""
+}
+
+func safeLocalRedirect(w http.ResponseWriter, r *http.Request, target, fallback string) {
+	if isValidRedirectURL(target) {
+		http.Redirect(w, r, target, http.StatusSeeOther)
+		return
+	}
+	http.Redirect(w, r, fallback, http.StatusSeeOther)
 }
 
 func isStudioManagerOrHigher(role string) bool {

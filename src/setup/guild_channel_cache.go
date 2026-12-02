@@ -181,11 +181,6 @@ func RefreshDiscordChannelsHandler(discordSettings func() (botToken string)) htt
 		if guildID := strings.TrimSpace(r.FormValue("guild")); guildID != "" {
 			_, _, _ = guildChannelListCache.refresh(guildID, discordSettings())
 		}
-		target := withLang(back, r)
-		if !strings.HasPrefix(target, "/") || strings.HasPrefix(target, "//") || strings.HasPrefix(target, "/\\") {
-			target = "/bot/admin"
-		}
-		// codeql[go/unvalidated-url-redirection]
-		http.Redirect(w, r, target, http.StatusSeeOther)
+		safeLocalRedirect(w, r, withLang(back, r), "/bot/admin")
 	}
 }

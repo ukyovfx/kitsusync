@@ -2,13 +2,17 @@ package setup
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
+	"regexp"
+	"strconv"
 	"strings"
 
 	"app/src/model"
@@ -114,9 +118,23 @@ func ValidateKitsuBotToken(db *gorm.DB, hostname, token string, includeComments 
 		result.Failure = BotTokenReadResult{ErrorClass: connectionErrorClass(err)}
 		return result
 	}
-	base := strings.TrimSuffix(connection.ResolvedAPIBaseURL, "/api")
 	client := safeKitsuClient(connection, connection.VerifiedIPs)
-	identityBody, read := botTokenGET(client, base+"/api/auth/authenticated", token, nil)
+	if parsedBase, err := url.Parse(strings.TrimSuffix(connection.ResolvedAPIBaseURL, "/api")); err == nil && parsedBase.Scheme == "https" {
+		if tr, ok := client.Transport.(*http.Transport); ok {
+			cloned := tr.Clone()
+			if cloned.TLSClientConfig == nil {
+				cloned.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+			}
+			cloned.TLSClientConfig.ServerName = parsedBase.Hostname()
+			defer cloned.CloseIdleConnections()
+			client = &http.Client{
+				Transport:     cloned,
+				Timeout:       client.Timeout,
+				CheckRedirect: client.CheckRedirect,
+			}
+		}
+	}
+	identityBody, read := botTokenGET(client, connection, "/api/auth/authenticated", token, nil)
 	result.Stage = "token_authentication"
 	recordBotTokenRead(&result, result.Stage, read)
 	if !read.Success {
@@ -197,7 +215,7 @@ func ValidateKitsuBotToken(db *gorm.DB, hostname, token string, includeComments 
 	}
 	for _, check := range checks {
 		result.Stage = check.stage
-		_, read = botTokenGET(client, base+check.endpoint, token, nil)
+		_, read = botTokenGET(client, connection, check.endpoint, token, nil)
 		recordBotTokenRead(&result, result.Stage, read)
 		if !read.Success {
 			result.Failure = read
@@ -209,7 +227,7 @@ func ValidateKitsuBotToken(db *gorm.DB, hostname, token string, includeComments 
 		// Diagnostic/enrichment read: record its result and flag degraded state
 		// when comments are permission-restricted or unavailable so verification
 		// does not pass silently.
-		_, read = botTokenGET(client, base+"/api/data/comments", token, nil)
+		_, read = botTokenGET(client, connection, "/api/data/comments", token, nil)
 		recordBotTokenRead(&result, "comments", read)
 		if !read.Success {
 			result.CommentsDegraded = true
@@ -231,7 +249,7 @@ func ValidateKitsuBotToken(db *gorm.DB, hostname, token string, includeComments 
 			} else {
 				result.Stage = "target_production"
 			}
-			_, read = botTokenGET(client, base+endpoint, token, nil)
+			_, read = botTokenGET(client, connection, endpoint, token, nil)
 			recordBotTokenRead(&result, result.Stage, read)
 			if !read.Success {
 				result.Failure = read
@@ -293,22 +311,69 @@ func classifyBotTokenReadFailure(read BotTokenReadResult) string {
 	return UnknownFailure
 }
 
-func botTokenGET(client *http.Client, endpoint, token string, target interface{}) ([]byte, BotTokenReadResult) {
-	read := BotTokenReadResult{Endpoint: endpointPath(endpoint)}
-	parsedEndpoint, err := url.Parse(endpoint)
-	if err != nil || (parsedEndpoint.Scheme != "http" && parsedEndpoint.Scheme != "https") || parsedEndpoint.Host == "" {
+var safeKitsuPathSegmentPattern = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+
+func botTokenGET(client *http.Client, connection KitsuURLModel, apiPath, token string, target interface{}) ([]byte, BotTokenReadResult) {
+	read := BotTokenReadResult{Endpoint: endpointPath(apiPath)}
+	if len(connection.VerifiedIPs) == 0 {
 		read.ErrorClass = "invalid_endpoint"
 		return nil, read
 	}
-	// codeql[go/request-forgery]
-	req, err := http.NewRequest(http.MethodGet, endpoint, nil)
+	parsedBase, err := url.Parse(strings.TrimSuffix(connection.ResolvedAPIBaseURL, "/api"))
+	if err != nil || (parsedBase.Scheme != "http" && parsedBase.Scheme != "https") || parsedBase.Host == "" {
+		read.ErrorClass = "invalid_endpoint"
+		return nil, read
+	}
+	scheme := "http"
+	portNum := 80
+	if parsedBase.Scheme == "https" {
+		scheme = "https"
+		portNum = 443
+	}
+	if rawPort := parsedBase.Port(); rawPort != "" {
+		p, err := strconv.Atoi(rawPort)
+		if err != nil || p < 1 || p > 65535 {
+			read.ErrorClass = "invalid_endpoint"
+			return nil, read
+		}
+		portNum = p
+	}
+	basePath := ""
+	for _, seg := range strings.Split(strings.Trim(parsedBase.Path, "/"), "/") {
+		if seg == "" {
+			continue
+		}
+		if seg == "." || seg == ".." || !safeKitsuPathSegmentPattern.MatchString(seg) {
+			read.ErrorClass = "invalid_endpoint"
+			return nil, read
+		}
+		basePath += "/" + seg
+	}
+	parsedAPI, err := url.Parse(apiPath)
+	if err != nil || parsedAPI.Scheme != "" || parsedAPI.Host != "" || !strings.HasPrefix(parsedAPI.Path, "/api/") {
+		read.ErrorClass = "invalid_endpoint"
+		return nil, read
+	}
+	fullPath := basePath + parsedAPI.Path
+	read.Endpoint = fullPath
+	if parsedAPI.RawQuery != "" {
+		read.Endpoint += "?" + parsedAPI.RawQuery
+	}
+	pinnedHost := net.JoinHostPort(connection.VerifiedIPs[0].String(), strconv.Itoa(portNum))
+	targetURL := &url.URL{
+		Scheme:   scheme,
+		Host:     pinnedHost,
+		Path:     fullPath,
+		RawQuery: parsedAPI.RawQuery,
+	}
+	req, err := http.NewRequest(http.MethodGet, targetURL.String(), nil)
 	if err != nil {
 		read.ErrorClass = "request_creation_error"
 		return nil, read
 	}
+	req.Host = parsedBase.Host
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Accept", "application/json")
-	// codeql[go/request-forgery]
 	resp, err := client.Do(req)
 	if err != nil {
 		read.ErrorClass = "network_error"

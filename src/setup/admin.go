@@ -514,8 +514,7 @@ func AdminProjectsHandler(db *gorm.DB, fallbackGuildID, botToken string) http.Ha
 			action := strings.TrimSpace(r.FormValue("action"))
 			projectID := strings.TrimSpace(r.FormValue("project_id"))
 			if action == "save_team_links" {
-				// codeql[go/unvalidated-url-redirection]
-				http.Redirect(w, r, saveTeamUserLinks(db, r, botToken), http.StatusSeeOther)
+				safeLocalRedirect(w, r, saveTeamUserLinks(db, r, botToken), "/bot/admin/projects")
 				return
 			}
 			redirectURL := withLang("/bot/admin/projects", r)
@@ -531,12 +530,10 @@ func AdminProjectsHandler(db *gorm.DB, fallbackGuildID, botToken string) http.Ha
 					result = db.Save(&project)
 				}
 				if projectID != "" && result.Error == nil {
-					// codeql[go/unvalidated-url-redirection]
-					http.Redirect(w, r, redirectURL+"&tab=notifications&msg=saved", http.StatusSeeOther)
+					safeLocalRedirect(w, r, redirectURL+"&tab=notifications&msg=saved", "/bot/admin/projects")
 					return
 				}
-				// codeql[go/unvalidated-url-redirection]
-				http.Redirect(w, r, redirectURL+"&tab=notifications&msg=error", http.StatusSeeOther)
+				safeLocalRedirect(w, r, redirectURL+"&tab=notifications&msg=error", "/bot/admin/projects")
 				return
 			}
 			switch action {
@@ -549,8 +546,7 @@ func AdminProjectsHandler(db *gorm.DB, fallbackGuildID, botToken string) http.Ha
 			if action == "execute_current_ia_discord_delete" {
 				expected := tr(lang, "admin.delete")
 				if projectID == "" || strings.TrimSpace(r.FormValue("confirm_text")) != expected {
-					// codeql[go/unvalidated-url-redirection]
-					http.Redirect(w, r, redirectURL+"&msg=error", http.StatusSeeOther)
+					safeLocalRedirect(w, r, redirectURL+"&msg=error", "/bot/admin/projects")
 					return
 				}
 				project := model.FindProjectByKitsuID(db, projectID)
@@ -572,8 +568,7 @@ func AdminProjectsHandler(db *gorm.DB, fallbackGuildID, botToken string) http.Ha
 			}
 			if action == "preview_remove_connection_with_discord" {
 				if projectID != "" {
-					// codeql[go/unvalidated-url-redirection]
-					http.Redirect(w, r, redirectURL+"&danger_preview=1", http.StatusSeeOther)
+					safeLocalRedirect(w, r, redirectURL+"&danger_preview=1", "/bot/admin/projects")
 					return
 				}
 				http.Redirect(w, r, withLang("/bot/admin/projects", r)+"&msg=error", http.StatusSeeOther)
@@ -581,8 +576,7 @@ func AdminProjectsHandler(db *gorm.DB, fallbackGuildID, botToken string) http.Ha
 			}
 			if action == "validate_remove_connection_channels" {
 				if projectID != "" {
-					// codeql[go/unvalidated-url-redirection]
-					http.Redirect(w, r, redirectURL+"&validated_channels=1", http.StatusSeeOther)
+					safeLocalRedirect(w, r, redirectURL+"&validated_channels=1", "/bot/admin/projects")
 					return
 				}
 				http.Redirect(w, r, withLang("/bot/admin/projects", r)+"&msg=error", http.StatusSeeOther)
@@ -591,8 +585,7 @@ func AdminProjectsHandler(db *gorm.DB, fallbackGuildID, botToken string) http.Ha
 			if action == "execute_validated_channel_delete" {
 				expected := tr(lang, "admin.delete_3")
 				if projectID == "" || strings.TrimSpace(r.FormValue("confirm_text")) != expected {
-					// codeql[go/unvalidated-url-redirection]
-					http.Redirect(w, r, redirectURL+"&validated_channels=1&msg=error", http.StatusSeeOther)
+					safeLocalRedirect(w, r, redirectURL+"&validated_channels=1&msg=error", "/bot/admin/projects")
 					return
 				}
 				project := model.FindProjectByKitsuID(db, projectID)
@@ -615,8 +608,7 @@ func AdminProjectsHandler(db *gorm.DB, fallbackGuildID, botToken string) http.Ha
 			if action == "complete_connection_cleanup" {
 				expected := tr(lang, "admin.delete_3")
 				if projectID == "" || strings.TrimSpace(r.FormValue("confirm_text")) != expected {
-					// codeql[go/unvalidated-url-redirection]
-					http.Redirect(w, r, redirectURL+"&msg=error", http.StatusSeeOther)
+					safeLocalRedirect(w, r, redirectURL+"&msg=error", "/bot/admin/projects")
 					return
 				}
 				project := model.FindProjectByKitsuID(db, projectID)
@@ -628,8 +620,7 @@ func AdminProjectsHandler(db *gorm.DB, fallbackGuildID, botToken string) http.Ha
 					http.Redirect(w, r, withLang("/bot/admin/projects", r)+"&msg=saved", http.StatusSeeOther)
 					return
 				}
-				// codeql[go/unvalidated-url-redirection]
-				http.Redirect(w, r, redirectURL+"&msg=error", http.StatusSeeOther)
+				safeLocalRedirect(w, r, redirectURL+"&msg=error", "/bot/admin/projects")
 				return
 			}
 			if action == "remove_connection" {
@@ -646,20 +637,17 @@ func AdminProjectsHandler(db *gorm.DB, fallbackGuildID, botToken string) http.Ha
 						return
 					}
 				}
-				// codeql[go/unvalidated-url-redirection]
-				http.Redirect(w, r, redirectURL+"&msg=error", http.StatusSeeOther)
+				safeLocalRedirect(w, r, redirectURL+"&msg=error", "/bot/admin/projects")
 				return
 			}
 			guildID := strings.TrimSpace(r.FormValue("guild_id"))
 			if projectID != "" {
 				if err := model.UpdateProjectGuildID(db, projectID, guildID); err == nil {
-					// codeql[go/unvalidated-url-redirection]
-					http.Redirect(w, r, redirectURL+"&msg=saved", http.StatusSeeOther)
+					safeLocalRedirect(w, r, redirectURL+"&msg=saved", "/bot/admin/projects")
 					return
 				}
 			}
-			// codeql[go/unvalidated-url-redirection]
-			http.Redirect(w, r, redirectURL+"&msg=error", http.StatusSeeOther)
+			safeLocalRedirect(w, r, redirectURL+"&msg=error", "/bot/admin/projects")
 			return
 		}
 
@@ -1828,8 +1816,7 @@ func UsersHandler(db *gorm.DB, kitsuHostname string) http.HandlerFunc {
 			if projectID := strings.TrimSpace(r.URL.Query().Get("project")); projectID != "" {
 				if model.FindProjectByKitsuID(db, projectID) != nil {
 					target := withLang("/bot/admin/projects?project="+url.QueryEscape(projectID)+"&tab=users", r)
-					// codeql[go/unvalidated-url-redirection]
-					http.Redirect(w, r, target, http.StatusSeeOther)
+					safeLocalRedirect(w, r, target, "/bot/admin/users")
 					return
 				}
 			}
@@ -1845,14 +1832,12 @@ func UsersHandler(db *gorm.DB, kitsuHostname string) http.HandlerFunc {
 						db.Model(&model.UserMap{}).Where("id = ?", unlinkID).Update("discord_guild_id", "")
 						writeAdminMutationAudit(db, r, "unlink_global_user", "", "", "", strconv.FormatUint(uint64(unlinkID), 10), true, "")
 					}
-					// codeql[go/unvalidated-url-redirection]
-					http.Redirect(w, r, globalUserLinkingURL(r, userLinkingGuildForRedirect(db, r), "saved"), http.StatusSeeOther)
+					safeLocalRedirect(w, r, globalUserLinkingURL(r, userLinkingGuildForRedirect(db, r), "saved"), "/bot/admin/users")
 					return
 				}
 				redirect := saveGlobalUserLinks(db, r)
 				writeAdminMutationAudit(db, r, "save_global_links", "", "", "", "", true, "")
-				// codeql[go/unvalidated-url-redirection]
-				http.Redirect(w, r, redirect, http.StatusSeeOther)
+				safeLocalRedirect(w, r, redirect, "/bot/admin/users")
 				return
 			}
 			id := parseUint(r.FormValue("user_id"))
@@ -1891,8 +1876,7 @@ func UsersHandler(db *gorm.DB, kitsuHostname string) http.HandlerFunc {
 			if redirectURL == "" {
 				redirectURL = withLang("/bot/admin/users?msg=error", r)
 			}
-			// codeql[go/unvalidated-url-redirection]
-			http.Redirect(w, r, redirectURL, http.StatusSeeOther)
+			safeLocalRedirect(w, r, redirectURL, "/bot/admin/users")
 			return
 		}
 		if r.Method == http.MethodGet && r.URL.Query().Get("legacy") != "1" && r.URL.Query().Get("project") == "" {
@@ -2135,19 +2119,16 @@ func DriveHandler(db *gorm.DB) http.HandlerFunc {
 		}
 		if err := model.SetProjectStorageURL(db, projectID, storageURL); err != nil {
 			target := withLang("/bot/admin/projects?project="+url.QueryEscape(projectID)+"&tab=storage-settings&drive_error=save", r)
-			// codeql[go/unvalidated-url-redirection]
-			http.Redirect(w, r, target, http.StatusSeeOther)
+			safeLocalRedirect(w, r, target, "/bot/admin/projects")
 			return
 		}
 		if model.GetProjectStorageURL(db, projectID) != storageURL {
 			target := withLang("/bot/admin/projects?project="+url.QueryEscape(projectID)+"&tab=storage-settings&drive_error=readback", r)
-			// codeql[go/unvalidated-url-redirection]
-			http.Redirect(w, r, target, http.StatusSeeOther)
+			safeLocalRedirect(w, r, target, "/bot/admin/projects")
 			return
 		}
 		target := withLang("/bot/admin/projects?project="+url.QueryEscape(projectID)+"&tab=storage-settings&drive_saved=1", r)
-		// codeql[go/unvalidated-url-redirection]
-		http.Redirect(w, r, target, http.StatusSeeOther)
+		safeLocalRedirect(w, r, target, "/bot/admin/projects")
 		return
 	}
 }
