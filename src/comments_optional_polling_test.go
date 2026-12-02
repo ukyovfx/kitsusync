@@ -4,6 +4,7 @@ import (
 	"app/src/api/kitsu"
 	"app/src/utils/config"
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -33,11 +34,12 @@ func forumBKitsuMock(t *testing.T, tasksByProject map[string]string, commentStat
 		case path == "/api/data/task-status/":
 			_, _ = w.Write([]byte(`[{"id":"ts1","short_name":"WFA"}]`))
 		case path == "/api/data/entities/":
-			if pid := r.URL.Query().Get("project_id"); pid != "" {
-				_, _ = w.Write([]byte(`[{"id":"entity-1","entity_type_id":"et1","project_id":"` + pid + `"}]`))
-			} else {
-				_, _ = w.Write([]byte(`[{"id":"entity-1","entity_type_id":"et1","project_id":"p1"}]`))
+			pid := r.URL.Query().Get("project_id")
+			if pid == "" {
+				pid = "p1"
 			}
+			payload, _ := json.Marshal([]map[string]string{{"id": "entity-1", "entity_type_id": "et1", "project_id": pid}})
+			_, _ = w.Write(payload)
 		case path == "/api/data/entity-types/":
 			_, _ = w.Write([]byte(`[{"id":"et1"}]`))
 		case path == "/api/data/projects/", path == "/api/data/projects/open":
