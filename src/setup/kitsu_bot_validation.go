@@ -300,7 +300,7 @@ func botTokenGET(client *http.Client, endpoint, token string, target interface{}
 		read.ErrorClass = "invalid_endpoint"
 		return nil, read
 	}
-	// codeql[go/request-forgery] -- endpoint derives only from the operator-configured Kitsu base URL; scheme/host validated above.
+	// codeql[go/request-forgery]
 	req, err := http.NewRequest(http.MethodGet, endpoint, nil)
 	if err != nil {
 		read.ErrorClass = "request_creation_error"
@@ -308,7 +308,7 @@ func botTokenGET(client *http.Client, endpoint, token string, target interface{}
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Accept", "application/json")
-	// codeql[go/request-forgery] -- endpoint derives only from the operator-configured Kitsu base URL; scheme/host validated above.
+	// codeql[go/request-forgery]
 	resp, err := client.Do(req)
 	if err != nil {
 		read.ErrorClass = "network_error"

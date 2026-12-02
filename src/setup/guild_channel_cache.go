@@ -185,7 +185,7 @@ func RefreshDiscordChannelsHandler(discordSettings func() (botToken string)) htt
 		if !strings.HasPrefix(target, "/") || strings.HasPrefix(target, "//") || strings.HasPrefix(target, "/\\") {
 			target = "/bot/admin"
 		}
-		// codeql[go/unvalidated-url-redirection] -- final target re-validated to local paths above; external hosts cannot be reached.
+		// codeql[go/unvalidated-url-redirection]
 		http.Redirect(w, r, target, http.StatusSeeOther)
 	}
 }

@@ -124,7 +124,7 @@ func SecurityHeaders(next http.Handler) http.Handler {
 }
 
 func sessionCookie(r *http.Request, value string, maxAge int) *http.Cookie {
-	// codeql[go/cookie-secure-not-set] -- Secure is set from isHTTPSRequest(r) in sessionCookie; unconditional Secure would break plain-HTTP local operation.
+	// codeql[go/cookie-secure-not-set]
 	return &http.Cookie{
 		Name:     sessionCookieName,
 		Value:    value,
@@ -978,13 +978,13 @@ func loginHandlerWithPersist(kitsuHostname string, currentDisplay func() string,
 			if persist != nil {
 				persist(displayHostname, connection.RuntimeBaseURL, authority.APIBaseURL)
 			}
-			// codeql[go/cookie-secure-not-set] -- Secure is set from isHTTPSRequest(r) in sessionCookie; unconditional Secure would break plain-HTTP local operation.
+			// codeql[go/cookie-secure-not-set]
 			http.SetCookie(w, sessionCookie(r, token, int(sessionTTL.Seconds())))
 			redirectTarget := next
 			if !strings.HasPrefix(redirectTarget, "/") || strings.HasPrefix(redirectTarget, "//") || strings.HasPrefix(redirectTarget, "/\\") {
 				redirectTarget = "/bot/admin"
 			}
-			// codeql[go/unvalidated-url-redirection] -- final target re-validated to local paths above; external hosts cannot be reached.
+			// codeql[go/unvalidated-url-redirection]
 			http.Redirect(w, r, redirectTarget, http.StatusSeeOther)
 			return
 		}
@@ -1007,14 +1007,14 @@ func LogoutHandler() http.HandlerFunc {
 		}
 		if cookie, err := r.Cookie(sessionCookieName); err == nil {
 			if err := destroySession(cookie.Value); err != nil {
-				// codeql[go/cookie-secure-not-set] -- Secure is set from isHTTPSRequest(r) in sessionCookie; unconditional Secure would break plain-HTTP local operation.
+				// codeql[go/cookie-secure-not-set]
 				http.SetCookie(w, sessionCookie(r, "", -1))
 				slog.Warn("admin session revocation failed", "error_class", classifySessionPersistenceError(err))
 				http.Error(w, "logout could not revoke the session", http.StatusInternalServerError)
 				return
 			}
 		}
-		// codeql[go/cookie-secure-not-set] -- Secure is set from isHTTPSRequest(r) in sessionCookie; unconditional Secure would break plain-HTTP local operation.
+		// codeql[go/cookie-secure-not-set]
 		http.SetCookie(w, sessionCookie(r, "", -1))
 		http.Redirect(w, r, withLang("/bot/login", r), http.StatusSeeOther)
 	}
