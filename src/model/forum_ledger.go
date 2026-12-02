@@ -47,6 +47,12 @@ const (
 	ForumMaxAttempts = 20
 
 	forumTitleMaxRunes = 100
+
+	// SettingForumProductionLastPollPrefix is the settings key prefix storing
+	// the UTC RFC3339Nano timestamp of each production's latest successful forum
+	// poll. Rows whose LastSeenAt is older than this timestamp were not seen in
+	// that fetch and are treated as vanished for digest purposes.
+	SettingForumProductionLastPollPrefix = "forum_production_last_poll_at:"
 )
 
 // ErrForumOutboxDuplicate reports that a dedupe_key already exists.
@@ -787,16 +793,80 @@ func MarkForumFlapWarned(db *gorm.DB, taskID string, episode time.Time) error {
 	}).Create(&row).Error
 }
 
-// ForumTasksWithPosts lists the ledger rows that have a thread, optionally for
-// one production.
+// SaveForumProductionLastPollAt records the timestamp of the latest successful
+// forum poll for a production. ForumTask rows whose LastSeenAt is older than
+// this timestamp were absent from that fetch and are excluded from digests
+// without deleting their ledger rows or threads.
+func SaveForumProductionLastPollAt(db *gorm.DB, projectID string, at time.Time) error {
+	projectID = strings.TrimSpace(projectID)
+	if db == nil || projectID == "" || at.IsZero() {
+		return nil
+	}
+	if !db.Migrator().HasTable(&Setting{}) {
+		return nil
+	}
+	return SetSettingWithError(db, SettingForumProductionLastPollPrefix+projectID, at.UTC().Format(time.RFC3339Nano))
+}
+
+// LoadForumProductionLastPollAt returns the timestamp of the latest successful
+// forum poll for a production, or (zero, false, nil) when none has been
+// recorded yet.
+func LoadForumProductionLastPollAt(db *gorm.DB, projectID string) (time.Time, bool, error) {
+	projectID = strings.TrimSpace(projectID)
+	if db == nil || projectID == "" {
+		return time.Time{}, false, nil
+	}
+	if !db.Migrator().HasTable(&Setting{}) {
+		return time.Time{}, false, nil
+	}
+	var s Setting
+	err := db.Where("key = ?", SettingForumProductionLastPollPrefix+projectID).First(&s).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return time.Time{}, false, nil
+	}
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	raw := strings.TrimSpace(s.Value)
+	if raw == "" {
+		return time.Time{}, false, nil
+	}
+	parsed, err := time.Parse(time.RFC3339Nano, raw)
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	return parsed.UTC(), true, nil
+}
+
+// ForumTasksWithPosts lists the active ledger rows that have a thread,
+// optionally for one production. When a production has a recorded successful
+// poll timestamp, rows whose LastSeenAt is older than that timestamp are
+// excluded as vanished (deleted or moved in Kitsu) without deleting the rows or
+// their threads.
 func ForumTasksWithPosts(db *gorm.DB, projectID string) ([]ForumTask, error) {
 	var rows []ForumTask
 	query := db.Where("thread_id <> ''")
 	if projectID != "" {
 		query = query.Where("project_id = ?", projectID)
 	}
-	err := query.Order("task_id asc").Find(&rows).Error
-	return rows, err
+	if err := query.Order("task_id asc").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	if projectID == "" || len(rows) == 0 {
+		return rows, nil
+	}
+	lastPollAt, ok, err := LoadForumProductionLastPollAt(db, projectID)
+	if err != nil || !ok {
+		return rows, err
+	}
+	active := make([]ForumTask, 0, len(rows))
+	for _, row := range rows {
+		if row.LastSeenAt.UTC().Before(lastPollAt) {
+			continue
+		}
+		active = append(active, row)
+	}
+	return active, nil
 }
 
 // ForumDMChannelID returns the cached DM channel of a recipient.

@@ -94,6 +94,7 @@ func MakeKitsuResponseContext(ctx context.Context, conf config.Config) (notifiab
 		tasks.Each = append(tasks.Each, result.tasks...)
 	}
 	if len(projects.Each) > 0 && len(failedProjects) == len(projects.Each) {
+		lastPollFailedProjects = failedProjects
 		return nil, nil, fmt.Errorf("fetch tasks: all %d projects failed", len(projects.Each))
 	}
 	lastPollFailedProjects = failedProjects
@@ -134,8 +135,16 @@ func MakeKitsuResponseContext(ctx context.Context, conf config.Config) (notifiab
 		entities.Each = append(entities.Each, res.entities...)
 	}
 	if len(entityProjects) > 0 && entityFailCount == len(entityProjects) {
+		lastPollFailedProjects = failedProjects
 		return nil, nil, fmt.Errorf("fetch entities: all %d projects failed", len(entityProjects))
 	}
+	succeededProjects := make(map[string]struct{}, len(projects.Each))
+	for _, p := range projects.Each {
+		if _, failed := failedProjects[p.ID]; !failed {
+			succeededProjects[p.ID] = struct{}{}
+		}
+	}
+	lastPollSucceededProjects = succeededProjects
 	if conf.Log {
 		slog.Info("Got entities: " + strconv.Itoa(len(entities.Each)))
 	}
@@ -471,7 +480,11 @@ func runForumPoll(data []kitsu.MessagePayload, taskStatuses []kitsu.TaskStatus, 
 	if db == nil || conf.SilentUpdateDB {
 		return
 	}
-	poller := forum.Poller{DB: db, RenderCard: forumCardRenderer(conf, db)}
+	poller := forum.Poller{
+		DB:                 db,
+		RenderCard:         forumCardRenderer(conf, db),
+		FetchedProductions: lastPollSucceededProjects,
+	}
 	// The determination model (redesign core v2): the studio status policies
 	// are reconciled against the live Kitsu status list first, so this poll
 	// classifies with fresh names. Reuse the statuses already fetched by
@@ -767,10 +780,15 @@ func redactExpiredNotificationPayloads(conf config.Config, db *gorm.DB, now time
 // single-flight (pollMu), so no additional synchronization is required.
 var lastPollProductionTaskCounts map[string]int
 
-// lastPollFailedProjects lists the projects whose task read failed in the last
-// poll. Their zero count is a fetch failure, not a stall, so the liveness
-// monitor skips them.
+// lastPollFailedProjects lists the projects whose task or entity read failed in
+// the last poll. Their absence is a fetch failure, not a zero-task stall, so
+// runOnePollContext tracks their consecutive failure streak separately.
 var lastPollFailedProjects map[string]struct{}
+
+// lastPollSucceededProjects lists the projects whose tasks and entities were
+// both read successfully in the last poll. Only these productions advance their
+// last-successful-poll timestamp for vanished-task detection.
+var lastPollSucceededProjects map[string]struct{}
 
 // kitsuPersonIdentity is the name/email fallback identity of one Kitsu person.
 type kitsuPersonIdentity struct {
@@ -996,6 +1014,10 @@ func loadTaskComments(ctx context.Context, task kitsu.Task, previous, next map[s
 // open production is reported as stalled to the operations channel.
 const pollStallThreshold = 3
 
+// sendOpsWebhookMessage sends an operations-channel webhook message. It is a
+// variable so tests can observe deliveries without hitting Discord.
+var sendOpsWebhookMessage = discord.SendMessage
+
 // notifyProductionStall sends the one-shot stall notice for a production to
 // the operations channel. It is best-effort; delivery failures are logged.
 func notifyProductionStall(conf config.Config, db *gorm.DB, project model.Project, zeroPolls int) {
@@ -1021,7 +1043,7 @@ func notifyProductionStall(conf config.Config, db *gorm.DB, project model.Projec
 			project.Name, project.KitsuProjectID, zeroPolls)
 	}
 	payload := discord.Payload{Content: "**" + title + "**\n" + body}
-	if res := discord.SendMessage(payload, opsWebhookURL, "", ""); res.MessageID == "" {
+	if res := sendOpsWebhookMessage(payload, opsWebhookURL, "", ""); res.MessageID == "" {
 		slog.Warn("Production stall notice could not be delivered to the operations channel",
 			"error_class", "production_stall_notify_failed",
 			"productionID", project.KitsuProjectID,
@@ -1031,6 +1053,45 @@ func notifyProductionStall(conf config.Config, db *gorm.DB, project model.Projec
 			"productionID", project.KitsuProjectID,
 			"productionName", project.Name,
 			"consecutiveZeroPolls", zeroPolls)
+	}
+}
+
+// notifyProductionFetchFailure sends the one-shot fetch-failure notice for a
+// production to the operations channel using the same threshold and delivery
+// path as notifyProductionStall.
+func notifyProductionFetchFailure(conf config.Config, db *gorm.DB, project model.Project, consecutiveFailures int) {
+	_, _, opsWebhookURL := getDiscordSettings(db, conf)
+	if opsWebhookURL == "" {
+		slog.Warn("Open production task fetch keeps failing but no operations channel is configured",
+			"error_class", "production_fetch_failure_no_ops_channel",
+			"productionID", project.KitsuProjectID,
+			"productionName", project.Name,
+			"consecutiveFetchFailures", consecutiveFailures)
+		return
+	}
+	lang := "ja"
+	if project.Language == "en" {
+		lang = "en"
+	}
+	title := "KitsuSync 死活監視: タスクの取得に失敗しています"
+	body := fmt.Sprintf("Production「%s」(%s) のタスク取得が %d 回連続で失敗しています。Kitsu 側の権限・疎通を確認してください。",
+		project.Name, project.KitsuProjectID, consecutiveFailures)
+	if lang == "en" {
+		title = "KitsuSync liveness: production fetch failing"
+		body = fmt.Sprintf("Production %q (%s) failed to fetch tasks %d consecutive times. Check Kitsu permissions and connectivity.",
+			project.Name, project.KitsuProjectID, consecutiveFailures)
+	}
+	payload := discord.Payload{Content: "**" + title + "**\n" + body}
+	if res := sendOpsWebhookMessage(payload, opsWebhookURL, "", ""); res.MessageID == "" {
+		slog.Warn("Production fetch-failure notice could not be delivered to the operations channel",
+			"error_class", "production_fetch_failure_notify_failed",
+			"productionID", project.KitsuProjectID,
+			"category", res.FailureCategory)
+	} else {
+		slog.Warn("Open production task fetch failed repeatedly", "error_class", "production_fetch_failure_detected",
+			"productionID", project.KitsuProjectID,
+			"productionName", project.Name,
+			"consecutiveFetchFailures", consecutiveFailures)
 	}
 }
 
@@ -1054,6 +1115,7 @@ func runOnePollContext(ctx context.Context, conf config.Config, db *gorm.DB) {
 
 	// Poll Kitsu with runtime credentials from DB/env/conf priority.
 	lastPollTaskStatuses = nil
+	lastPollFailedProjects = nil
 	pollCtx := ctx
 	if db != nil {
 		registered := make(map[string]struct{})
@@ -1068,6 +1130,14 @@ func runOnePollContext(ctx context.Context, conf config.Config, db *gorm.DB) {
 	if err != nil {
 		setup.Stats.RecordPollError(err.Error())
 		slog.Error("Kitsu poll failed", "error_class", "kitsu_fetch_failed", "err", err)
+		if db != nil {
+			for _, project := range model.ListProjects(db) {
+				if project.KitsuProjectID == "" || project.ValidationOnly {
+					continue
+				}
+				recordProductionFetchFailureIfFailed(conf, db, project)
+			}
+		}
 		return
 	}
 	if conf.Log {
@@ -1086,7 +1156,7 @@ func runOnePollContext(ctx context.Context, conf config.Config, db *gorm.DB) {
 			if project.KitsuProjectID == "" || project.ValidationOnly {
 				continue
 			}
-			if _, failed := lastPollFailedProjects[project.KitsuProjectID]; failed {
+			if recordProductionFetchFailureIfFailed(conf, db, project) {
 				continue
 			}
 			visible := lastPollProductionTaskCounts[project.KitsuProjectID]
@@ -1097,6 +1167,20 @@ func runOnePollContext(ctx context.Context, conf config.Config, db *gorm.DB) {
 		}
 	}
 	setup.Stats.RecordPollWithDuration(taskCount, time.Since(started))
+}
+
+// recordProductionFetchFailureIfFailed records a fetch failure and sends the
+// one-shot ops alert if project failed in the current poll. It returns true
+// when project was in lastPollFailedProjects.
+func recordProductionFetchFailureIfFailed(conf config.Config, db *gorm.DB, project model.Project) bool {
+	if _, failed := lastPollFailedProjects[project.KitsuProjectID]; !failed {
+		return false
+	}
+	setup.Stats.RecordProductionFetchFailure(project.KitsuProjectID)
+	if setup.Stats.TakeFetchFailureNotification(project.KitsuProjectID) {
+		notifyProductionFetchFailure(conf, db, project, pollStallThreshold)
+	}
+	return true
 }
 
 func configureSQLite(db *gorm.DB) (*sql.DB, error) {

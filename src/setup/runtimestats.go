@@ -88,15 +88,19 @@ func (s *RuntimeStats) RecordAPIObservationBatch(observations map[string]APIObse
 // TaskCount is the raw number of tasks the bot observed for the production in
 // the most recent successful poll, before any age filtering.
 type ProductionPollStat struct {
-	LastSuccessAt time.Time
-	TaskCount     int
-	ZeroStreak    int
-	StallNotified bool
+	LastSuccessAt        time.Time
+	TaskCount            int
+	ZeroStreak           int
+	StallNotified        bool
+	FetchFailureStreak   int
+	FetchFailureNotified bool
 }
 
 // RecordProductionPoll updates per-production polling visibility after one
 // successful poll cycle. A zero count advances the consecutive-zero streak;
 // a non-zero count clears both the streak and any prior stall notification.
+// Any successful fetch clears the consecutive fetch-failure streak and re-arms
+// its alert.
 func (s *RuntimeStats) RecordProductionPoll(productionID string, taskCount int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -110,12 +114,30 @@ func (s *RuntimeStats) RecordProductionPoll(productionID string, taskCount int) 
 	}
 	stat.LastSuccessAt = time.Now()
 	stat.TaskCount = taskCount
+	stat.FetchFailureStreak = 0
+	stat.FetchFailureNotified = false
 	if taskCount > 0 {
 		stat.ZeroStreak = 0
 		stat.StallNotified = false
 	} else {
 		stat.ZeroStreak++
 	}
+}
+
+// RecordProductionFetchFailure records a per-production Kitsu fetch failure
+// (tasks or entities) without modifying the last successful visibility snapshot.
+func (s *RuntimeStats) RecordProductionFetchFailure(productionID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.productionPolls == nil {
+		s.productionPolls = make(map[string]*ProductionPollStat)
+	}
+	stat, ok := s.productionPolls[productionID]
+	if !ok {
+		stat = &ProductionPollStat{}
+		s.productionPolls[productionID] = stat
+	}
+	stat.FetchFailureStreak++
 }
 
 // TakeStallNotification reports — exactly once per stall episode — whether a
@@ -130,6 +152,24 @@ func (s *RuntimeStats) TakeStallNotification(productionID string) bool {
 	}
 	if stat.ZeroStreak >= 3 && !stat.StallNotified {
 		stat.StallNotified = true
+		return true
+	}
+	return false
+}
+
+// TakeFetchFailureNotification reports — exactly once per failure episode —
+// whether a production has failed to fetch three consecutive times (the same
+// threshold as TakeStallNotification). The flag clears only after a successful
+// fetch via RecordProductionPoll.
+func (s *RuntimeStats) TakeFetchFailureNotification(productionID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stat, ok := s.productionPolls[productionID]
+	if !ok {
+		return false
+	}
+	if stat.FetchFailureStreak >= 3 && !stat.FetchFailureNotified {
+		stat.FetchFailureNotified = true
 		return true
 	}
 	return false
@@ -280,16 +320,16 @@ func (s *RuntimeStats) Snapshot() RuntimeSnapshot {
 		observations[service] = append([]APIObservation(nil), items...)
 	}
 	return RuntimeSnapshot{
-		StartTime:         s.StartTime,
-		PollCount:         s.PollCount,
-		LastPollTime:      s.LastPollTime,
-		LastPollTaskCount: s.LastPollTaskCount,
-		LastPollDuration:  s.LastPollDuration,
-		LastPollErr:       s.LastPollErr,
-		SendSuccessTotal:  s.SendSuccessTotal,
-		SendFailureTotal:  s.SendFailureTotal,
-		LastSendTime:      s.LastSendTime,
+		StartTime:           s.StartTime,
+		PollCount:           s.PollCount,
+		LastPollTime:        s.LastPollTime,
+		LastPollTaskCount:   s.LastPollTaskCount,
+		LastPollDuration:    s.LastPollDuration,
+		LastPollErr:         s.LastPollErr,
+		SendSuccessTotal:    s.SendSuccessTotal,
+		SendFailureTotal:    s.SendFailureTotal,
+		LastSendTime:        s.LastSendTime,
 		LastSendSuccessTime: s.LastSendSuccessTime,
-		APIObservations:   observations,
+		APIObservations:     observations,
 	}
 }

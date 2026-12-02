@@ -434,6 +434,11 @@ func deleteProductionForumLedger(tx *gorm.DB, productionID string) error {
 			return err
 		}
 	}
+	if tx.Migrator().HasTable(&Setting{}) {
+		if err := tx.Where("key = ?", SettingForumProductionLastPollPrefix+productionID).Delete(&Setting{}).Error; err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

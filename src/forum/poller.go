@@ -34,6 +34,12 @@ type Poller struct {
 	// Policies is the studio status classification; nil loads it from the DB
 	// on first use.
 	Policies map[string]model.StudioStatusPolicy
+	// FetchedProductions, when non-nil, lists the Kitsu production IDs whose
+	// fetch succeeded in this poll cycle (including productions that returned
+	// zero tasks). Only productions in this set advance their last-poll
+	// timestamp; failed productions keep their previous timestamp so nothing is
+	// mistakenly treated as vanished.
+	FetchedProductions map[string]struct{}
 }
 
 // policies returns the studio status policies, loading them once.
@@ -57,7 +63,7 @@ func (p Poller) PollProjects(payloads []kitsu.MessagePayload) (PollResult, error
 	}
 	now := time.Now().UTC()
 	if p.Now != nil {
-		now = p.Now()
+		now = p.Now().UTC()
 	}
 	byProduction := map[string][]kitsu.MessagePayload{}
 	for _, payload := range payloads {
@@ -66,7 +72,13 @@ func (p Poller) PollProjects(payloads []kitsu.MessagePayload) (PollResult, error
 		}
 		byProduction[payload.Project.ID] = append(byProduction[payload.Project.ID], payload)
 	}
+	for productionID := range p.FetchedProductions {
+		if _, exists := byProduction[productionID]; !exists {
+			byProduction[productionID] = nil
+		}
+	}
 	updateBatch := &TaskUpdateBatch{}
+	var polledProductions []string
 	for productionID, items := range byProduction {
 		settings, ok, err := model.LoadProductionForumSettings(p.DB, productionID)
 		if err != nil {
@@ -80,6 +92,7 @@ func (p Poller) PollProjects(payloads []kitsu.MessagePayload) (PollResult, error
 			// not be acted on; the old poller skipped them.
 			continue
 		}
+		polledProductions = append(polledProductions, productionID)
 		routed := make(map[string]struct{}, len(settings.Routes))
 		result.Productions++
 		planner := Planner{DB: p.DB, Production: productionID, Settings: settings, Policies: p.policies(), Now: now, UpdateBatch: updateBatch}
@@ -148,6 +161,16 @@ func (p Poller) PollProjects(payloads []kitsu.MessagePayload) (PollResult, error
 	}
 	if err := updateBatch.Flush(p.DB); err != nil {
 		return result, err
+	}
+	for _, productionID := range polledProductions {
+		if p.FetchedProductions != nil {
+			if _, ok := p.FetchedProductions[productionID]; !ok {
+				continue
+			}
+		}
+		if err := model.SaveForumProductionLastPollAt(p.DB, productionID, now); err != nil {
+			return result, err
+		}
 	}
 	return result, nil
 }
