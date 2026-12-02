@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -128,5 +130,178 @@ func TestProductionFetchFailureAlertThresholdNoSpamAndReset(t *testing.T) {
 	runOnePollContext(context.Background(), conf, db)
 	if len(deliveries) != 2 {
 		t.Fatalf("expected 2nd alert after reset + 3 failures, got %d", len(deliveries))
+	}
+}
+
+func TestProductionFetchFailureAlertFiresWhenAllProductionsFail(t *testing.T) {
+	cases := []struct {
+		name           string
+		failEntities   bool
+		wantStreak     int
+		wantAlertCount int
+	}{
+		{name: "tasks_all_failed", failEntities: false, wantStreak: 3, wantAlertCount: 1},
+		{name: "entities_all_failed", failEntities: true, wantStreak: 3, wantAlertCount: 1},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("KITSUSYNC_DISABLE_POLL", "")
+			t.Setenv("DISCORD_WEBHOOK_URL", "")
+
+			db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			sqlDB, err := db.DB()
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = sqlDB.Close() })
+			if err := db.AutoMigrate(&model.Project{}, &model.Setting{}); err != nil {
+				t.Fatal(err)
+			}
+			if err := model.CreateProject(db, "p1", "Solo Prod", "", "guild-1", "", "ja"); err != nil {
+				t.Fatal(err)
+			}
+
+			oldStats := setup.Stats
+			setup.Stats = &setup.RuntimeStats{}
+			t.Cleanup(func() { setup.Stats = oldStats })
+
+			oldFailed := lastPollFailedProjects
+			oldCounts := lastPollProductionTaskCounts
+			oldStatuses := lastPollTaskStatuses
+			oldSend := sendOpsWebhookMessage
+			t.Cleanup(func() {
+				lastPollFailedProjects = oldFailed
+				lastPollProductionTaskCounts = oldCounts
+				lastPollTaskStatuses = oldStatuses
+				sendOpsWebhookMessage = oldSend
+			})
+
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch r.URL.Path {
+				case "/api/data/projects/open", "/api/data/projects/":
+					_, _ = w.Write([]byte(`[{"id":"p1","name":"Solo Prod"}]`))
+				case "/api/data/projects/p1/tasks":
+					if !tc.failEntities {
+						w.WriteHeader(http.StatusForbidden)
+						_, _ = w.Write([]byte(`{"message":"Forbidden"}`))
+						return
+					}
+					_, _ = w.Write([]byte(`[]`))
+				case "/api/data/task-status/":
+					_, _ = w.Write([]byte(`[{"id":"ts1","short_name":"WFA"}]`))
+				case "/api/data/entities/":
+					if tc.failEntities {
+						w.WriteHeader(http.StatusForbidden)
+						_, _ = w.Write([]byte(`{"message":"Forbidden"}`))
+						return
+					}
+					_, _ = w.Write([]byte(`[]`))
+				default:
+					t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			t.Cleanup(server.Close)
+			t.Setenv("KITSU_API_BASE_URL", server.URL+"/api/")
+			t.Setenv("KitsuJWTToken", "test-token")
+			configureMainTestOrigin(t, server.URL)
+
+			var deliveries []string
+			sendOpsWebhookMessage = func(payload discord.Payload, webhookURL, threadID, threadName string) discord.SendResult {
+				deliveries = append(deliveries, payload.Content)
+				return discord.SendResult{MessageID: "msg-1"}
+			}
+
+			var conf config.Config
+			conf.Threads = 1
+			conf.SilentUpdateDB = true
+			conf.Discord.WebhookURL = "https://discord.com/api/webhooks/123456789/ops-token"
+
+			// Polls 1 and 2: streak builds, no alert yet.
+			runOnePollContext(context.Background(), conf, db)
+			runOnePollContext(context.Background(), conf, db)
+			if len(deliveries) != 0 {
+				t.Fatalf("expected 0 alerts before threshold, got %d", len(deliveries))
+			}
+			if got := setup.Stats.ProductionPollStats()["p1"].FetchFailureStreak; got != 2 {
+				t.Fatalf("expected FetchFailureStreak=2, got %d", got)
+			}
+
+			// Poll 3: crosses threshold and sends one-shot ops alert.
+			runOnePollContext(context.Background(), conf, db)
+			if got := setup.Stats.ProductionPollStats()["p1"].FetchFailureStreak; got != tc.wantStreak {
+				t.Fatalf("expected FetchFailureStreak=%d, got %d", tc.wantStreak, got)
+			}
+			if len(deliveries) != tc.wantAlertCount {
+				t.Fatalf("expected %d alert at threshold, got %d", tc.wantAlertCount, len(deliveries))
+			}
+			if !strings.Contains(deliveries[0], "Solo Prod") || !strings.Contains(deliveries[0], "p1") {
+				t.Fatalf("alert content missing production identity: %q", deliveries[0])
+			}
+
+			// Poll 4: still failing, must not spam.
+			runOnePollContext(context.Background(), conf, db)
+			if len(deliveries) != tc.wantAlertCount {
+				t.Fatalf("expected no duplicate alert on 4th failure, got %d", len(deliveries))
+			}
+		})
+	}
+}
+
+func TestRunOnePollContextResetsFailedProjectsBeforePreProjectError(t *testing.T) {
+	t.Setenv("KITSUSYNC_DISABLE_POLL", "")
+	t.Setenv("DISCORD_WEBHOOK_URL", "")
+
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	if err := db.AutoMigrate(&model.Project{}, &model.Setting{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.CreateProject(db, "p1", "Solo Prod", "", "guild-1", "", "ja"); err != nil {
+		t.Fatal(err)
+	}
+
+	oldStats := setup.Stats
+	setup.Stats = &setup.RuntimeStats{}
+	t.Cleanup(func() { setup.Stats = oldStats })
+
+	oldFailed := lastPollFailedProjects
+	oldStatuses := lastPollTaskStatuses
+	t.Cleanup(func() {
+		lastPollFailedProjects = oldFailed
+		lastPollTaskStatuses = oldStatuses
+	})
+
+	// Simulate a stale failed-project set from an earlier poll.
+	lastPollFailedProjects = map[string]struct{}{"p1": {}}
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"message":"upstream down"}`))
+	}))
+	t.Cleanup(server.Close)
+	t.Setenv("KITSU_API_BASE_URL", server.URL+"/api/")
+	t.Setenv("KitsuJWTToken", "test-token")
+	configureMainTestOrigin(t, server.URL)
+
+	var conf config.Config
+	conf.Threads = 1
+	conf.SilentUpdateDB = true
+
+	runOnePollContext(context.Background(), conf, db)
+	if got := setup.Stats.ProductionPollStats()["p1"].FetchFailureStreak; got != 0 {
+		t.Fatalf("expected FetchFailureStreak=0 after pre-project error, got %d", got)
 	}
 }

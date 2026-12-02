@@ -94,6 +94,7 @@ func MakeKitsuResponseContext(ctx context.Context, conf config.Config) (notifiab
 		tasks.Each = append(tasks.Each, result.tasks...)
 	}
 	if len(projects.Each) > 0 && len(failedProjects) == len(projects.Each) {
+		lastPollFailedProjects = failedProjects
 		return nil, nil, fmt.Errorf("fetch tasks: all %d projects failed", len(projects.Each))
 	}
 	lastPollFailedProjects = failedProjects
@@ -134,6 +135,7 @@ func MakeKitsuResponseContext(ctx context.Context, conf config.Config) (notifiab
 		entities.Each = append(entities.Each, res.entities...)
 	}
 	if len(entityProjects) > 0 && entityFailCount == len(entityProjects) {
+		lastPollFailedProjects = failedProjects
 		return nil, nil, fmt.Errorf("fetch entities: all %d projects failed", len(entityProjects))
 	}
 	succeededProjects := make(map[string]struct{}, len(projects.Each))
@@ -1113,6 +1115,7 @@ func runOnePollContext(ctx context.Context, conf config.Config, db *gorm.DB) {
 
 	// Poll Kitsu with runtime credentials from DB/env/conf priority.
 	lastPollTaskStatuses = nil
+	lastPollFailedProjects = nil
 	pollCtx := ctx
 	if db != nil {
 		registered := make(map[string]struct{})
@@ -1127,6 +1130,14 @@ func runOnePollContext(ctx context.Context, conf config.Config, db *gorm.DB) {
 	if err != nil {
 		setup.Stats.RecordPollError(err.Error())
 		slog.Error("Kitsu poll failed", "error_class", "kitsu_fetch_failed", "err", err)
+		if db != nil {
+			for _, project := range model.ListProjects(db) {
+				if project.KitsuProjectID == "" || project.ValidationOnly {
+					continue
+				}
+				recordProductionFetchFailureIfFailed(conf, db, project)
+			}
+		}
 		return
 	}
 	if conf.Log {
@@ -1145,11 +1156,7 @@ func runOnePollContext(ctx context.Context, conf config.Config, db *gorm.DB) {
 			if project.KitsuProjectID == "" || project.ValidationOnly {
 				continue
 			}
-			if _, failed := lastPollFailedProjects[project.KitsuProjectID]; failed {
-				setup.Stats.RecordProductionFetchFailure(project.KitsuProjectID)
-				if setup.Stats.TakeFetchFailureNotification(project.KitsuProjectID) {
-					notifyProductionFetchFailure(conf, db, project, pollStallThreshold)
-				}
+			if recordProductionFetchFailureIfFailed(conf, db, project) {
 				continue
 			}
 			visible := lastPollProductionTaskCounts[project.KitsuProjectID]
@@ -1160,6 +1167,20 @@ func runOnePollContext(ctx context.Context, conf config.Config, db *gorm.DB) {
 		}
 	}
 	setup.Stats.RecordPollWithDuration(taskCount, time.Since(started))
+}
+
+// recordProductionFetchFailureIfFailed records a fetch failure and sends the
+// one-shot ops alert if project failed in the current poll. It returns true
+// when project was in lastPollFailedProjects.
+func recordProductionFetchFailureIfFailed(conf config.Config, db *gorm.DB, project model.Project) bool {
+	if _, failed := lastPollFailedProjects[project.KitsuProjectID]; !failed {
+		return false
+	}
+	setup.Stats.RecordProductionFetchFailure(project.KitsuProjectID)
+	if setup.Stats.TakeFetchFailureNotification(project.KitsuProjectID) {
+		notifyProductionFetchFailure(conf, db, project, pollStallThreshold)
+	}
+	return true
 }
 
 func configureSQLite(db *gorm.DB) (*sql.DB, error) {
