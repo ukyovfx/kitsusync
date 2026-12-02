@@ -191,3 +191,52 @@ func TestClaimForumOutboxSkipsBlockedHeadOfLine(t *testing.T) {
 		t.Fatalf("claimed id = %d, want the normal row %d", claimed.ID, normalID)
 	}
 }
+
+func TestForumTasksWithPostsExcludesStaleAfterLastPollAt(t *testing.T) {
+	db := newForumLedgerTestDB(t)
+	if err := db.AutoMigrate(&Setting{}); err != nil {
+		t.Fatal(err)
+	}
+	t1 := time.Date(2026, 11, 15, 9, 0, 0, 0, time.UTC)
+	t2 := t1.Add(10 * time.Minute)
+	thread1 := "th-1"
+	thread2 := "th-2"
+	for _, row := range []ForumTask{
+		{TaskID: "seen", ProjectID: "p1", TaskTypeID: "tt1", ThreadID: &thread1, LastSeenAt: t2},
+		{TaskID: "stale", ProjectID: "p1", TaskTypeID: "tt1", ThreadID: &thread2, LastSeenAt: t1},
+	} {
+		if err := db.Create(&row).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Before any successful poll timestamp is recorded, both tasks are returned.
+	rows, err := ForumTasksWithPosts(db, "p1")
+	if err != nil {
+		t.Fatalf("ForumTasksWithPosts before poll timestamp: %v", err)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("expected 2 rows before poll timestamp, got %d", len(rows))
+	}
+
+	// After recording lastPollAt = t2, only "seen" (LastSeenAt >= t2) is returned.
+	if err := SaveForumProductionLastPollAt(db, "p1", t2); err != nil {
+		t.Fatalf("SaveForumProductionLastPollAt: %v", err)
+	}
+	rows, err = ForumTasksWithPosts(db, "p1")
+	if err != nil {
+		t.Fatalf("ForumTasksWithPosts after poll timestamp: %v", err)
+	}
+	if len(rows) != 1 || rows[0].TaskID != "seen" {
+		t.Fatalf("expected only seen task, got %#v", rows)
+	}
+
+	// Stale row itself is still in forum_tasks (not deleted).
+	staleRow, err := FindForumTaskWithError(db, "stale")
+	if err != nil {
+		t.Fatalf("expected stale row to stay in ledger: %v", err)
+	}
+	if staleRow.ThreadID == nil || *staleRow.ThreadID != thread2 {
+		t.Fatalf("expected stale row thread_id intact, got %v", staleRow.ThreadID)
+	}
+}

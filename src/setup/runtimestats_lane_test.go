@@ -36,4 +36,45 @@ func TestTakeStallNotificationUnknownProductionIsQuiet(t *testing.T) {
 	if stats.TakeStallNotification("never-polled") {
 		t.Fatal("unknown production reported a stall")
 	}
+	if stats.TakeFetchFailureNotification("never-polled") {
+		t.Fatal("unknown production reported a fetch failure")
+	}
+}
+
+func TestRecordProductionFetchFailureStreakAndReset(t *testing.T) {
+	stats := &RuntimeStats{}
+	stats.RecordProductionFetchFailure("p1")
+	stats.RecordProductionFetchFailure("p1")
+	if stats.TakeFetchFailureNotification("p1") {
+		t.Fatal("fetch failure notification fired before three consecutive failures")
+	}
+	stats.RecordProductionFetchFailure("p1")
+	if !stats.TakeFetchFailureNotification("p1") {
+		t.Fatal("fetch failure notification did not fire after three consecutive failures")
+	}
+	if stats.TakeFetchFailureNotification("p1") {
+		t.Fatal("fetch failure notification fired twice for the same episode")
+	}
+	// Further failures in the same episode must not re-fire.
+	stats.RecordProductionFetchFailure("p1")
+	if stats.TakeFetchFailureNotification("p1") {
+		t.Fatal("fetch failure notification re-fired on fourth consecutive failure")
+	}
+	// A successful fetch (even with 0 tasks) resets the failure streak and re-arms.
+	stats.RecordProductionPoll("p1", 0)
+	snapshot := stats.ProductionPollStats()
+	stat, ok := snapshot["p1"]
+	if !ok || stat.FetchFailureStreak != 0 || stat.FetchFailureNotified {
+		t.Fatalf("expected fetch failure state reset after successful poll, got %+v ok=%v", stat, ok)
+	}
+	// After reset, three new consecutive failures fire again once.
+	stats.RecordProductionFetchFailure("p1")
+	stats.RecordProductionFetchFailure("p1")
+	if stats.TakeFetchFailureNotification("p1") {
+		t.Fatal("fetch failure notification fired before three failures after reset")
+	}
+	stats.RecordProductionFetchFailure("p1")
+	if !stats.TakeFetchFailureNotification("p1") {
+		t.Fatal("fetch failure notification did not re-fire after reset and three new failures")
+	}
 }
