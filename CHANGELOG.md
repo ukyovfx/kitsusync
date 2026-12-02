@@ -2,6 +2,58 @@
 
 All notable changes to this project should be recorded here.
 
+## 1.2.0
+
+### Added - seven UI languages and per-production notification language
+
+- The admin UI is available in Japanese, English, Korean, Simplified Chinese,
+  Traditional Chinese, French and Spanish, chosen from a pull-down in the
+  header. Discord notifications and the morning digest follow each
+  Production's language.
+- A Production's notification language can now be changed after setup, from
+  the notifications tab. Previously it could only be set in the connection
+  wizard.
+- Line-breaking rules are applied per language so labels and headings do not
+  break awkwardly.
+- Note: the Korean, Chinese, French and Spanish packs are AI translations,
+  verified mechanically for key and placeholder parity.
+
+### Added - kitsusync-ctl installer
+
+- `scripts/kitsusync-ctl.sh` provides install / update / uninstall / status
+  for the Compose route, with a dry-run mode, a data backup before update,
+  and printed rollback instructions.
+
+### Fixed - old tasks enter the forum baseline
+
+- Tasks older than the ignore window were only partially registered, so a
+  later update could fire a stale notification, and handoffs for
+  long-untouched downstream tasks were missed. Old tasks now run through the
+  full enrichment; only comment loading is skipped.
+
+### Fixed - handoff fallback when no assignee resolves
+
+- When a receiving task had assignees but none of them resolved to a linked
+  Discord account, the handoff was silently dropped. The configured
+  no-assignee handling now applies in that case as well.
+
+### Fixed - forum delivery failures are tracked
+
+- Forum delivery failures are recorded per Production and shown on the
+  legacy health view; forum Productions are excluded from the legacy
+  unresolved-delivery list.
+
+### Fixed - WFA signal cards trim publish notes
+
+- WFA signal cards no longer quote the machine-readable product table from
+  publish notes verbatim; the note text is normalized before it is shown.
+
+### Security - redirect and request validation hardened
+
+- Admin redirects now pass through a single validated local-redirect helper,
+  and the Kitsu bot-token check builds its request URL from validated
+  components instead of a raw string.
+
 ## 1.1.0
 
 ### Fixed - production strong delete now removes forum resources
