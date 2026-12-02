@@ -1927,6 +1927,29 @@ func currentProblemCard(lang string, r *http.Request, db *gorm.DB, items []pipel
 		forumURL := withLang("/bot/admin/forum?project="+url.QueryEscape(prob.ProductionID), r)
 		rows.WriteString(`<div class="current-problem-row"><span class="dot" aria-hidden="true"></span><div class="body">` + esc(detail) + `</div><a class="linkbtn" href="` + esc(forumURL) + `">` + esc(tr(lang, "diagnostics.forum_settings")) + `</a></div>`)
 	}
+	if ambiguous, err := model.ListAmbiguousStudioStatusPolicies(db); err == nil && len(ambiguous) > 0 {
+		names := make([]string, 0, len(ambiguous))
+		for _, p := range ambiguous {
+			name := strings.TrimSpace(p.StatusName)
+			if name == "" {
+				name = p.StatusID
+			}
+			names = append(names, name)
+		}
+		detail := trf(lang, "system.ambiguous_statuses_warning", len(ambiguous), strings.Join(names, tr(lang, "system.list_separator")))
+		statusURL := withLang("/bot/admin/bot/statuses", r)
+		rows.WriteString(`<div class="current-problem-row"><span class="dot" aria-hidden="true"></span><div class="body">` + esc(detail) + `</div><a class="linkbtn" href="` + esc(statusURL) + `">` + esc(tr(lang, "common.task_statuses")) + `</a></div>`)
+	}
+	if noRecipCount, err := model.CountNoRecipientDecisions(db, time.Now().UTC().Add(-24*time.Hour)); err == nil && noRecipCount > 0 {
+		detail := trf(lang, "system.no_recipient_drops_warning", noRecipCount)
+		auditURL := withLang("/bot/admin/audit", r)
+		rows.WriteString(`<div class="current-problem-row"><span class="dot" aria-hidden="true"></span><div class="body">` + esc(detail) + `</div><a class="linkbtn" href="` + esc(auditURL) + `">` + esc(tr(lang, "ia.review_audit_log")) + `</a></div>`)
+	}
+	if failedCreates, err := model.CountFailedForumThreadCreations(db); err == nil && failedCreates > 0 {
+		detail := trf(lang, "system.failed_thread_creations_warning", failedCreates)
+		projectsURL := withLang("/bot/admin/projects", r)
+		rows.WriteString(`<div class="current-problem-row"><span class="dot" aria-hidden="true"></span><div class="body">` + esc(detail) + `</div><a class="linkbtn" href="` + esc(projectsURL) + `">` + esc(tr(lang, "ia.review_productions")) + `</a></div>`)
+	}
 	if rows.Len() == 0 {
 		return ""
 	}

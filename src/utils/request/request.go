@@ -16,6 +16,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gookit/slog"
@@ -33,6 +34,40 @@ var verifiedOrigin = struct {
 
 // ConfigureVerifiedOrigin installs the authority already verified by setup.
 // Credential-bearing polling fails closed when its target leaves this origin.
+const responseSizeWarnPercent = 70
+
+var (
+	lastResponseBodyBytes        atomic.Int64
+	maxResponseBodyBytesRecorded atomic.Int64
+	responseSizeWarnMu           sync.RWMutex
+	responseSizeWarnHook         func(url string, bytes, limit int64)
+)
+
+// LastResponseBodyBytes returns the byte length of the most recent HTTP
+// response body read by DoWithError.
+func LastResponseBodyBytes() int64 {
+	return lastResponseBodyBytes.Load()
+}
+
+// MaxResponseBodyBytes returns the largest HTTP response body byte length
+// observed by DoWithError since process start.
+func MaxResponseBodyBytes() int64 {
+	return maxResponseBodyBytesRecorded.Load()
+}
+
+func recordResponseSize(n int64) {
+	lastResponseBodyBytes.Store(n)
+	for {
+		cur := maxResponseBodyBytesRecorded.Load()
+		if n <= cur {
+			return
+		}
+		if maxResponseBodyBytesRecorded.CompareAndSwap(cur, n) {
+			return
+		}
+	}
+}
+
 func ConfigureVerifiedOrigin(origin VerifiedOrigin) error {
 	u, err := url.Parse(strings.TrimSpace(origin.BaseURL))
 	if err != nil || u.Scheme == "" || u.Hostname() == "" || len(origin.PinnedIPs) == 0 {
@@ -293,6 +328,23 @@ func attemptOnce(ctx context.Context, token, method, url string, body *bytes.Buf
 			"limit", limit,
 			"url", redactURL(url))
 		return attemptResult{status: statusPermanent, err: fmt.Errorf("response too large (limit=%d bytes)", limit)}
+	}
+	bodySize := int64(len(respBody))
+	recordResponseSize(bodySize)
+	if limit > 0 && bodySize*100 > limit*responseSizeWarnPercent {
+		redacted := redactURL(url)
+		slog.Warn("request.Do: response size approaching limit",
+			"error_class", "response_size_high",
+			"bytes", bodySize,
+			"limit", limit,
+			"percent", bodySize*100/limit,
+			"url", redacted)
+		responseSizeWarnMu.RLock()
+		hook := responseSizeWarnHook
+		responseSizeWarnMu.RUnlock()
+		if hook != nil {
+			hook(redacted, bodySize, limit)
+		}
 	}
 
 	if os.Getenv("Debug") == "true" {

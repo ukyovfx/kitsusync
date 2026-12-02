@@ -716,6 +716,10 @@ func TestExecutorCancelsSignalWithoutRecipients(t *testing.T) {
 	if got.Note != "no_recipient" {
 		t.Errorf("note = %q, want no_recipient", got.Note)
 	}
+	var decision model.NotificationDecision
+	if err := db.Where("task_id = ? AND outcome = ? AND suppress_reason = ?", "task-1", model.DecisionOutcomeSuppressed, "no_recipient").First(&decision).Error; err != nil {
+		t.Fatalf("expected suppressed/no_recipient decision row: %v", err)
+	}
 }
 
 // TestExecutorResolvesReviewersOncePerProductionAndTaskType: signals of the

@@ -2,6 +2,7 @@ package model
 
 import (
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
@@ -153,6 +154,70 @@ func RecordHandoffEventForEpisode(db *gorm.DB, event HandoffEvent) (existing boo
 		return tx.Create(&event).Error
 	})
 	return existing, err
+}
+
+// SettingHandoffTransitionWatermark is the settings key persisting the highest
+// ForumTransition ID that HandoffWatcher has successfully processed.
+const SettingHandoffTransitionWatermark = "handoff.transition_watermark"
+
+// LoadHandoffTransitionWatermark returns the persisted handoff transition
+// watermark. found is false when the key has never been written.
+func LoadHandoffTransitionWatermark(db *gorm.DB) (uint, bool, error) {
+	if db == nil {
+		return 0, false, nil
+	}
+	var s Setting
+	err := db.Where("key = ?", SettingHandoffTransitionWatermark).First(&s).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, err
+	}
+	raw := strings.TrimSpace(s.Value)
+	if raw == "" {
+		return 0, false, nil
+	}
+	v, parseErr := strconv.ParseUint(raw, 10, 64)
+	if parseErr != nil {
+		return 0, false, parseErr
+	}
+	return uint(v), true, nil
+}
+
+// SaveHandoffTransitionWatermark persists the highest processed transition ID.
+func SaveHandoffTransitionWatermark(db *gorm.DB, watermark uint) error {
+	if db == nil {
+		return nil
+	}
+	return SetSettingWithError(db, SettingHandoffTransitionWatermark, strconv.FormatUint(uint64(watermark), 10))
+}
+
+// InitHandoffTransitionWatermark returns the persisted watermark if present, or
+// anchors it at the current MAX(id) of forum_transitions so pre-existing
+// transitions are not replayed on first run.
+func InitHandoffTransitionWatermark(db *gorm.DB) (uint, error) {
+	if db == nil {
+		return 0, nil
+	}
+	wm, found, err := LoadHandoffTransitionWatermark(db)
+	if err != nil {
+		return 0, err
+	}
+	if found {
+		return wm, nil
+	}
+	var maxID *uint
+	if err := db.Model(&ForumTransition{}).Select("MAX(id)").Scan(&maxID).Error; err != nil {
+		return 0, err
+	}
+	if maxID != nil {
+		wm = *maxID
+	}
+	if err := SaveHandoffTransitionWatermark(db, wm); err != nil {
+		return 0, err
+	}
+	return wm, nil
 }
 
 // CountHandoffEpisodes returns how many distinct episodes a source task has

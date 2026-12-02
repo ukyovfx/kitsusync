@@ -33,10 +33,14 @@ func forumBKitsuMock(t *testing.T, tasksByProject map[string]string, commentStat
 		case path == "/api/data/task-status/":
 			_, _ = w.Write([]byte(`[{"id":"ts1","short_name":"WFA"}]`))
 		case path == "/api/data/entities/":
-			_, _ = w.Write([]byte(`[{"id":"entity-1","entity_type_id":"et1","project_id":"p1"}]`))
+			if pid := r.URL.Query().Get("project_id"); pid != "" {
+				_, _ = w.Write([]byte(`[{"id":"entity-1","entity_type_id":"et1","project_id":"` + pid + `"}]`))
+			} else {
+				_, _ = w.Write([]byte(`[{"id":"entity-1","entity_type_id":"et1","project_id":"p1"}]`))
+			}
 		case path == "/api/data/entity-types/":
 			_, _ = w.Write([]byte(`[{"id":"et1"}]`))
-		case path == "/api/data/projects/":
+		case path == "/api/data/projects/", path == "/api/data/projects/open":
 			ids := make([]string, 0, len(tasksByProject))
 			for id := range tasksByProject {
 				ids = append(ids, `{"id":"`+id+`","name":"Production"}`)
@@ -266,5 +270,63 @@ func TestFetchProjectTasksIsBoundedAndKeepsOrder(t *testing.T) {
 	}
 	if got := fetchProjectTasks(context.Background(), projects[:1], 0); len(got) != 1 || got[0].err != nil {
 		t.Fatalf("a limit below 1 must still read, got %+v", got)
+	}
+}
+
+func TestMakeKitsuResponseFetchesEntitiesOnlyForRegisteredOpenProjects(t *testing.T) {
+	var mu sync.Mutex
+	requestedPaths := []string{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		requestedPaths = append(requestedPaths, r.URL.RequestURI())
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/data/projects/open":
+			_, _ = w.Write([]byte(`[{"id":"p-reg","name":"Registered Open"},{"id":"p-unreg","name":"Unregistered Open"}]`))
+		case "/api/data/projects/p-reg/tasks":
+			_, _ = w.Write([]byte(`[{"id":"task-1","updated_at":"2026-08-07T00:00:00","entity_id":"ent-reg","task_type_id":"tt1","task_status_id":"ts1","project_id":"p-reg"}]`))
+		case "/api/data/entities/":
+			_, _ = w.Write([]byte(`[{"id":"ent-reg","name":"SH010","entity_type_id":"et1","project_id":"p-reg"}]`))
+		case "/api/data/task-status/":
+			_, _ = w.Write([]byte(`[{"id":"ts1","name":"Waiting For Approval"}]`))
+		case "/api/data/entity-types/":
+			_, _ = w.Write([]byte(`[{"id":"et1","name":"Shot"}]`))
+		case "/api/data/task-types/":
+			_, _ = w.Write([]byte(`[{"id":"tt1","name":"Animation"}]`))
+		case "/api/data/persons/":
+			_, _ = w.Write([]byte(`[{"id":"person-1","full_name":"Artist A"}]`))
+		case "/api/data/tasks/task-1/comments":
+			_, _ = w.Write([]byte(`[]`))
+		default:
+			t.Errorf("unexpected request path: %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(server.Close)
+	t.Setenv("KITSU_API_BASE_URL", server.URL+"/api/")
+	t.Setenv("KitsuJWTToken", "test-token")
+	configureMainTestOrigin(t, server.URL)
+	replaceTaskCommentCache("", map[string]cachedTaskComments{})
+	t.Cleanup(func() { replaceTaskCommentCache("", map[string]cachedTaskComments{}) })
+
+	ctx := withRegisteredProjectIDs(context.Background(), map[string]struct{}{"p-reg": {}})
+	notifiable, baseline, err := MakeKitsuResponseContext(ctx, forumBConfig())
+	if err != nil {
+		t.Fatalf("MakeKitsuResponseContext: %v", err)
+	}
+	if len(notifiable) != 1 || len(baseline) != 1 {
+		t.Fatalf("got notifiable=%d baseline=%d, want 1 and 1", len(notifiable), len(baseline))
+	}
+	if baseline[0].Entity.Entity.ID != "ent-reg" {
+		t.Fatalf("entity = %+v, want ent-reg", baseline[0].Entity.Entity)
+	}
+	for _, p := range requestedPaths {
+		if p == "/api/data/entities/" || p == "/api/data/projects/" || strings.Contains(p, "p-unreg") {
+			t.Fatalf("must not fetch global entities/projects or unregistered project, saw %q", p)
+		}
+		if strings.HasPrefix(p, "/api/data/entities/") && !strings.Contains(p, "project_id=p-reg") {
+			t.Fatalf("entities fetch must be scoped to the registered project, saw %q", p)
+		}
 	}
 }

@@ -28,8 +28,9 @@ type HandoffWatcher struct {
 
 // HandoffWatchResult counts one watcher pass.
 type HandoffWatchResult struct {
-	Fired      int // episode events recorded
-	Suppressed int // firings the rules held back (see the decision log)
+	Fired            int  // episode events recorded
+	Suppressed       int  // firings the rules held back (see the decision log)
+	LastTransitionID uint // highest transition ID seen when the pass succeeded
 }
 
 // WatchHandoffs processes the transitions with ID > sinceTransitionID (the
@@ -49,6 +50,7 @@ func (w HandoffWatcher) WatchHandoffs(payloads []kitsu.MessagePayload, sinceTran
 		}
 		w.Policies = policies
 	}
+	result.LastTransitionID = sinceTransitionID
 	var transitions []model.ForumTransition
 	if err := w.DB.Where("id > ?", sinceTransitionID).Order("id asc").Find(&transitions).Error; err != nil {
 		return result, err
@@ -69,47 +71,78 @@ func (w HandoffWatcher) WatchHandoffs(payloads []kitsu.MessagePayload, sinceTran
 		}
 	}
 	planners := map[string]*Planner{}
-	plannerFor := func(productionID string) *Planner {
+	plannerFor := func(productionID string) (*Planner, error) {
 		if cached, ok := planners[productionID]; ok {
-			return cached
+			return cached, nil
 		}
 		settings, found, err := model.LoadProductionForumSettings(w.DB, productionID)
-		if err != nil || !found || len(model.ForumSettingsProblems(settings)) > 0 {
+		if err != nil {
+			return nil, err
+		}
+		if !found || len(model.ForumSettingsProblems(settings)) > 0 {
 			planners[productionID] = nil
-			return nil
+			return nil, nil
 		}
 		pl := Planner{DB: w.DB, Production: productionID, Settings: settings, Policies: w.Policies, Now: w.Now}
 		planners[productionID] = &pl
-		return &pl
+		return &pl, nil
 	}
+	var firstErr error
 	for _, transition := range transitions {
 		source, ok := byTask[transition.TaskID]
 		if !ok {
+			if firstErr == nil {
+				result.LastTransitionID = transition.ID
+			}
 			continue
 		}
 		productionID := source.Project.Project.ID
-		planner := plannerFor(productionID)
+		planner, err := plannerFor(productionID)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
 		if planner == nil {
+			if firstErr == nil {
+				result.LastTransitionID = transition.ID
+			}
 			continue
 		}
 		if planner.NatureForStatus(transition.ToStatusID) != model.StatusNatureDone {
+			if firstErr == nil {
+				result.LastTransitionID = transition.ID
+			}
 			continue
 		}
 		if transition.FromStatusID != "" && planner.NatureForStatus(transition.FromStatusID) == model.StatusNatureDone {
 			// Movement inside the done nature (Approved -> Done) is the same
 			// episode: no second voice.
+			if firstErr == nil {
+				result.LastTransitionID = transition.ID
+			}
 			continue
 		}
-		fired, suppressed := w.fireEpisode(source, transition, planner, byEntity[strings.TrimSpace(source.Entity.Entity.ID)])
+		fired, suppressed, err := w.fireEpisode(source, transition, planner, byEntity[strings.TrimSpace(source.Entity.Entity.ID)])
 		result.Fired += fired
 		result.Suppressed += suppressed
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		if firstErr == nil {
+			result.LastTransitionID = transition.ID
+		}
 	}
-	return result, nil
+	return result, firstErr
 }
 
 // fireEpisode records the handoff events of one done-nature entry and writes
 // the decision rows for every outcome (fired, digest, suppressed).
-func (w HandoffWatcher) fireEpisode(source kitsu.MessagePayload, transition model.ForumTransition, planner *Planner, entityPayloads []kitsu.MessagePayload) (fired, suppressed int) {
+func (w HandoffWatcher) fireEpisode(source kitsu.MessagePayload, transition model.ForumTransition, planner *Planner, entityPayloads []kitsu.MessagePayload) (fired, suppressed int, err error) {
 	productionID := source.Project.Project.ID
 	sourceTaskID := source.Task.Task.ID
 	sourceTypeID := source.TaskType.TaskType.ID
@@ -119,7 +152,7 @@ func (w HandoffWatcher) fireEpisode(source kitsu.MessagePayload, transition mode
 	notifyIDs, origin, found, err := model.EffectiveTaskRoute(w.DB, productionID, sourceTypeID)
 	if err != nil {
 		slog.Warn("handoff watcher: route lookup failed", "error_class", "handoff_route_lookup_failed", "task_id", sourceTaskID, "err", err)
-		return 0, 0
+		return 0, 0, err
 	}
 	base := model.NotificationDecision{
 		ProductionID: productionID,
@@ -140,7 +173,7 @@ func (w HandoffWatcher) fireEpisode(source kitsu.MessagePayload, transition mode
 		decision.SuppressReason = reason
 		decision.Facts = model.DecisionFactsJSON(map[string]interface{}{"origin": origin})
 		_ = model.RecordNotificationDecision(w.DB, decision)
-		return 0, 1
+		return 0, 1, nil
 	}
 
 	var receivers []kitsu.MessagePayload
@@ -159,7 +192,7 @@ func (w HandoffWatcher) fireEpisode(source kitsu.MessagePayload, transition mode
 		decision.SuppressReason = "no_receiving_task"
 		decision.Facts = model.DecisionFactsJSON(map[string]interface{}{"origin": origin, "notify_task_type_ids": notifyIDs})
 		_ = model.RecordNotificationDecision(w.DB, decision)
-		return 0, 1
+		return 0, 1, nil
 	}
 
 	// The episode number counts this firing: a refire after a retake is the
@@ -181,6 +214,7 @@ func (w HandoffWatcher) fireEpisode(source kitsu.MessagePayload, transition mode
 			noAssignee = model.HandoffFallbackDisabled
 		}
 	}
+	var firstRecordErr error
 	for _, receiver := range receivers {
 		receiverTaskID := receiver.Task.Task.ID
 		// A receiver that already finished does not need the word (fix C-4).
@@ -228,9 +262,12 @@ func (w HandoffWatcher) fireEpisode(source kitsu.MessagePayload, transition mode
 			}
 		}
 		event.NotifyPersonIDs = model.JoinHandoffNotifyIDs(ids)
-		existing, err := model.RecordHandoffEventForEpisode(w.DB, event)
-		if err != nil {
-			slog.Warn("handoff watcher: event record failed", "error_class", "handoff_event_record_failed", "task_id", sourceTaskID, "err", err)
+		existing, recErr := model.RecordHandoffEventForEpisode(w.DB, event)
+		if recErr != nil {
+			slog.Warn("handoff watcher: event record failed", "error_class", "handoff_event_record_failed", "task_id", sourceTaskID, "err", recErr)
+			if firstRecordErr == nil {
+				firstRecordErr = recErr
+			}
 			continue
 		}
 		if existing {
@@ -261,7 +298,7 @@ func (w HandoffWatcher) fireEpisode(source kitsu.MessagePayload, transition mode
 		// mention; the handoff signal keeps it.
 		w.dropDoneMentionForSharedPerson(source, ids)
 	}
-	return fired, suppressed
+	return fired, suppressed, firstRecordErr
 }
 
 // anyAssigneeLinked reports whether at least one assignee of the receiving

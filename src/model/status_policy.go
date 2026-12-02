@@ -89,6 +89,24 @@ func ClassifyStatusName(name string) string {
 	return StatusNatureAmbiguous
 }
 
+// ClassifyStatus derives the nature of a Kitsu status from its name first,
+// falling back to Zou's own status flags (is_feedback_request, is_retake,
+// is_done) when the name does not settle the nature.
+func ClassifyStatus(info StatusInfo) string {
+	if nature := ClassifyStatusName(info.Name); nature != StatusNatureAmbiguous {
+		return nature
+	}
+	switch {
+	case info.IsFeedbackRequest:
+		return StatusNatureReview
+	case info.IsRetake:
+		return StatusNatureRetake
+	case info.IsDone:
+		return StatusNatureDone
+	}
+	return StatusNatureAmbiguous
+}
+
 // StudioStatusPolicy is the studio-common classification of one Kitsu
 // status. It is keyed by the Kitsu status ID so a rename keeps the row; the
 // name is a snapshot for display and rename detection.
@@ -337,24 +355,54 @@ func PurgeOldNotificationDecisions(db *gorm.DB, retentionDays int) int {
 	return int(result.RowsAffected)
 }
 
+// CountNoRecipientDecisions returns the number of suppressed decision rows
+// caused by missing recipients since the given timestamp.
+func CountNoRecipientDecisions(db *gorm.DB, since time.Time) (int64, error) {
+	if db == nil {
+		return 0, nil
+	}
+	var count int64
+	err := db.Model(&NotificationDecision{}).
+		Where("outcome = ? AND suppress_reason = ? AND created_at >= ?", DecisionOutcomeSuppressed, "no_recipient", since).
+		Count(&count).Error
+	return count, err
+}
+
 // StatusInfo is the minimal Kitsu status shape the reconcile needs, kept
 // local so the model package does not depend on the Kitsu client.
 type StatusInfo struct {
-	ID   string
-	Name string
+	ID                string
+	Name              string
+	IsDone            bool
+	IsRetake          bool
+	IsFeedbackRequest bool
+}
+
+// ListAmbiguousStudioStatusPolicies returns all studio status policies whose
+// nature is still ambiguous, ordered by display name then status ID.
+func ListAmbiguousStudioStatusPolicies(db *gorm.DB) ([]StudioStatusPolicy, error) {
+	if db == nil {
+		return nil, nil
+	}
+	var rows []StudioStatusPolicy
+	if err := db.Where("nature = ?", StatusNatureAmbiguous).Order("status_name asc, status_id asc").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	return rows, nil
 }
 
 // ReconcileStudioStatusPolicies folds the live Kitsu status list into the
-// policy table: new statuses are classified by name, and manual rows are never
-// re-derived. Unclassifiable statuses stay ambiguous without creating
-// admin_exceptions rows; operators assign them on the タスクステータス page.
+// policy table: new statuses are classified by name with Zou flag fallback,
+// and renames preserve the previously determined nature while updating only
+// the stored display name. Unclassifiable statuses stay ambiguous without
+// creating admin_exceptions rows; operators assign them on the タスクステータス page.
 func ReconcileStudioStatusPolicies(db *gorm.DB, statuses []StatusInfo) error {
 	for _, status := range statuses {
 		name := strings.TrimSpace(status.Name)
 		var existing StudioStatusPolicy
 		err := db.Where("status_id = ?", status.ID).First(&existing).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			nature := ClassifyStatusName(name)
+			nature := ClassifyStatus(status)
 			row := StudioStatusPolicy{StatusID: status.ID, StatusName: name, Nature: nature, UpdatedAt: time.Now().UTC()}
 			if err := db.Create(&row).Error; err != nil {
 				return err
@@ -367,17 +415,7 @@ func ReconcileStudioStatusPolicies(db *gorm.DB, statuses []StatusInfo) error {
 		if existing.StatusName == name {
 			continue
 		}
-		if existing.Manual {
-			if err := db.Model(&StudioStatusPolicy{}).Where("status_id = ?", status.ID).Update("status_name", name).Error; err != nil {
-				return err
-			}
-			continue
-		}
-		derived := ClassifyStatusName(name)
-		if err := db.Model(&StudioStatusPolicy{}).Where("status_id = ?", status.ID).Updates(map[string]interface{}{
-			"status_name": name,
-			"nature":      derived,
-		}).Error; err != nil {
+		if err := db.Model(&StudioStatusPolicy{}).Where("status_id = ?", status.ID).Update("status_name", name).Error; err != nil {
 			return err
 		}
 	}
