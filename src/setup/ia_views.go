@@ -642,7 +642,7 @@ func renderSelectedProductionPanel(db *gorm.DB, r *http.Request, p model.Project
 		if r != nil && r.URL.Query().Get("edit_routing") == "1" {
 			return notifications
 		}
-		return notifications + renderForumSettingsLink(db, r, p, lang) + renderHandoffSettingsLink(r, p, lang)
+		return notifications + renderNotificationLanguageSection(r, p, lang) + renderForumSettingsLink(db, r, p, lang) + renderHandoffSettingsLink(r, p, lang)
 	case "team":
 		return renderCurrentProductionTeam(db, r, p, lang, botTokens...)
 	case "settings":
@@ -3050,7 +3050,7 @@ func renderWizardPlan(lang string, r *http.Request, db *gorm.DB, botToken string
 	if !view.fresh && view.fetchFailed {
 		staleNotice = `<p class="field-help" role="status">` + esc(guildChannelStaleNoticeText(lang, view.rateLimited)) + `</p>` + refetchButton
 	}
-	languageControl := `<div class="wizard-notification-language"><label for="wizard-notification-language">` + esc(tr(lang, "wizard.discord_notification_language")) + `</label><select id="wizard-notification-language" name="notification_language">` + notificationLanguageOptions(lang, notificationLanguage) + `</select><p class="field-help">` + esc(tr(lang, "wizard.used_for_future_discord_notifications_for")) + `</p></div>`
+	languageControl := `<div class="wizard-notification-language"><label for="wizard-notification-language">` + esc(tr(lang, "wizard.discord_notification_language")) + `</label><select class="lang-select" id="wizard-notification-language" name="notification_language">` + notificationLanguageOptions(lang, notificationLanguage) + `</select><p class="field-help">` + esc(tr(lang, "wizard.used_for_future_discord_notifications_for")) + `</p></div>`
 	return `<section class="section-card glass wizard-plan-card" aria-labelledby="wizard-plan-title"><div class="page-heading"><div><h2 id="wizard-plan-title">` + esc(tr(lang, "wizard.plan_title")) + `</h2><p class="hint">` + esc(tr(lang, "wizard.plan_hint")) + `</p></div></div><form method="GET" class="wizard-plan-form" action="/bot/setup"><input type="hidden" name="project" value="` + esc(project.ID) + `"><input type="hidden" name="plan_guild" value="` + esc(guildID) + `"><input type="hidden" name="lang" value="` + esc(lang) + `">` + repairInput(r) + staleNotice + `<label for="wizard-plan-category">` + esc(tr(lang, "wizard.discord_category")) + `</label><select id="wizard-plan-category" name="plan_category">` + categoryOptions + `</select><p class="field-help">` + esc(tr(lang, "wizard.choose_an_existing_category_or_explicitly")) + `</p>` + languageControl + `<div class="button-row wizard-plan-actions"><a class="btn-ghost" href="` + esc(setupWizardURL(r, wizardStepServer, project.ID, "", false)) + `">` + esc(tr(lang, "wizard.back")) + `</a><button class="btn" type="submit" name="wizard_step" value="` + strconv.Itoa(wizardStepReview) + `">` + esc(tr(lang, "wizard.review")) + `</button></div></form></section>`
 }
 
@@ -3104,6 +3104,17 @@ func notificationLanguageOptions(lang, selected string) string {
 		out.WriteString(`<option value="` + esc(language.Code) + `"` + selectedAttr(selected == language.Code) + `>` + esc(label) + `</option>`)
 	}
 	return out.String()
+}
+
+func renderNotificationLanguageSection(r *http.Request, p model.Project, lang string) string {
+	return `<section class="section-card glass"><h2>` + esc(tr(lang, "wizard.discord_notification_language")) + `</h2>` +
+		`<form method="post" action="` + esc(withLang("/bot/admin/projects", r)) + `" class="form-stack">` +
+		`<input type="hidden" name="action" value="save_notification_language">` +
+		`<input type="hidden" name="project_id" value="` + esc(p.KitsuProjectID) + `">` +
+		`<select class="lang-select" name="notification_language">` + notificationLanguageOptions(lang, normalizedProductionNotificationLanguage(p.Language)) + `</select>` +
+		`<p class="field-help">` + esc(tr(lang, "wizard.used_for_future_discord_notifications_for")) + `</p>` +
+		`<div class="button-row"><button class="btn" type="submit">` + esc(tr(lang, "common.save")) + `</button></div>` +
+		`</form></section>`
 }
 
 func renderWizardFrame(lang string, step int, body string) string {

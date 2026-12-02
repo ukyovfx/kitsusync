@@ -1244,6 +1244,31 @@ func TestProductionNotificationLanguageSaveIsProductionScoped(t *testing.T) {
 	}
 }
 
+func TestProductionNotificationsTabRendersNotificationLanguageControl(t *testing.T) {
+	db := newIAViewDB(t)
+	project := model.Project{KitsuProjectID: "language-production", Name: "Language Production", Language: "ko", DiscordGuildID: "123456789012345678"}
+	if err := db.Create(&project).Error; err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/bot/admin/projects?project=language-production&tab=notifications&lang=en", nil)
+	body := renderSelectedProductionPanel(db, req, project, "en", "notifications", "", "", "")
+	for _, want := range []string{
+		`name="notification_language"`,
+		`<option value="ko"selected>`,
+		`name="action" value="save_notification_language"`,
+		`name="project_id" value="language-production"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("notifications tab missing %q: %s", want, body)
+		}
+	}
+	editReq := httptest.NewRequest(http.MethodGet, "/bot/admin/projects?project=language-production&tab=notifications&lang=en&edit_routing=1", nil)
+	editing := renderSelectedProductionPanel(db, editReq, project, "en", "notifications", "", "", "")
+	if strings.Contains(editing, `name="notification_language"`) {
+		t.Fatalf("notification language control must be hidden while edit_routing=1: %s", editing)
+	}
+}
+
 func TestAuditTableCollapsesToLabeledCardsOnMobile(t *testing.T) {
 	db := newIAViewDB(t)
 	model.WriteAuditLog(db, model.AuditLog{ProjectName: "VeryLongProductionNameForMobile", EntityName: "Storyboard", Success: true})
