@@ -1046,6 +1046,25 @@ func configureSQLite(db *gorm.DB) (*sql.DB, error) {
 	return sqlDB, nil
 }
 
+// openHealthCheckSQLite opens a dedicated single-connection SQLite handle for
+// /health so liveness pings do not block behind the main MaxOpenConns(1) pool
+// during long notification polls.
+func openHealthCheckSQLite(dbPath string) (*sql.DB, error) {
+	healthDB, err := sql.Open("sqlite3", dbPath)
+	if err != nil {
+		return nil, err
+	}
+	healthDB.SetMaxOpenConns(1)
+	healthDB.SetMaxIdleConns(1)
+	healthDB.SetConnMaxLifetime(0)
+	healthDB.SetConnMaxIdleTime(0)
+	if _, err := healthDB.Exec("PRAGMA busy_timeout=2000;"); err != nil {
+		_ = healthDB.Close()
+		return nil, err
+	}
+	return healthDB, nil
+}
+
 // migrateApplicationSchema applies the complete persistent schema before any
 // handler can accept an authenticated request. In particular, AdminSession was
 // added after earlier installations already had SQLite data, so migration
@@ -1254,7 +1273,8 @@ func main() {
 		os.Exit(1)
 	}
 
-	db, err := gorm.Open(sqlite.Open(filepath.Join("data", "sqlite.db")), &gorm.Config{
+	dbPath := filepath.Join("data", "sqlite.db")
+	db, err := gorm.Open(sqlite.Open(dbPath), &gorm.Config{
 		Logger: logger.Default.LogMode(logger.Silent),
 	})
 	if err != nil {
@@ -1265,6 +1285,11 @@ func main() {
 	sqlDB, err := configureSQLite(db)
 	if err != nil {
 		slog.Fatal("failed to configure sqlite", "err", err)
+		os.Exit(1)
+	}
+	healthSQLDB, err := openHealthCheckSQLite(dbPath)
+	if err != nil {
+		slog.Fatal("failed to open health-check sqlite connection", "err", err)
 		os.Exit(1)
 	}
 	if err := migrateApplicationSchema(db); err != nil {
@@ -1385,11 +1410,7 @@ func main() {
 	mux.Handle("GET /favicon.ico", setup.FaviconHandler())
 	mux.Handle("GET /kitsusync.svg", setup.KitsuSyncIconHandler())
 	mux.HandleFunc("/health", healthHandler(runtime, func(ctx context.Context) error {
-		sqlDB, err := db.DB()
-		if err != nil {
-			return err
-		}
-		return sqlDB.PingContext(ctx)
+		return healthSQLDB.PingContext(ctx)
 	}))
 	mux.HandleFunc("/ready", readinessHandler(runtime))
 	// Discord interaction callbacks (the handoff OK button). No admin
@@ -1621,6 +1642,9 @@ func main() {
 
 	pollWork.Wait()
 
+	if err := healthSQLDB.Close(); err != nil {
+		slog.Warn("SQLite health-check close failed", "err", err)
+	}
 	if err := sqlDB.Close(); err != nil {
 		slog.Warn("SQLite close failed", "err", err)
 	} else {

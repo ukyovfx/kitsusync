@@ -6,8 +6,14 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"gorm.io/driver/sqlite"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 )
 
 func TestRuntimeManagerSetupRequiredDoesNotPoll(t *testing.T) {
@@ -141,5 +147,55 @@ func TestHealthHandlerDoesNotWaitForSlowExternalDependency(t *testing.T) {
 	healthHandler(runtime)(rr, httptest.NewRequest(http.MethodGet, "/health", nil))
 	if rr.Code != http.StatusOK || called {
 		t.Fatalf("health must not invoke external dependency probes: %d %s", rr.Code, rr.Body.String())
+	}
+}
+
+func TestHealthHandlerSucceedsWhileMainPoolConnectionIsHeld(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "sqlite.db")
+	mainDB, err := gorm.Open(sqlite.Open(dbPath), &gorm.Config{
+		Logger: logger.Default.LogMode(logger.Silent),
+	})
+	if err != nil {
+		t.Fatalf("open main sqlite db: %v", err)
+	}
+	mainSQLDB, err := configureSQLite(mainDB)
+	if err != nil {
+		t.Fatalf("configure main sqlite db: %v", err)
+	}
+	defer func() { _ = mainSQLDB.Close() }()
+
+	healthSQLDB, err := openHealthCheckSQLite(dbPath)
+	if err != nil {
+		t.Fatalf("open health-check sqlite db: %v", err)
+	}
+	defer func() { _ = healthSQLDB.Close() }()
+
+	// Hold the main pool's single connection to simulate a long-running poll.
+	heldConn, err := mainSQLDB.Conn(context.Background())
+	if err != nil {
+		t.Fatalf("acquire main pool connection: %v", err)
+	}
+	defer func() { _ = heldConn.Close() }()
+
+	// Confirm the main pool itself is actually starved while the connection is held.
+	starvedCtx, starvedCancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer starvedCancel()
+	if err := mainSQLDB.PingContext(starvedCtx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected main pool ping to block until deadline, got %v", err)
+	}
+
+	start := time.Now()
+	reqCtx, reqCancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer reqCancel()
+	req := httptest.NewRequest(http.MethodGet, "/health", nil).WithContext(reqCtx)
+	rr := httptest.NewRecorder()
+	healthHandler(newRuntimeManager(), healthSQLDB.PingContext)(rr, req)
+	elapsed := time.Since(start)
+
+	if rr.Code != http.StatusOK || strings.TrimSpace(rr.Body.String()) != `{"status":"ok"}` {
+		t.Fatalf("health response while main pool held = %d %s", rr.Code, rr.Body.String())
+	}
+	if elapsed >= 2*time.Second {
+		t.Fatalf("health check took %v while main pool was held, want < 2s", elapsed)
 	}
 }
