@@ -301,17 +301,23 @@ func (p Planner) afterStatusChange(input TaskInput, existing model.ForumTask) {
 // create outbox entry are written together: a row without the pending create
 // would look like a posted task and the thread would never open.
 func (p Planner) createTask(input TaskInput, route model.ProductionForumRoute, card func() (json.RawMessage, error)) (PlanResult, error) {
+	trigger := IsTriggerRole(input.StatusRole)
+	var rendered json.RawMessage
+	if trigger {
+		// Render the card before opening the transaction so a render failure
+		// leaves no row and card callbacks that query the root DB handle
+		// cannot self-deadlock on SQLite's single-connection pool.
+		var err error
+		rendered, err = card()
+		if err != nil {
+			return PlanResult{}, fmt.Errorf("render forum card: %w", err)
+		}
+	}
 	result := PlanResult{}
 	err := p.DB.Transaction(func(tx *gorm.DB) error {
 		row := forumTaskRow(input, p.Now)
-		if !IsTriggerRole(input.StatusRole) {
+		if !trigger {
 			return tx.Create(&row).Error
-		}
-		// Render the card before the row exists so a render failure cannot
-		// leave a task that looks posted with no thread to post into.
-		rendered, err := card()
-		if err != nil {
-			return fmt.Errorf("render forum card: %w", err)
 		}
 		if err := tx.Create(&row).Error; err != nil {
 			return err
@@ -659,7 +665,7 @@ func (p Planner) queueStatusSignalIn(db *gorm.DB, input TaskInput, existing mode
 		Intent:           intent,
 		WindowOpenedAt:   p.Now,
 		BaseStatusID:     existing.StatusID,
-		Quote:            p.signalQuote(input.TaskID, intent, input.Comment),
+		Quote:            p.signalQuote(db, input.TaskID, intent, input.Comment),
 		Submitter:        submitterMarker(intent, input.Comment, p.Now),
 		SuppressMentions: suppressMentions,
 		EntityType:       fields.EntityType,
@@ -790,12 +796,12 @@ func retakeQuote(intent string, comment CommentInput, now time.Time) string {
 // signalQuote decides the quote of a status signal. A RETAKE quotes the newest
 // comment, but a comment that already went out as a comment notification in
 // the same aggregation window must not be quoted a second time.
-func (p Planner) signalQuote(taskID, intent string, comment CommentInput) string {
+func (p Planner) signalQuote(db *gorm.DB, taskID, intent string, comment CommentInput) string {
 	quote := retakeQuote(intent, comment, p.Now)
 	if quote == "" {
 		return ""
 	}
-	announced, err := p.commentAnnouncedInWindow(taskID, comment.ID)
+	announced, err := p.commentAnnouncedInWindow(db, taskID, comment.ID)
 	if err != nil {
 		slog.Warn("forum: could not check announced comments; quoting anyway", "error_class", "forum_quote_lookup_failed", "task_id", taskID, "err", err)
 		return quote
@@ -809,9 +815,9 @@ func (p Planner) signalQuote(taskID, intent string, comment CommentInput) string
 // commentAnnouncedInWindow reports whether this comment's own notification was
 // enqueued or shown within the coalescing window. A failed or cancelled row
 // never showed the text and does not suppress the quote.
-func (p Planner) commentAnnouncedInWindow(taskID, commentID string) (bool, error) {
+func (p Planner) commentAnnouncedInWindow(db *gorm.DB, taskID, commentID string) (bool, error) {
 	var count int64
-	err := p.DB.Model(&model.ForumOutbox{}).
+	err := db.Model(&model.ForumOutbox{}).
 		Where("task_id = ? AND dedupe_key = ? AND state IN ? AND created_at >= ?",
 			taskID,
 			model.ForumCommentCoalesceKey(commentID, taskID),
