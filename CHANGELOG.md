@@ -2,6 +2,39 @@
 
 All notable changes to this project should be recorded here.
 
+## 1.3.0
+
+### Fixed - pipeline-audit findings M1-M9
+
+- M1: A task status's nature is no longer decided by its English name alone,
+  so renaming a status in Kitsu no longer silently changes where its
+  notifications go. Statuses whose nature cannot be determined are listed as
+  a warning on the health page.
+- M2: Zou responses are decoded tolerantly. Previously a single field with an
+  unexpected type stopped the whole poll.
+- M3: Kitsu reads are per Production instead of reading everything on every
+  poll, and response sizes are monitored (previously polling stopped
+  entirely once a response exceeded 64 MiB). The per-project entities read
+  now uses the route Zou actually provides.
+- M4: When fetching a Production's tasks keeps failing, one alert per
+  failure streak is sent to the ops channel (previously the failure was
+  silent and that Production's notifications simply stopped). This now also
+  covers the case where every Production fails at once.
+- M5: The handoff watcher persists its progress (watermark), so handoffs
+  from a failed watch cycle are retried instead of being lost permanently.
+- M6: Forum thread creation recovers once Discord tag or forum settings
+  drift is corrected, by re-queueing the failed creations when the forum
+  settings are saved. Permanent failures are shown on the health page.
+- M7: When a queued thread creation is cleaned up and the thread is later
+  recreated, the ledger title is used. Previously the recreation name was
+  empty and thread creation failed permanently.
+- M8: Tasks that were deleted or moved in Kitsu stop appearing in the
+  morning digest after the next successful poll. Ledger rows and forum
+  threads themselves are never deleted.
+- M9: Notifications dropped because they had no recipient are counted and
+  shown on the health page. Previously the decision log recorded them as
+  "queued", hiding the drop.
+
 ## 1.2.2
 
 ### Fixed - forum planner deadlock when a task is first observed in a trigger status
