@@ -984,6 +984,7 @@ func loginHandlerWithPersist(kitsuHostname string, currentDisplay func() string,
 			if !strings.HasPrefix(redirectTarget, "/") || strings.HasPrefix(redirectTarget, "//") || strings.HasPrefix(redirectTarget, "/\\") {
 				redirectTarget = "/bot/admin"
 			}
+			// codeql[go/unvalidated-url-redirection] -- final target re-validated to local paths above; external hosts cannot be reached.
 			http.Redirect(w, r, redirectTarget, http.StatusSeeOther)
 			return
 		}

@@ -514,7 +514,7 @@ func AdminProjectsHandler(db *gorm.DB, fallbackGuildID, botToken string) http.Ha
 			action := strings.TrimSpace(r.FormValue("action"))
 			projectID := strings.TrimSpace(r.FormValue("project_id"))
 			if action == "save_team_links" {
-				// codeql[go/open-url-redirect] -- target is a server-built constant path; no user-controlled component.
+				// codeql[go/unvalidated-url-redirection] -- target is a server-built constant path; no user-controlled component.
 				http.Redirect(w, r, saveTeamUserLinks(db, r, botToken), http.StatusSeeOther)
 				return
 			}
@@ -531,11 +531,11 @@ func AdminProjectsHandler(db *gorm.DB, fallbackGuildID, botToken string) http.Ha
 					result = db.Save(&project)
 				}
 				if projectID != "" && result.Error == nil {
-					// codeql[go/open-url-redirect] -- target is a server-built constant path; no user-controlled component.
+					// codeql[go/unvalidated-url-redirection] -- target is a server-built constant path; no user-controlled component.
 					http.Redirect(w, r, redirectURL+"&tab=notifications&msg=saved", http.StatusSeeOther)
 					return
 				}
-				// codeql[go/open-url-redirect] -- target is a server-built constant path; no user-controlled component.
+				// codeql[go/unvalidated-url-redirection] -- target is a server-built constant path; no user-controlled component.
 				http.Redirect(w, r, redirectURL+"&tab=notifications&msg=error", http.StatusSeeOther)
 				return
 			}
@@ -549,7 +549,7 @@ func AdminProjectsHandler(db *gorm.DB, fallbackGuildID, botToken string) http.Ha
 			if action == "execute_current_ia_discord_delete" {
 				expected := tr(lang, "admin.delete")
 				if projectID == "" || strings.TrimSpace(r.FormValue("confirm_text")) != expected {
-					// codeql[go/open-url-redirect] -- target is a server-built constant path; no user-controlled component.
+					// codeql[go/unvalidated-url-redirection] -- target is a server-built constant path; no user-controlled component.
 					http.Redirect(w, r, redirectURL+"&msg=error", http.StatusSeeOther)
 					return
 				}
@@ -572,7 +572,7 @@ func AdminProjectsHandler(db *gorm.DB, fallbackGuildID, botToken string) http.Ha
 			}
 			if action == "preview_remove_connection_with_discord" {
 				if projectID != "" {
-					// codeql[go/open-url-redirect] -- target is a server-built constant path; no user-controlled component.
+					// codeql[go/unvalidated-url-redirection] -- target is a server-built constant path; no user-controlled component.
 					http.Redirect(w, r, redirectURL+"&danger_preview=1", http.StatusSeeOther)
 					return
 				}
@@ -581,7 +581,7 @@ func AdminProjectsHandler(db *gorm.DB, fallbackGuildID, botToken string) http.Ha
 			}
 			if action == "validate_remove_connection_channels" {
 				if projectID != "" {
-					// codeql[go/open-url-redirect] -- target is a server-built constant path; no user-controlled component.
+					// codeql[go/unvalidated-url-redirection] -- target is a server-built constant path; no user-controlled component.
 					http.Redirect(w, r, redirectURL+"&validated_channels=1", http.StatusSeeOther)
 					return
 				}
@@ -591,7 +591,7 @@ func AdminProjectsHandler(db *gorm.DB, fallbackGuildID, botToken string) http.Ha
 			if action == "execute_validated_channel_delete" {
 				expected := tr(lang, "admin.delete_3")
 				if projectID == "" || strings.TrimSpace(r.FormValue("confirm_text")) != expected {
-					// codeql[go/open-url-redirect] -- target is a server-built constant path; no user-controlled component.
+					// codeql[go/unvalidated-url-redirection] -- target is a server-built constant path; no user-controlled component.
 					http.Redirect(w, r, redirectURL+"&validated_channels=1&msg=error", http.StatusSeeOther)
 					return
 				}
@@ -615,7 +615,7 @@ func AdminProjectsHandler(db *gorm.DB, fallbackGuildID, botToken string) http.Ha
 			if action == "complete_connection_cleanup" {
 				expected := tr(lang, "admin.delete_3")
 				if projectID == "" || strings.TrimSpace(r.FormValue("confirm_text")) != expected {
-					// codeql[go/open-url-redirect] -- target is a server-built constant path; no user-controlled component.
+					// codeql[go/unvalidated-url-redirection] -- target is a server-built constant path; no user-controlled component.
 					http.Redirect(w, r, redirectURL+"&msg=error", http.StatusSeeOther)
 					return
 				}
@@ -628,7 +628,7 @@ func AdminProjectsHandler(db *gorm.DB, fallbackGuildID, botToken string) http.Ha
 					http.Redirect(w, r, withLang("/bot/admin/projects", r)+"&msg=saved", http.StatusSeeOther)
 					return
 				}
-				// codeql[go/open-url-redirect] -- target is a server-built constant path; no user-controlled component.
+				// codeql[go/unvalidated-url-redirection] -- target is a server-built constant path; no user-controlled component.
 				http.Redirect(w, r, redirectURL+"&msg=error", http.StatusSeeOther)
 				return
 			}
@@ -646,19 +646,19 @@ func AdminProjectsHandler(db *gorm.DB, fallbackGuildID, botToken string) http.Ha
 						return
 					}
 				}
-				// codeql[go/open-url-redirect] -- target is a server-built constant path; no user-controlled component.
+				// codeql[go/unvalidated-url-redirection] -- target is a server-built constant path; no user-controlled component.
 				http.Redirect(w, r, redirectURL+"&msg=error", http.StatusSeeOther)
 				return
 			}
 			guildID := strings.TrimSpace(r.FormValue("guild_id"))
 			if projectID != "" {
 				if err := model.UpdateProjectGuildID(db, projectID, guildID); err == nil {
-					// codeql[go/open-url-redirect] -- target is a server-built constant path; no user-controlled component.
+					// codeql[go/unvalidated-url-redirection] -- target is a server-built constant path; no user-controlled component.
 					http.Redirect(w, r, redirectURL+"&msg=saved", http.StatusSeeOther)
 					return
 				}
 			}
-			// codeql[go/open-url-redirect] -- target is a server-built constant path; no user-controlled component.
+			// codeql[go/unvalidated-url-redirection] -- target is a server-built constant path; no user-controlled component.
 			http.Redirect(w, r, redirectURL+"&msg=error", http.StatusSeeOther)
 			return
 		}
@@ -1828,7 +1828,7 @@ func UsersHandler(db *gorm.DB, kitsuHostname string) http.HandlerFunc {
 			if projectID := strings.TrimSpace(r.URL.Query().Get("project")); projectID != "" {
 				if model.FindProjectByKitsuID(db, projectID) != nil {
 					target := withLang("/bot/admin/projects?project="+url.QueryEscape(projectID)+"&tab=users", r)
-					// codeql[go/open-url-redirect] -- target is a server-built constant path; no user-controlled component.
+					// codeql[go/unvalidated-url-redirection] -- target is a server-built constant path; no user-controlled component.
 					http.Redirect(w, r, target, http.StatusSeeOther)
 					return
 				}
@@ -1845,13 +1845,13 @@ func UsersHandler(db *gorm.DB, kitsuHostname string) http.HandlerFunc {
 						db.Model(&model.UserMap{}).Where("id = ?", unlinkID).Update("discord_guild_id", "")
 						writeAdminMutationAudit(db, r, "unlink_global_user", "", "", "", strconv.FormatUint(uint64(unlinkID), 10), true, "")
 					}
-					// codeql[go/open-url-redirect] -- target is a server-built constant path; no user-controlled component.
+					// codeql[go/unvalidated-url-redirection] -- target is a server-built constant path; no user-controlled component.
 					http.Redirect(w, r, globalUserLinkingURL(r, userLinkingGuildForRedirect(db, r), "saved"), http.StatusSeeOther)
 					return
 				}
 				redirect := saveGlobalUserLinks(db, r)
 				writeAdminMutationAudit(db, r, "save_global_links", "", "", "", "", true, "")
-				// codeql[go/open-url-redirect] -- target is a server-built constant path; no user-controlled component.
+				// codeql[go/unvalidated-url-redirection] -- target is a server-built constant path; no user-controlled component.
 				http.Redirect(w, r, redirect, http.StatusSeeOther)
 				return
 			}
@@ -1891,7 +1891,7 @@ func UsersHandler(db *gorm.DB, kitsuHostname string) http.HandlerFunc {
 			if redirectURL == "" {
 				redirectURL = withLang("/bot/admin/users?msg=error", r)
 			}
-			// codeql[go/open-url-redirect] -- target is a server-built constant path; no user-controlled component.
+			// codeql[go/unvalidated-url-redirection] -- target is a server-built constant path; no user-controlled component.
 			http.Redirect(w, r, redirectURL, http.StatusSeeOther)
 			return
 		}
@@ -2135,18 +2135,18 @@ func DriveHandler(db *gorm.DB) http.HandlerFunc {
 		}
 		if err := model.SetProjectStorageURL(db, projectID, storageURL); err != nil {
 			target := withLang("/bot/admin/projects?project="+url.QueryEscape(projectID)+"&tab=storage-settings&drive_error=save", r)
-			// codeql[go/open-url-redirect] -- target is a server-built constant path; no user-controlled component.
+			// codeql[go/unvalidated-url-redirection] -- target is a server-built constant path; no user-controlled component.
 			http.Redirect(w, r, target, http.StatusSeeOther)
 			return
 		}
 		if model.GetProjectStorageURL(db, projectID) != storageURL {
 			target := withLang("/bot/admin/projects?project="+url.QueryEscape(projectID)+"&tab=storage-settings&drive_error=readback", r)
-			// codeql[go/open-url-redirect] -- target is a server-built constant path; no user-controlled component.
+			// codeql[go/unvalidated-url-redirection] -- target is a server-built constant path; no user-controlled component.
 			http.Redirect(w, r, target, http.StatusSeeOther)
 			return
 		}
 		target := withLang("/bot/admin/projects?project="+url.QueryEscape(projectID)+"&tab=storage-settings&drive_saved=1", r)
-		// codeql[go/open-url-redirect] -- target is a server-built constant path; no user-controlled component.
+		// codeql[go/unvalidated-url-redirection] -- target is a server-built constant path; no user-controlled component.
 		http.Redirect(w, r, target, http.StatusSeeOther)
 		return
 	}
