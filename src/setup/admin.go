@@ -517,6 +517,25 @@ func AdminProjectsHandler(db *gorm.DB, fallbackGuildID, botToken string) http.Ha
 				safeLocalRedirect(w, r, saveTeamUserLinks(db, r, botToken), "/bot/admin/projects")
 				return
 			}
+			if action == "hide_team_person" || action == "unhide_team_person" {
+				if action == "hide_team_person" {
+					if personID := strings.TrimSpace(r.FormValue("team_hide_kitsu_id")); personID != "" {
+						_ = model.AddHiddenTeamPersonID(db, personID)
+					}
+				} else {
+					if personID := strings.TrimSpace(r.FormValue("team_unhide_kitsu_id")); personID != "" {
+						_ = model.RemoveHiddenTeamPersonID(db, personID)
+					}
+				}
+				teamRedirectURL := withLang("/bot/admin/projects", r)
+				if projectID != "" {
+					teamRedirectURL = withLang("/bot/admin/projects?project="+url.QueryEscape(projectID)+"&tab=team", r)
+				} else {
+					teamRedirectURL += "&tab=team"
+				}
+				safeLocalRedirect(w, r, teamRedirectURL, "/bot/admin/projects")
+				return
+			}
 			redirectURL := withLang("/bot/admin/projects", r)
 			if projectID != "" {
 				redirectURL += "&project=" + url.QueryEscape(projectID)
