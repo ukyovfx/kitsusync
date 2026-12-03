@@ -935,7 +935,11 @@ func renderCurrentProductionTeam(db *gorm.DB, r *http.Request, p model.Project, 
 			members.WriteString(`<tr class="production-team-row"><th scope="row" class="production-team-cell production-team-member"><strong title="` + esc(kitsuPersonDisplayName(person)) + `">` + esc(kitsuPersonDisplayName(person)) + `</strong></th><td class="production-team-cell" data-label="` + esc(userText("Kitsuロール", "Kitsu role")) + `">` + esc(role) + `</td><td class="production-team-cell" data-label="` + esc(userText("役職", "Position")) + `">` + esc(position) + `</td><td class="production-team-cell production-team-discord" data-label="Discord">` + discordCell + `</td><td class="production-team-cell production-team-status" data-label="` + esc(userText("状態", "Status")) + `">` + statusCell + `</td></tr>`)
 		}
 		if members.Len() == 0 {
-			members.WriteString(`<tr><td colspan="5"><div class="empty-state" role="status"><strong>` + esc(userText("Kitsuのプロダクションチームは空です", "The Kitsu Production Team is empty")) + `</strong></div></td></tr>`)
+			if len(hiddenTeam) > 0 {
+				members.WriteString(`<tr><td colspan="5"><div class="empty-state" role="status"><strong>` + esc(userText("表示中のメンバーはいません", "No visible members")) + `</strong></div></td></tr>`)
+			} else {
+				members.WriteString(`<tr><td colspan="5"><div class="empty-state" role="status"><strong>` + esc(userText("Kitsuのプロダクションチームは空です", "The Kitsu Production Team is empty")) + `</strong></div></td></tr>`)
+			}
 		}
 	}
 	tableHTML := `<div class="table-wrap production-team-table-wrap"><table class="production-team-table"><colgroup><col class="production-team-col-member"><col class="production-team-col-role"><col class="production-team-col-position"><col class="production-team-col-discord"><col class="production-team-col-status"></colgroup><thead><tr><th scope="col">` + esc(userText("メンバー", "Member")) + `</th><th scope="col">` + esc(userText("Kitsuロール", "Kitsu role")) + `</th><th scope="col">` + esc(userText("役職", "Position")) + `</th><th scope="col">Discord</th><th scope="col">` + esc(userText("状態", "Status")) + `</th></tr></thead><tbody>` + members.String() + `</tbody></table></div>`
