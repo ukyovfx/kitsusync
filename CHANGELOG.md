@@ -2,6 +2,19 @@
 
 All notable changes to this project should be recorded here.
 
+## 1.3.1
+
+### Added - hide specific persons on the Production Team tab
+
+- The Production Team tab can now hide specific Kitsu persons through a
+  studio-wide "Hidden people" list, managed in a collapsed section under
+  the team table. This is for service accounts that exist as ordinary
+  Kitsu persons (for example a publish service account) and cannot be
+  told apart from Kitsu data alone. The list is display-only:
+  notification recipients, the morning digest and handoff logic are
+  unchanged, and validation-only / read-only preview projects show the
+  hidden people without controls.
+
 ## 1.3.0
 
 ### Fixed - pipeline-audit findings M1-M9
