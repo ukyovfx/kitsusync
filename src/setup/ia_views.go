@@ -874,14 +874,23 @@ func renderCurrentProductionTeam(db *gorm.DB, r *http.Request, p model.Project, 
 		return b.String()
 	}
 	var members strings.Builder
+	hiddenIDs := model.HiddenTeamPersonIDSet(db)
+	var visibleTeam []kitsu.Person
+	var hiddenTeam []kitsu.Person
 	if teamErr != nil {
 		members.WriteString(`<tr><td colspan="5"><div class="empty-state" role="status"><strong>` + esc(userText("Kitsuのプロダクションチームを読み込めませんでした", "Could not load the Kitsu Production Team")) + `</strong><span class="field-help">` + esc(userText("Kitsu接続を確認してから再読み込みしてください。", "Check the Kitsu connection and reload this page.")) + `</span><div class="button-row"><a class="btn-ghost" href="` + esc(withLang("/bot/admin/bot", r)) + `">` + esc(tr(lang, "ia.bot_connection")) + `</a></div></div></td></tr>`)
 	} else {
 		botEmail := botAccountEmail(db)
 		for _, person := range team {
-			if person.IsBot || strings.TrimSpace(person.ID) == "" || (botEmail != "" && strings.EqualFold(strings.TrimSpace(person.Email), botEmail)) {
+			personID := strings.TrimSpace(person.ID)
+			if person.IsBot || personID == "" || (botEmail != "" && strings.EqualFold(strings.TrimSpace(person.Email), botEmail)) {
 				continue
 			}
+			if hiddenIDs[personID] {
+				hiddenTeam = append(hiddenTeam, person)
+				continue
+			}
+			visibleTeam = append(visibleTeam, person)
 			role := strings.TrimSpace(kitsu.EffectiveProductionRole(person))
 			if role == "" {
 				role = userText("不明", "Unknown")
@@ -930,15 +939,47 @@ func renderCurrentProductionTeam(db *gorm.DB, r *http.Request, p model.Project, 
 		}
 	}
 	tableHTML := `<div class="table-wrap production-team-table-wrap"><table class="production-team-table"><colgroup><col class="production-team-col-member"><col class="production-team-col-role"><col class="production-team-col-position"><col class="production-team-col-discord"><col class="production-team-col-status"></colgroup><thead><tr><th scope="col">` + esc(userText("メンバー", "Member")) + `</th><th scope="col">` + esc(userText("Kitsuロール", "Kitsu role")) + `</th><th scope="col">` + esc(userText("役職", "Position")) + `</th><th scope="col">Discord</th><th scope="col">` + esc(userText("状態", "Status")) + `</th></tr></thead><tbody>` + members.String() + `</tbody></table></div>`
+	teamActionURL := withLang("/bot/admin/projects?project="+url.QueryEscape(p.KitsuProjectID)+"&tab=team", r)
 	if editable && members.Len() > 0 {
-		tableHTML = `<form method="POST" action="` + esc(withLang("/bot/admin/projects?project="+url.QueryEscape(p.KitsuProjectID)+"&tab=team", r)) + `" data-team-link-form>` +
+		tableHTML = `<form method="POST" action="` + esc(teamActionURL) + `" data-team-link-form>` +
 			`<input type="hidden" name="action" value="save_team_links">` +
 			`<input type="hidden" name="project_id" value="` + esc(p.KitsuProjectID) + `">` +
 			`<input type="hidden" name="discord_guild_id" value="` + esc(p.DiscordGuildID) + `">` +
 			tableHTML +
 			`<div class="button-row"><button type="submit" class="btn">` + esc(userText("変更を保存", "Save changes")) + `</button></div></form>`
 	}
-	return `<section id="production-team" class="production-team-page"><h2>` + esc(userText("チーム", "Team")) + `</h2><p class="field-help">` + esc(userText("メンバーはKitsuから読み取り専用で表示します。この場でDiscordユーザーとの紐づけや解除を保存できます。", "Members are shown read-only from Kitsu. You can link or unlink Discord users here.")) + `</p>` + guildNoticeMarkup(guildNotice) + tableHTML + `</section>`
+	var hiddenContent strings.Builder
+	if len(hiddenTeam) > 0 {
+		hiddenContent.WriteString(`<form method="POST" action="` + esc(teamActionURL) + `">` +
+			`<input type="hidden" name="action" value="unhide_team_person">` +
+			`<input type="hidden" name="project_id" value="` + esc(p.KitsuProjectID) + `">` +
+			`<ul class="list-tight">`)
+		for _, person := range hiddenTeam {
+			hiddenContent.WriteString(`<li><span>` + esc(kitsuPersonDisplayName(person)) + `</span> ` +
+				`<button type="submit" name="team_unhide_kitsu_id" value="` + esc(strings.TrimSpace(person.ID)) + `" class="btn-ghost sm">` +
+				esc(userText("再表示", "Restore")) + `</button></li>`)
+		}
+		hiddenContent.WriteString(`</ul></form>`)
+	} else {
+		hiddenContent.WriteString(`<p class="field-help">` + esc(userText("表示しない人に設定されているメンバーはいません。", "No members are hidden.")) + `</p>`)
+	}
+	if len(visibleTeam) > 0 {
+		hiddenContent.WriteString(`<form method="POST" action="` + esc(teamActionURL) + `">` +
+			`<input type="hidden" name="action" value="hide_team_person">` +
+			`<input type="hidden" name="project_id" value="` + esc(p.KitsuProjectID) + `">` +
+			`<div class="button-row">` +
+			`<select name="team_hide_kitsu_id" aria-label="` + esc(userText("表示しないメンバー", "Member to hide")) + `">` +
+			`<option value="">` + esc(userText("メンバーを選択", "Select a member")) + `</option>`)
+		for _, person := range visibleTeam {
+			hiddenContent.WriteString(`<option value="` + esc(strings.TrimSpace(person.ID)) + `">` + esc(kitsuPersonDisplayName(person)) + `</option>`)
+		}
+		hiddenContent.WriteString(`</select><button type="submit" class="btn-ghost sm">` + esc(userText("表示しない", "Hide")) + `</button></div></form>`)
+	}
+	hiddenSection := `<details class="production-settings-section production-settings-disclosure advanced-details">` +
+		`<summary>` + esc(userText("表示しない人", "Hidden people")) + `</summary>` +
+		hiddenContent.String() +
+		`</details>`
+	return `<section id="production-team" class="production-team-page"><h2>` + esc(userText("チーム", "Team")) + `</h2><p class="field-help">` + esc(userText("メンバーはKitsuから読み取り専用で表示します。この場でDiscordユーザーとの紐づけや解除を保存できます。", "Members are shown read-only from Kitsu. You can link or unlink Discord users here.")) + `</p>` + guildNoticeMarkup(guildNotice) + tableHTML + hiddenSection + `</section>`
 }
 
 func productionDepartmentNames(taskTypes []kitsu.TaskType) map[string]string {
