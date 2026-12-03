@@ -952,22 +952,31 @@ func renderCurrentProductionTeam(db *gorm.DB, r *http.Request, p model.Project, 
 			tableHTML +
 			`<div class="button-row"><button type="submit" class="btn">` + esc(userText("変更を保存", "Save changes")) + `</button></div></form>`
 	}
+	readOnlyTeam := p.ValidationOnly || p.ReadOnlyPreview
 	var hiddenContent strings.Builder
 	if len(hiddenTeam) > 0 {
-		hiddenContent.WriteString(`<form method="POST" action="` + esc(teamActionURL) + `">` +
-			`<input type="hidden" name="action" value="unhide_team_person">` +
-			`<input type="hidden" name="project_id" value="` + esc(p.KitsuProjectID) + `">` +
-			`<ul class="list-tight">`)
-		for _, person := range hiddenTeam {
-			hiddenContent.WriteString(`<li><span>` + esc(kitsuPersonDisplayName(person)) + `</span> ` +
-				`<button type="submit" name="team_unhide_kitsu_id" value="` + esc(strings.TrimSpace(person.ID)) + `" class="btn-ghost sm">` +
-				esc(userText("再表示", "Restore")) + `</button></li>`)
+		if readOnlyTeam {
+			hiddenContent.WriteString(`<ul class="list-tight">`)
+			for _, person := range hiddenTeam {
+				hiddenContent.WriteString(`<li><span>` + esc(kitsuPersonDisplayName(person)) + `</span></li>`)
+			}
+			hiddenContent.WriteString(`</ul>`)
+		} else {
+			hiddenContent.WriteString(`<form method="POST" action="` + esc(teamActionURL) + `">` +
+				`<input type="hidden" name="action" value="unhide_team_person">` +
+				`<input type="hidden" name="project_id" value="` + esc(p.KitsuProjectID) + `">` +
+				`<ul class="list-tight">`)
+			for _, person := range hiddenTeam {
+				hiddenContent.WriteString(`<li><span>` + esc(kitsuPersonDisplayName(person)) + `</span> ` +
+					`<button type="submit" name="team_unhide_kitsu_id" value="` + esc(strings.TrimSpace(person.ID)) + `" class="btn-ghost sm">` +
+					esc(userText("再表示", "Restore")) + `</button></li>`)
+			}
+			hiddenContent.WriteString(`</ul></form>`)
 		}
-		hiddenContent.WriteString(`</ul></form>`)
 	} else {
 		hiddenContent.WriteString(`<p class="field-help">` + esc(userText("表示しない人に設定されているメンバーはいません。", "No members are hidden.")) + `</p>`)
 	}
-	if len(visibleTeam) > 0 {
+	if !readOnlyTeam && len(visibleTeam) > 0 {
 		hiddenContent.WriteString(`<form method="POST" action="` + esc(teamActionURL) + `">` +
 			`<input type="hidden" name="action" value="hide_team_person">` +
 			`<input type="hidden" name="project_id" value="` + esc(p.KitsuProjectID) + `">` +
