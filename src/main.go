@@ -60,15 +60,49 @@ func MakeKitsuResponseContext(ctx context.Context, conf config.Config) (notifiab
 	if err != nil {
 		return nil, nil, fmt.Errorf("fetch projects: %w", err)
 	}
+	openIDs := make(map[string]struct{}, len(projects.Each))
+	missingProjects := make(map[string]struct{})
 	if allowed := registeredProjectIDsFromContext(ctx); allowed != nil {
 		filtered := make([]kitsu.Project, 0, len(projects.Each))
 		for _, p := range projects.Each {
 			if _, ok := allowed[p.ID]; ok {
 				filtered = append(filtered, p)
+				openIDs[p.ID] = struct{}{}
 			}
 		}
 		projects.Each = filtered
+
+		var absentFromOpen []string
+		for id := range allowed {
+			if _, ok := openIDs[id]; !ok {
+				absentFromOpen = append(absentFromOpen, id)
+			}
+		}
+		if len(absentFromOpen) > 0 {
+			allProjects, allErr := kitsu.GetProjectsWithContext(ctx)
+			if allErr != nil {
+				slog.Warn("Failed to fetch full Kitsu project list while checking missing productions",
+					"error_class", "kitsu_all_projects_fetch_failed",
+					"error", allErr)
+			} else {
+				allIDs := make(map[string]struct{}, len(allProjects.Each))
+				for _, p := range allProjects.Each {
+					allIDs[p.ID] = struct{}{}
+				}
+				for _, id := range absentFromOpen {
+					if _, ok := allIDs[id]; !ok {
+						missingProjects[id] = struct{}{}
+					}
+				}
+			}
+		}
+	} else {
+		for _, p := range projects.Each {
+			openIDs[p.ID] = struct{}{}
+		}
 	}
+	lastPollOpenProjects = openIDs
+	lastPollMissingProjects = missingProjects
 	if conf.Log {
 		slog.Info("Got projects: " + strconv.Itoa(len(projects.Each)))
 	}
@@ -790,6 +824,15 @@ var lastPollFailedProjects map[string]struct{}
 // last-successful-poll timestamp for vanished-task detection.
 var lastPollSucceededProjects map[string]struct{}
 
+// lastPollOpenProjects lists the registered project IDs seen in the open
+// projects list in the last poll.
+var lastPollOpenProjects map[string]struct{}
+
+// lastPollMissingProjects lists registered (non-ValidationOnly) project IDs
+// that were absent from both the open projects list and the full projects list
+// in the last poll.
+var lastPollMissingProjects map[string]struct{}
+
 // kitsuPersonIdentity is the name/email fallback identity of one Kitsu person.
 type kitsuPersonIdentity struct {
 	name  string
@@ -1095,6 +1138,55 @@ func notifyProductionFetchFailure(conf config.Config, db *gorm.DB, project model
 	}
 }
 
+// notifyProductionMissing sends the one-shot notice for a production that is
+// no longer present in Kitsu to the operations channel.
+func notifyProductionMissing(conf config.Config, db *gorm.DB, project model.Project) {
+	_, _, opsWebhookURL := getDiscordSettings(db, conf)
+	if opsWebhookURL == "" {
+		slog.Warn("Registered production is missing in Kitsu but no operations channel is configured",
+			"error_class", "production_missing_in_kitsu",
+			"productionID", project.KitsuProjectID,
+			"productionName", project.Name)
+		return
+	}
+	lang := "ja"
+	if project.Language == "en" {
+		lang = "en"
+	}
+	title := "KitsuSync 監視: Production が Kitsu に存在しません"
+	body := fmt.Sprintf("Production「%s」(%s) は Kitsu で削除されたため見つかりません。不要なら設定から接続を解除してください。",
+		project.Name, project.KitsuProjectID)
+	if lang == "en" {
+		title = "KitsuSync monitor: production not found in Kitsu"
+		body = fmt.Sprintf("Production %q (%s) was not found in Kitsu (it may have been deleted). If it is no longer needed, disconnect it from Settings.",
+			project.Name, project.KitsuProjectID)
+	}
+	payload := discord.Payload{Content: "**" + title + "**\n" + body}
+	if res := sendOpsWebhookMessage(payload, opsWebhookURL, "", ""); res.MessageID == "" {
+		slog.Warn("Production missing-in-Kitsu notice could not be delivered to the operations channel",
+			"error_class", "production_missing_in_kitsu_notify_failed",
+			"productionID", project.KitsuProjectID,
+			"category", res.FailureCategory)
+	} else {
+		slog.Warn("Registered production is missing in Kitsu",
+			"error_class", "production_missing_in_kitsu",
+			"productionID", project.KitsuProjectID,
+			"productionName", project.Name)
+	}
+}
+
+func handleProductionMissing(conf config.Config, db *gorm.DB, project model.Project) {
+	if db == nil {
+		return
+	}
+	key := model.ProductionMissingSettingKey(project.KitsuProjectID)
+	if strings.TrimSpace(model.GetSetting(db, key)) != "" {
+		return
+	}
+	model.SetSetting(db, key, time.Now().UTC().Format(time.RFC3339))
+	notifyProductionMissing(conf, db, project)
+}
+
 func runOnePoll(conf config.Config, db *gorm.DB) {
 	runOnePollContext(context.Background(), conf, db)
 }
@@ -1116,6 +1208,8 @@ func runOnePollContext(ctx context.Context, conf config.Config, db *gorm.DB) {
 	// Poll Kitsu with runtime credentials from DB/env/conf priority.
 	lastPollTaskStatuses = nil
 	lastPollFailedProjects = nil
+	lastPollOpenProjects = nil
+	lastPollMissingProjects = nil
 	pollCtx := ctx
 	if db != nil {
 		registered := make(map[string]struct{})
@@ -1155,6 +1249,15 @@ func runOnePollContext(ctx context.Context, conf config.Config, db *gorm.DB) {
 		for _, project := range model.ListProjects(db) {
 			if project.KitsuProjectID == "" || project.ValidationOnly {
 				continue
+			}
+			if _, missing := lastPollMissingProjects[project.KitsuProjectID]; missing {
+				handleProductionMissing(conf, db, project)
+				continue
+			}
+			if _, seen := lastPollOpenProjects[project.KitsuProjectID]; seen || lastPollProductionTaskCounts[project.KitsuProjectID] > 0 {
+				if model.ProductionMissingInKitsu(db, project.KitsuProjectID) {
+					model.DeleteSetting(db, model.ProductionMissingSettingKey(project.KitsuProjectID))
+				}
 			}
 			if recordProductionFetchFailureIfFailed(conf, db, project) {
 				continue

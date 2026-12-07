@@ -205,7 +205,7 @@ func dashboardProblemAction(r *http.Request, p model.Project, lang, hint string)
 func renderIADashboardWithRuntime(w http.ResponseWriter, r *http.Request, db *gorm.DB, runtimeHealthy func() bool) {
 	lang := currentLang(r)
 	projects := availableProjects(db)
-	productionCounts := productionConnectionCounts(projects)
+	productionCounts := productionConnectionCountsWithDB(db, projects)
 	var attentionRows strings.Builder
 	attentionCount := 0
 	for _, p := range projects {
@@ -435,13 +435,16 @@ func renderIAProductionList(w http.ResponseWriter, r *http.Request, db *gorm.DB,
 	projects := availableProjects(db)
 	for _, p := range projects {
 		class, label := productionConnectionStatus(p, lang)
+		if !p.ValidationOnly && !p.ReadOnlyPreview && model.ProductionMissingInKitsu(db, p.KitsuProjectID) {
+			class, label = "danger", tr(lang, "production.missing_in_kitsu")
+		}
 		_, _, hint := iaStatus(db, p, lang)
 		rows.WriteString(fmt.Sprintf(`<article class="section-card glass production-list-item"><div><h2>%s</h2><p class="field-help">%s</p></div><div class="production-list-state"><span class="status-pill %s">%s</span><span class="field-help">%s</span></div><a class="btn-ghost production-list-link" href="%s"><span class="production-list-open">%s</span></a></article>`, esc(p.Name), esc(tr(lang, "forum.current_state")), class, esc(label), esc(hint), esc(withLang("/bot/admin/projects?project="+url.QueryEscape(p.KitsuProjectID), r)), esc(tr(lang, "wizard.open_production"))))
 	}
 	if rows.Len() == 0 {
 		rows.WriteString(emptyState("-", tr(lang, "production.no_productions"), tr(lang, "production.connect_a_new_production")))
 	}
-	body := `<div class="section-stack"><p class="production-list-intro">` + esc(tr(lang, "production.settings_appear_after_you_select_a")) + `</p>` + productionListConnectionSummary(lang, productionConnectionCounts(projects)) + `<div class="production-list" aria-label="` + esc(tr(lang, "ia.production_list")) + `">` + rows.String() + `</div></div>`
+	body := `<div class="section-stack"><p class="production-list-intro">` + esc(tr(lang, "production.settings_appear_after_you_select_a")) + `</p>` + productionListConnectionSummary(lang, productionConnectionCountsWithDB(db, projects)) + `<div class="production-list" aria-label="` + esc(tr(lang, "ia.production_list")) + `">` + rows.String() + `</div></div>`
 	body = strings.Replace(body, rows.String(), simplifyProductionListRows(rows.String()), 1)
 	fmt.Fprint(w, adminPage(lang, tr(lang, "ia.production_list"), r, body))
 }
@@ -518,6 +521,8 @@ func renderIASelectedProduction(w http.ResponseWriter, r *http.Request, db *gorm
 	headerClass, headerLabel := "success", tr(lang, "wizard.connected")
 	if p.ValidationOnly {
 		headerClass, headerLabel = "warning", label
+	} else if !p.ReadOnlyPreview && model.ProductionMissingInKitsu(db, p.KitsuProjectID) {
+		headerClass, headerLabel = "danger", tr(lang, "production.missing_in_kitsu")
 	}
 	header := renderProductionContext(p, lang, r, tab, headerClass, headerLabel)
 	// Storage feedback belongs to the selected-Production page, rather than the
@@ -653,12 +658,14 @@ func renderSelectedProductionPanel(db *gorm.DB, r *http.Request, p model.Project
 }
 
 func renderCurrentProductionOverview(db *gorm.DB, r *http.Request, p model.Project, lang, statusClass, statusLabel, statusHint string) string {
+	missingInKitsu := !p.ValidationOnly && !p.ReadOnlyPreview && model.ProductionMissingInKitsu(db, p.KitsuProjectID)
 	productionStateClass, productionState := "success", tr(lang, "wizard.connected")
 	if p.ValidationOnly {
 		productionStateClass, productionState = "warning", tr(lang, "ia.validation_only")
-	}
-	if p.ReadOnlyPreview {
+	} else if p.ReadOnlyPreview {
 		productionStateClass, productionState = "neutral", tr(lang, "production.unconnected.status")
+	} else if missingInKitsu {
+		productionStateClass, productionState = "danger", tr(lang, "production.missing_in_kitsu")
 	}
 	discordClass, discordState := "neutral", tr(lang, "ia.not_connected")
 	if strings.TrimSpace(p.DiscordGuildID) != "" {
@@ -690,6 +697,9 @@ func renderCurrentProductionOverview(db *gorm.DB, r *http.Request, p model.Proje
 		}
 		issueIndex[cause] = len(issues)
 		issues = append(issues, productionOverviewIssue{cause: cause, count: 1, tab: tab})
+	}
+	if missingInKitsu {
+		addIssue(tr(lang, "production.missing_in_kitsu_issue"), "settings")
 	}
 	diagnoses := model.ListNotificationRoutingDiagnoses(db, p.KitsuProjectID, 100)
 	for _, diagnosis := range diagnoses {
@@ -2382,7 +2392,7 @@ func pipelineRoutingDetails(lang string, readiness SharedBotRuntimeReadiness, db
 		routing = tr(lang, "connections.status_configured")
 	}
 	projects := model.ListProjects(db)
-	connected := connectedProductionCount(projects)
+	connected := connectedProductionCountWithDB(db, projects)
 	routeCount := 0
 	configCount := 0
 	for _, project := range projects {
@@ -3229,7 +3239,7 @@ func renderWizardComplete(lang string, r *http.Request, db *gorm.DB, projectID s
 
 func renderDashboardMenuRefined(lang string, r *http.Request, db *gorm.DB, projects []model.Project, attentionCount int, readiness SharedBotRuntimeReadiness, runtimeHealthy func() bool) string {
 	type card struct{ label, path, description, first, second, firstClass, secondClass string }
-	productionCounts := productionConnectionCounts(projects)
+	productionCounts := productionConnectionCountsWithDB(db, projects)
 	systemLabel, systemClass, _ := overallRuntimeStatus(lang, readiness, Stats.Snapshot())
 	systemClass = canonicalDashboardBadgeClass(systemClass)
 	auditFirst, auditSecond, auditClass, auditSecondClass := dashboardAuditSummaryCanonical(lang, db)
@@ -3246,7 +3256,6 @@ func renderDashboardMenuRefined(lang string, r *http.Request, db *gorm.DB, proje
 	cards[0].second = discordStatus.Label
 	cards[0].firstClass = kitsuStatus.Class
 	cards[0].secondClass = discordStatus.Class
-	cards[1].first = fmt.Sprintf("%s %d", tr(lang, "wizard.connected"), connectedProductionCount(projects))
 	cards[1].first = fmt.Sprintf("%s %d", tr(lang, "wizard.connected"), productionCounts.Connected)
 	cards[1].second = fmt.Sprintf("%s %d", tr(lang, "production.unconnected.status"), productionCounts.Disconnected)
 	cards[1].secondClass = map[bool]string{true: "warning", false: "ok"}[productionCounts.Disconnected > 0]
@@ -3275,6 +3284,10 @@ type productionCounts struct {
 }
 
 func productionConnectionCounts(projects []model.Project) productionCounts {
+	return productionConnectionCountsWithDB(nil, projects)
+}
+
+func productionConnectionCountsWithDB(db *gorm.DB, projects []model.Project) productionCounts {
 	var counts productionCounts
 	for _, project := range projects {
 		if project.ValidationOnly {
@@ -3283,7 +3296,7 @@ func productionConnectionCounts(projects []model.Project) productionCounts {
 		counts.Total++
 		if project.ReadOnlyPreview {
 			counts.Disconnected++
-		} else {
+		} else if !model.ProductionMissingInKitsu(db, project.KitsuProjectID) {
 			counts.Connected++
 		}
 	}
@@ -3300,6 +3313,10 @@ func productionListConnectionSummary(lang string, counts productionCounts) strin
 
 func connectedProductionCount(projects []model.Project) int {
 	return productionConnectionCounts(projects).Connected
+}
+
+func connectedProductionCountWithDB(db *gorm.DB, projects []model.Project) int {
+	return productionConnectionCountsWithDB(db, projects).Connected
 }
 
 func productionConnectionStatus(project model.Project, lang string) (string, string) {
