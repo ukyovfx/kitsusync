@@ -45,7 +45,10 @@ var (
 	sessions        = map[string]sessionData{}
 	revokedSessions = map[string]time.Time{}
 	sessionStoreDB  *gorm.DB
-	sessionTTL      = 8 * time.Hour
+	sessionTTL = 30 * 24 * time.Hour
+	// recentAuthWindow is how long a fresh login counts as recently
+	// authenticated for the bot-token and destructive-action step-ups.
+	recentAuthWindow = 12 * time.Hour
 	// sessionDigestKey is generated once for this process and deliberately
 	// never persisted. Consequently, AdminSession rows from an earlier
 	// process cannot validate opaque browser tokens after a restart.
@@ -171,9 +174,9 @@ func createSessionTokenChecked(email, kitsuToken, role string, grantRecentAuth b
 	}
 	if grantRecentAuth {
 		// The authenticated login path reaches this only after successful Kitsu
-		// manager/admin verification. Reuse that verification for ten minutes;
-		// this window remains independent of the longer session TTL.
-		session.BotEditUntil = time.Now().Add(10 * time.Minute)
+		// manager/admin verification. Reuse that verification for the
+		// recent-auth window; it remains independent of the session TTL.
+		session.BotEditUntil = time.Now().Add(recentAuthWindow)
 	}
 	sessionMu.Lock()
 	delete(revokedSessions, token)
@@ -260,6 +263,14 @@ func sessionForToken(token string) (sessionData, bool) {
 
 	var persisted model.AdminSession
 	if err := db.Where("token_hash = ?", sessionTokenHash(token)).First(&persisted).Error; err != nil {
+		if !errors.Is(err, gorm.ErrRecordNotFound) && cachedOK && now.Before(cached.Expiry) {
+			// A transient store failure must not log the operator out or
+			// destroy the cached session: serve the still-valid cached
+			// session for this request and let the next one retry the
+			// store. Revocation is only inferred from a definitively
+			// missing row, handled below.
+			return cached, true
+		}
 		sessionMu.Lock()
 		delete(sessions, token)
 		if cachedOK && errors.Is(err, gorm.ErrRecordNotFound) {
@@ -323,6 +334,38 @@ func destroySession(token string) error {
 	return nil
 }
 
+// renewSessionIfNeeded slides a valid session forward once its remaining
+// lifetime falls below half the TTL, so an operator who keeps using the
+// console is not logged out mid-work. The persisted row and the browser
+// cookie are refreshed together; the recent-auth window is not extended,
+// so step-ups still re-verify on their own schedule.
+func renewSessionIfNeeded(w http.ResponseWriter, r *http.Request, token string) {
+	session, ok := sessionForToken(token)
+	if !ok {
+		return
+	}
+	now := time.Now()
+	if session.Expiry.Sub(now) >= sessionTTL/2 {
+		return
+	}
+	newExpiry := now.Add(sessionTTL)
+	sessionMu.Lock()
+	if until, revoked := revokedSessions[token]; revoked && now.Before(until) {
+		sessionMu.Unlock()
+		return
+	}
+	if cached, ok := sessions[token]; ok {
+		cached.Expiry = newExpiry
+		sessions[token] = cached
+	}
+	db := sessionStoreDB
+	sessionMu.Unlock()
+	if db != nil {
+		_ = db.Model(&model.AdminSession{}).Where("token_hash = ?", sessionTokenHash(token)).Update("expiry", newExpiry).Error
+	}
+	http.SetCookie(w, sessionCookie(r, token, int(sessionTTL.Seconds())))
+}
+
 func botEditAllowed(r *http.Request) bool {
 	session, ok := currentSessionData(r)
 	if !ok {
@@ -338,6 +381,7 @@ func RequireSession(next http.HandlerFunc) http.HandlerFunc {
 			http.Redirect(w, r, appendLang("/bot/login?next="+url.QueryEscape(r.URL.RequestURI()), currentLang(r)), http.StatusSeeOther)
 			return
 		}
+		renewSessionIfNeeded(w, r, cookie.Value)
 		next(w, r)
 	}
 }

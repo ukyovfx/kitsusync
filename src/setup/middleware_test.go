@@ -87,6 +87,102 @@ func TestRequireSessionAllowsValidCookie(t *testing.T) {
 	}
 }
 
+func TestRequireSessionRenewsSessionPastHalfLife(t *testing.T) {
+	resetSessions()
+	t.Cleanup(resetSessions)
+
+	token, err := newSessionTokenChecked("manager@example.com", "", "manager", "/bot/admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessionMu.Lock()
+	session := sessions[token]
+	session.Expiry = time.Now().Add(time.Hour)
+	sessions[token] = session
+	sessionMu.Unlock()
+
+	req := httptest.NewRequest(http.MethodGet, "/bot/admin", nil)
+	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: token})
+	rr := httptest.NewRecorder()
+	called := false
+	RequireSession(func(w http.ResponseWriter, r *http.Request) {
+		called = true
+		w.WriteHeader(http.StatusNoContent)
+	})(rr, req)
+	if !called {
+		t.Fatal("expected next handler to run for a valid session")
+	}
+	var renewed *http.Cookie
+	for _, cookie := range rr.Result().Cookies() {
+		if cookie.Name == sessionCookieName {
+			renewed = cookie
+		}
+	}
+	if renewed == nil {
+		t.Fatal("session past half its TTL was not renewed (no cookie re-issued)")
+	}
+	if renewed.MaxAge != int(sessionTTL.Seconds()) {
+		t.Fatalf("renewed cookie MaxAge = %d, want %d", renewed.MaxAge, int(sessionTTL.Seconds()))
+	}
+	sessionMu.Lock()
+	newExpiry := sessions[token].Expiry
+	sessionMu.Unlock()
+	if time.Until(newExpiry) < sessionTTL-time.Hour {
+		t.Fatalf("session expiry was not extended: %v remaining", time.Until(newExpiry))
+	}
+}
+
+func TestRequireSessionDoesNotRenewFreshSession(t *testing.T) {
+	resetSessions()
+	t.Cleanup(resetSessions)
+
+	token, err := newSessionTokenChecked("manager@example.com", "", "manager", "/bot/admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/bot/admin", nil)
+	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: token})
+	rr := httptest.NewRecorder()
+	RequireSession(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})(rr, req)
+	for _, cookie := range rr.Result().Cookies() {
+		if cookie.Name == sessionCookieName {
+			t.Fatal("fresh session was renewed unnecessarily")
+		}
+	}
+}
+
+func TestSessionValidationFallsBackToCacheOnStoreError(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "sessions.db")), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(&model.AdminSession{}); err != nil {
+		t.Fatal(err)
+	}
+	ConfigureSessionStore(db)
+	t.Cleanup(resetSessions)
+
+	token, err := newSessionTokenChecked("manager@example.com", "", "manager", "/bot/admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !validSession(token) {
+		t.Fatal("new persistent session was not valid")
+	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sqlDB.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if !validSession(token) {
+		t.Fatal("transient session-store failure logged the operator out instead of using the cached session")
+	}
+}
+
 func TestLogoutClearsSessionCookie(t *testing.T) {
 	resetSessions()
 
