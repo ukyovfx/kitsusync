@@ -3184,13 +3184,11 @@ func notificationLanguageOptions(lang, selected string) string {
 }
 
 func renderNotificationLanguageSection(r *http.Request, p model.Project, lang string) string {
-	return `<section class="section-card glass"><h2>` + esc(tr(lang, "wizard.discord_notification_language")) + `</h2>` +
-		`<form method="post" action="` + esc(withLang("/bot/admin/projects", r)) + `" class="form-stack">` +
+	return `<section class="section-card glass notification-language-card"><h2>` + esc(tr(lang, "wizard.discord_notification_language")) + `</h2>` +
+		`<form method="post" action="` + esc(withLang("/bot/admin/projects", r)) + `" class="notification-language-form">` +
 		`<input type="hidden" name="action" value="save_notification_language">` +
 		`<input type="hidden" name="project_id" value="` + esc(p.KitsuProjectID) + `">` +
-		`<select class="lang-select" name="notification_language">` + notificationLanguageOptions(lang, normalizedProductionNotificationLanguage(p.Language)) + `</select>` +
-		`<p class="field-help">` + esc(tr(lang, "wizard.used_for_future_discord_notifications_for")) + `</p>` +
-		`<div class="button-row"><button class="btn" type="submit">` + esc(tr(lang, "common.save")) + `</button></div>` +
+		`<select class="lang-select" name="notification_language" onchange="this.form.submit()">` + notificationLanguageOptions(lang, normalizedProductionNotificationLanguage(p.Language)) + `</select>` +
 		`</form></section>`
 }
 
