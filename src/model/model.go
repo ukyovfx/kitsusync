@@ -1241,6 +1241,27 @@ func DeleteSettingWithError(db *gorm.DB, key string) error {
 	return db.Where("key = ?", key).Delete(&Setting{}).Error
 }
 
+const SettingProductionMissingPrefix = "kitsu.production_missing."
+
+// ProductionMissingSettingKey returns the settings key recording when a
+// registered production was first detected as missing in Kitsu.
+func ProductionMissingSettingKey(projectID string) string {
+	return SettingProductionMissingPrefix + strings.TrimSpace(projectID)
+}
+
+// ProductionMissingInKitsu reports whether the production is currently marked
+// as deleted/missing in Kitsu in the settings table.
+func ProductionMissingInKitsu(db *gorm.DB, projectID string) bool {
+	if db == nil {
+		return false
+	}
+	id := strings.TrimSpace(projectID)
+	if id == "" {
+		return false
+	}
+	return strings.TrimSpace(GetSetting(db, ProductionMissingSettingKey(id))) != ""
+}
+
 func IsSecretSettingKey(key string) bool {
 	switch key {
 	case "kitsu.password", "kitsu.runtime_password_encrypted", "kitsu.runtime_token_encrypted", "discord.botToken", "discord.webhookURL", "discord.runtime_bot_token", "discord.runtime_bot_token_encrypted":

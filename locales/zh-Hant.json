@@ -947,6 +947,8 @@
   "production.discord_resources": "Discord 資源",
   "production.discord_resources_are_not_connected": "尚未連線 Discord 資源。",
   "production.follow_up_items": "後續確認項目",
+  "production.missing_in_kitsu": "在 Kitsu 中找不到",
+  "production.missing_in_kitsu_issue": "此 Production 已在 Kitsu 中被刪除。如果不再需要，請在設定中中斷連線。",
   "production.no_current_issues": "目前沒有問題。",
   "production.no_productions": "無專案",
   "production.nothing_was_removed_from_discord_or": "未從 Discord 或 KitsuSync 移除任何項目。原因請參閱下方的後續確認項目。",

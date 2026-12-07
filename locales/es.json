@@ -947,6 +947,8 @@
   "production.discord_resources": "Recursos de Discord",
   "production.discord_resources_are_not_connected": "Los recursos de Discord no están conectados.",
   "production.follow_up_items": "Elementos de seguimiento",
+  "production.missing_in_kitsu": "No encontrado en Kitsu",
+  "production.missing_in_kitsu_issue": "Esta producción ha sido eliminada en Kitsu. Si ya no es necesaria, desconéctela desde Configuración.",
   "production.no_current_issues": "No hay problemas actuales.",
   "production.no_productions": "Sin Producciones",
   "production.nothing_was_removed_from_discord_or": "No se eliminó nada de Discord ni de KitsuSync. Consulte los elementos de seguimiento a continuación para ver el motivo.",
