@@ -140,8 +140,8 @@ func TestNormalLoginGrantsRecentAuthenticationForConnectionsEdit(t *testing.T) {
 	sessionMu.Lock()
 	createdSession, exists := sessions[cookie.Value]
 	sessionMu.Unlock()
-	if !validSession(cookie.Value) || !exists || !time.Now().Before(createdSession.BotEditUntil) || time.Until(createdSession.BotEditUntil) > 10*time.Minute {
-		t.Fatal("newly authenticated admin session did not receive the 10-minute recent-auth window")
+	if !validSession(cookie.Value) || !exists || !time.Now().Before(createdSession.BotEditUntil) || time.Until(createdSession.BotEditUntil) > recentAuthWindow {
+		t.Fatal("newly authenticated admin session did not receive the recent-auth window")
 	}
 
 	db := newSetupStateTestDB(t)
