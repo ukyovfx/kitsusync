@@ -84,7 +84,7 @@ func TestProductionReviewControlsUseSharedSpacingAndControlTokens(t *testing.T) 
 		`.recipient-listbox{position:fixed;z-index:1110;`,
 		`.production-context .production-routing-editor .wizard-plan-table{overflow:visible}`,
 		`.production-context .routing-row-menu-panel{position:absolute;z-index:1100;right:0;top:calc(100% + var(--space-1,4px));min-width:200px;max-width:min(280px,calc(100vw - 16px));max-height:none;overflow:visible`,
-		`.production-context .production-unconfigured-state{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:var(--space-5,24px);`,
+		`.production-context .production-unconfigured-state{display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:var(--space-3,12px);`,
 		`.production-context .production-unconfigured-content{display:grid;grid-template-columns:minmax(0,1fr)`,
 	} {
 		if !strings.Contains(adminThemeCSS, rule) {
