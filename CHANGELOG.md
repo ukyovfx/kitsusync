@@ -2,6 +2,36 @@
 
 All notable changes to this project should be recorded here.
 
+## 1.4.0
+
+### Added - productions deleted in Kitsu are detected
+
+- The poller now cross-checks registered productions against Kitsu's full
+  project list. A production that no longer exists in Kitsu is marked as
+  missing in the overview, header, production list and connected counts, is
+  announced once to the operations channel, and is skipped by stall and
+  fetch-failure handling until it reappears. Nothing is disconnected or
+  deleted automatically.
+
+### Changed - admin sessions last 30 days and renew while in use
+
+- Admin login sessions now last 30 days instead of 8 hours and renew
+  automatically once less than half the lifetime remains, so an operator who
+  keeps working is not logged out mid-day. The recent-authentication window
+  for bot-token changes and destructive actions is now 12 hours instead of
+  10 minutes. A transient session-store error no longer logs the operator
+  out; the still-valid cached session is used for that request.
+
+### Fixed - settings and wizard layout
+
+- The Discord notification language section is compact and saves on change;
+  the explanatory text and Save button are gone.
+- The actions on an unconnected production page now stack under the
+  explanation instead of floating beside it.
+- The setup wizard's step indicator holds one aligned row in every shipped
+  language; long labels wrap inside their own column instead of pushing
+  steps onto a second row.
+
 ## 1.3.1
 
 ### Added - hide specific persons on the Production Team tab
