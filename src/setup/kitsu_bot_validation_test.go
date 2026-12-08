@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"app/src/model"
 )
 
 func zouStatus(next http.Handler) http.Handler {
@@ -58,6 +60,66 @@ func TestValidateKitsuBotTokenReadsRequiredEndpoints(t *testing.T) {
 		if !found {
 			t.Errorf("required endpoint was not read: %s", required)
 		}
+	}
+}
+
+func TestValidateKitsuBotTokenToleratesDeletedProduction(t *testing.T) {
+	db := newSetupStateTestDB(t)
+	if err := db.AutoMigrate(&model.Project{}); err != nil {
+		t.Fatalf("failed to migrate projects schema: %v", err)
+	}
+	if err := db.Create(&model.Project{KitsuProjectID: "gone-production", Name: "Gone"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&model.Project{KitsuProjectID: "alive-production", Name: "Alive"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(zouStatus(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/auth/authenticated" {
+			fmt.Fprint(w, `{"authenticated":true,"user":{"id":"bot-id","full_name":"KitsuSync Bot","is_bot":true,"active":true}}`)
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/api/data/projects/gone-production") {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		fmt.Fprint(w, `{}`)
+	})))
+	defer server.Close()
+
+	result := ValidateKitsuBotToken(db, server.URL, "test-bot-token", false)
+	if !result.Compatible() {
+		t.Fatalf("deleted production must not fail token validation: %+v", result)
+	}
+	if !result.HasMissingProductions() || len(result.MissingProductionIDs) != 1 || result.MissingProductionIDs[0] != "gone-production" {
+		t.Fatalf("missing production was not reported: %+v", result.MissingProductionIDs)
+	}
+}
+
+func TestValidateKitsuBotTokenStillFailsOnProductionPermissionError(t *testing.T) {
+	db := newSetupStateTestDB(t)
+	if err := db.AutoMigrate(&model.Project{}); err != nil {
+		t.Fatalf("failed to migrate projects schema: %v", err)
+	}
+	if err := db.Create(&model.Project{KitsuProjectID: "guarded-production", Name: "Guarded"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(zouStatus(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/auth/authenticated" {
+			fmt.Fprint(w, `{"authenticated":true,"user":{"id":"bot-id","full_name":"KitsuSync Bot","is_bot":true,"active":true}}`)
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/api/data/projects/guarded-production") {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		fmt.Fprint(w, `{}`)
+	})))
+	defer server.Close()
+
+	result := ValidateKitsuBotToken(db, server.URL, "test-bot-token", false)
+	if result.Compatible() || result.Classification != BotTokenPermissionInsufficient {
+		t.Fatalf("permission failure on a production must still fail validation: %+v", result)
 	}
 }
 

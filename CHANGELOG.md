@@ -12,6 +12,9 @@ All notable changes to this project should be recorded here.
   announced once to the operations channel, and is skipped by stall and
   fetch-failure handling until it reappears. Nothing is disconnected or
   deleted automatically.
+- Startup validation no longer treats a deleted production as a token
+  failure: the app starts and notifies for the remaining productions
+  instead of pausing in setup-required mode after a restart.
 
 ### Changed - admin sessions last 30 days and renew while in use
 

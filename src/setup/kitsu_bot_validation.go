@@ -47,16 +47,17 @@ type BotTokenReadResult struct {
 }
 
 type BotTokenValidationResult struct {
-	Classification   string
-	Stage            string
-	Authenticated    bool
-	IdentityID       string
-	IdentityName     string
-	IdentityIsBot    bool
-	Reads            []BotTokenReadResult
-	Failure          BotTokenReadResult
-	CommentsDegraded bool
-	CommentsFailure  BotTokenReadResult
+	Classification       string
+	Stage                string
+	Authenticated        bool
+	IdentityID           string
+	IdentityName         string
+	IdentityIsBot        bool
+	Reads                []BotTokenReadResult
+	Failure              BotTokenReadResult
+	CommentsDegraded     bool
+	CommentsFailure      BotTokenReadResult
+	MissingProductionIDs []string
 }
 
 func (r BotTokenValidationResult) Compatible() bool {
@@ -65,6 +66,10 @@ func (r BotTokenValidationResult) Compatible() bool {
 
 func (r BotTokenValidationResult) HasCommentsFailure() bool {
 	return r.CommentsDegraded
+}
+
+func (r BotTokenValidationResult) HasMissingProductions() bool {
+	return len(r.MissingProductionIDs) > 0
 }
 
 func recordBotTokenRead(result *BotTokenValidationResult, stage string, read BotTokenReadResult) {
@@ -240,6 +245,7 @@ func ValidateKitsuBotToken(db *gorm.DB, hostname, token string, includeComments 
 		}
 	}
 	for _, productionID := range productionIDs {
+		missing := false
 		for _, endpoint := range []string{
 			"/api/data/projects/" + url.PathEscape(productionID),
 			"/api/data/projects/" + url.PathEscape(productionID) + "/task-types",
@@ -252,10 +258,27 @@ func ValidateKitsuBotToken(db *gorm.DB, hostname, token string, includeComments 
 			_, read = botTokenGET(client, connection, endpoint, token, nil)
 			recordBotTokenRead(&result, result.Stage, read)
 			if !read.Success {
+				if read.StatusCode == http.StatusNotFound {
+					// The production was deleted in Kitsu. That is not a
+					// token or permission problem: the token validated
+					// against every shared endpoint, and the poller's
+					// missing-production detection surfaces the deleted
+					// production in the UI. Failing validation here would
+					// pause notifications for every remaining production
+					// on every restart.
+					missing = true
+					break
+				}
 				result.Failure = read
 				result.Classification = classifyBotTokenReadFailure(read)
 				return result
 			}
+		}
+		if missing {
+			result.MissingProductionIDs = append(result.MissingProductionIDs, productionID)
+			slog.Warn("Kitsu production registered locally no longer exists in Kitsu; validation continues without it",
+				"production_id", productionID,
+			)
 		}
 	}
 	result.Classification = BotTokenFullyCompatible
