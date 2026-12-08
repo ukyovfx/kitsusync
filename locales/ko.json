@@ -391,6 +391,7 @@
   "admin.kitsusync_public_url": "KitsuSync 공개 URL",
   "admin.mismatch": " (불일치)",
   "admin.morning_digest": "아침 다이제스트",
+  "admin.morning_digest_scope": "모든 Production에 공통인 설정입니다.",
   "admin.name": "이름",
   "admin.no_id": "ID 없음",
   "admin.no_stored_discord_channel_candidates_were": "이 프로덕션에 저장된 Discord 채널 후보가 없습니다.",

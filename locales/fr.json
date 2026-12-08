@@ -391,6 +391,7 @@
   "admin.kitsusync_public_url": "URL publique de kitsusync",
   "admin.mismatch": " (non-concordance)",
   "admin.morning_digest": "Résumé du matin",
+  "admin.morning_digest_scope": "Réglage commun à toutes les productions.",
   "admin.name": "Nom",
   "admin.no_id": "Aucun ID",
   "admin.no_stored_discord_channel_candidates_were": "Aucun salon Discord candidat enregistré n'a été trouvé pour cette Production.",

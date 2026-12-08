@@ -548,6 +548,8 @@ func init() {
 	uiText["en"]["admin.mismatch"] = " (mismatch)"
 	uiText["ja"]["admin.morning_digest"] = "朝のダイジェスト"
 	uiText["en"]["admin.morning_digest"] = "Morning digest"
+	uiText["ja"]["admin.morning_digest_scope"] = "すべてのProduction共通の設定です"
+	uiText["en"]["admin.morning_digest_scope"] = "Applies to all productions."
 	uiText["ja"]["admin.name"] = "名前"
 	uiText["en"]["admin.name"] = "Name"
 	uiText["ja"]["admin.no_id"] = "ID未設定"

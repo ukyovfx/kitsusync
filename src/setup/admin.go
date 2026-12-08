@@ -555,6 +555,19 @@ func AdminProjectsHandler(db *gorm.DB, fallbackGuildID, botToken string) http.Ha
 				safeLocalRedirect(w, r, redirectURL+"&tab=notifications&msg=error", "/bot/admin/projects")
 				return
 			}
+			if action == "save_morning_digest" {
+				val := strings.ToLower(strings.TrimSpace(r.FormValue("app_morning_digest_enabled")))
+				if val != MorningDigestEnabledOff {
+					val = MorningDigestEnabledOn
+				}
+				if err := model.SetSettingWithError(db, AppMorningDigestEnabledSettingKey, val); err != nil {
+					slog.Warn("App morning digest setting save failed", "error_class", "setting_persistence_failed")
+					safeLocalRedirect(w, r, redirectURL+"&tab=notifications&msg=error", "/bot/admin/projects")
+					return
+				}
+				safeLocalRedirect(w, r, redirectURL+"&tab=notifications&msg=saved", "/bot/admin/projects")
+				return
+			}
 			switch action {
 			case "execute_current_ia_discord_delete", "execute_validated_channel_delete", "complete_connection_cleanup", "remove_connection":
 				if !botEditAllowed(r) {
@@ -2325,36 +2338,7 @@ func renderOperationPatternForm(lang string, db *gorm.DB) string {
 	return `<form method="POST" id="operation-pattern-form" class="section-card glass connections-card connections-pattern-band" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 16px;">` +
 		`<input type="hidden" name="action" value="save_operation_pattern">` +
 		`<label class="conn-field-label" for="app-operation-pattern" style="margin:0;">` + esc(tr(lang, "admin.operation")) + `</label>` +
-		`<select id="app-operation-pattern" name="app_operation_pattern" style="width:auto;min-width:160px;">` + options.String() + `</select>` +
-		`<button type="submit" class="btn sm">` + esc(tr(lang, "common.save")) + `</button>` +
-		`</form>`
-}
-
-func renderMorningDigestStatusLine(lang string, db *gorm.DB) string {
-	label := "ON"
-	if !AppMorningDigestEnabled(db) {
-		label = "OFF"
-	}
-	line := t(lang, "朝のダイジェスト："+label, "Morning digest: "+label)
-	return `<section class="section-card glass connections-card connections-pattern-band"><p class="conn-note" style="margin:0;">` + esc(line) + `</p></section>`
-}
-
-func renderMorningDigestForm(lang string, r *http.Request, db *gorm.DB) string {
-	enabled := AppMorningDigestEnabled(db)
-	onSelected := ""
-	offSelected := ""
-	if enabled {
-		onSelected = " selected"
-	} else {
-		offSelected = " selected"
-	}
-	options := `<option value="` + MorningDigestEnabledOn + `"` + onSelected + `>ON</option>` +
-		`<option value="` + MorningDigestEnabledOff + `"` + offSelected + `>OFF</option>`
-	return `<form action="` + esc(withLang("/bot/admin/bot", r)) + `" method="POST" id="morning-digest-form" class="section-card glass connections-card connections-pattern-band" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 16px;">` +
-		`<input type="hidden" name="action" value="save_morning_digest">` +
-		`<label class="conn-field-label" for="app-morning-digest-enabled" style="margin:0;">` + esc(tr(lang, "admin.morning_digest")) + `</label>` +
-		`<select id="app-morning-digest-enabled" name="app_morning_digest_enabled" style="width:auto;min-width:160px;">` + options + `</select>` +
-		`<button type="submit" class="btn sm">` + esc(tr(lang, "common.save")) + `</button>` +
+		`<select id="app-operation-pattern" name="app_operation_pattern" style="width:auto;min-width:160px;" onchange="this.form.submit()">` + options.String() + `</select>` +
 		`</form>`
 }
 
@@ -2647,7 +2631,6 @@ func renderConnectionsDisplayBodyWithBotIdentity(lang string, r *http.Request, d
 	}
 	backupUnitNote := `<p class="conn-note" data-backup-unit-note style="margin-top:12px;">` + esc(tr(lang, "connections.backup_unit_back_up_the_sqlite")) + `</p>`
 	return renderOperationPatternStatusLine(lang, db) +
-		renderMorningDigestStatusLine(lang, db) +
 		`<div class="connections-summary-grid">` +
 		`<section class="section-card glass connections-card"><div class="page-heading connections-card-header"><h2>` + esc(tr(lang, "connections.kitsu")) + `</h2><span class="status-pill ` + esc(kitsuStatus.Class) + `" role="status">` + esc(kitsuStatus.Label) + `</span></div>` +
 		`<label class="conn-field-label">` + esc(tr(lang, "connections.kitsu_bot_api_token")) + `</label>` + kitsuTokenBox + commentsDegradedRow +
@@ -2724,8 +2707,6 @@ func renderConnectionsEditFormWithExternalURLStateAndBotID(lang string, r *http.
 		notice = `<div class="notice notice-success" role="status">` + esc(tr(lang, "connections.external_kitsu_url_saved")) + `</div>`
 	} else if r.URL.Query().Get("msg") == "operation_pattern_saved" {
 		notice = `<div class="notice notice-success" role="status">` + esc(tr(lang, "connections.operation_pattern_saved")) + `</div>`
-	} else if r.URL.Query().Get("msg") == "morning_digest_saved" {
-		notice = `<div class="notice notice-success" role="status">` + esc(tr(lang, "connections.morning_digest_setting_saved")) + `</div>`
 	} else if r.URL.Query().Get("msg") == "discord_receiver_saved" {
 		notice = `<div class="notice notice-success" role="status">` + esc(tr(lang, "connections.button_receiver_settings_saved")) + `</div>`
 	}
@@ -2821,7 +2802,6 @@ func renderConnectionsEditFormWithExternalURLStateAndBotID(lang string, r *http.
 	}
 	body := `<div class="section-stack connections-edit-stack" id="connections-edit">` + notice +
 		renderOperationPatternForm(lang, db) +
-		renderMorningDigestForm(lang, r, db) +
 		`<div class="connections-edit-grid">` +
 		`<section class="section-card glass connections-card"><div class="page-heading connections-card-header"><h2>` + esc(tr(lang, "connections.kitsu")) + `</h2><span class="status-pill ` + esc(kitsuStatus.Class) + `" role="status">` + esc(kitsuStatus.Label) + `</span></div>` +
 		`<form method="POST" class="connection-save-form" id="kitsu-connection-form"><input type="hidden" name="action" value="save_kitsu"><div class="connection-form-field"><label class="conn-field-label" for="kitsu-bot-token">` + esc(tr(lang, "connections.kitsu_bot_api_token")) + `</label>` + kitsuTokenInput + `</div>` + externalURLField + advancedDetails + `<div class="button-row connections-actions conn-card-actions"><button id="kitsu-recheck" type="submit" class="btn">` + esc(connectionSaveLabel(lang, kitsuConfigured)) + `</button></div></form>` +
@@ -3026,20 +3006,6 @@ func BotHandlerWithRuntime(db *gorm.DB, kitsuReconnect func(), runtimeHealthy fu
 					return
 				}
 				http.Redirect(w, r, withLang("/bot/admin/bot?edit=1", r)+"&msg=operation_pattern_saved", http.StatusSeeOther)
-				return
-			}
-			if action == "save_morning_digest" {
-				val := strings.ToLower(strings.TrimSpace(r.FormValue("app_morning_digest_enabled")))
-				if val != MorningDigestEnabledOff {
-					val = MorningDigestEnabledOn
-				}
-				if err := model.SetSettingWithError(db, AppMorningDigestEnabledSettingKey, val); err != nil {
-					slog.Warn("App morning digest setting save failed", "error_class", "setting_persistence_failed")
-					w.WriteHeader(http.StatusInternalServerError)
-					fmt.Fprint(w, renderKitsuConnectionError(lang, tr(lang, "connections.the_morning_digest_setting_could_not")))
-					return
-				}
-				http.Redirect(w, r, withLang("/bot/admin/bot?edit=1", r)+"&msg=morning_digest_saved", http.StatusSeeOther)
 				return
 			}
 			if action == "save_external_kitsu_url" {

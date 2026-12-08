@@ -647,7 +647,7 @@ func renderSelectedProductionPanel(db *gorm.DB, r *http.Request, p model.Project
 		if r != nil && r.URL.Query().Get("edit_routing") == "1" {
 			return notifications
 		}
-		return notifications + renderNotificationLanguageSection(r, p, lang) + renderForumSettingsLink(db, r, p, lang) + renderHandoffSettingsLink(r, p, lang)
+		return notifications + renderMorningDigestSection(db, r, p, lang) + renderNotificationLanguageSection(r, p, lang) + renderForumSettingsLink(db, r, p, lang) + renderHandoffSettingsLink(r, p, lang)
 	case "team":
 		return renderCurrentProductionTeam(db, r, p, lang, botTokens...)
 	case "settings":
@@ -3191,6 +3191,29 @@ func notificationLanguageOptions(lang, selected string) string {
 		out.WriteString(`<option value="` + esc(language.Code) + `"` + selectedAttr(selected == language.Code) + `>` + esc(label) + `</option>`)
 	}
 	return out.String()
+}
+
+// renderMorningDigestSection renders the app-wide morning digest toggle at
+// the top of a Production's notifications tab. The digest DM covers every
+// Production, so the setting is global even though it lives here; the scope
+// note says so. Like the language picker below it, the select saves on change.
+func renderMorningDigestSection(db *gorm.DB, r *http.Request, p model.Project, lang string) string {
+	onSelected := ""
+	offSelected := ""
+	if AppMorningDigestEnabled(db) {
+		onSelected = " selected"
+	} else {
+		offSelected = " selected"
+	}
+	options := `<option value="` + MorningDigestEnabledOn + `"` + onSelected + `>ON</option>` +
+		`<option value="` + MorningDigestEnabledOff + `"` + offSelected + `>OFF</option>`
+	return `<section class="section-card glass notification-language-card morning-digest-card"><h2>` + esc(tr(lang, "admin.morning_digest")) + `</h2>` +
+		`<p class="field-help">` + esc(tr(lang, "admin.morning_digest_scope")) + `</p>` +
+		`<form method="post" action="` + esc(withLang("/bot/admin/projects", r)) + `" class="notification-language-form">` +
+		`<input type="hidden" name="action" value="save_morning_digest">` +
+		`<input type="hidden" name="project_id" value="` + esc(p.KitsuProjectID) + `">` +
+		`<select class="lang-select" name="app_morning_digest_enabled" onchange="this.form.submit()">` + options + `</select>` +
+		`</form></section>`
 }
 
 func renderNotificationLanguageSection(r *http.Request, p model.Project, lang string) string {

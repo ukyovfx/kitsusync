@@ -700,97 +700,86 @@ func TestMorningDigestSettingRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Unset state renders ON in view mode and edit mode (both ja and en).
-	for _, tc := range []struct {
-		lang     string
-		viewWant string
-		label    string
-	}{
-		{lang: "ja", viewWant: "朝のダイジェスト：ON", label: "朝のダイジェスト"},
-		{lang: "en", viewWant: "Morning digest: ON", label: "Morning digest"},
-	} {
-		vReq := httptest.NewRequest(http.MethodGet, "/bot/admin/bot?lang="+tc.lang, nil)
-		vRec := httptest.NewRecorder()
-		BotHandlerWithRuntime(db, nil, func() bool { return true }).ServeHTTP(vRec, vReq)
-		if !strings.Contains(vRec.Body.String(), tc.viewWant) {
-			t.Fatalf("unset view mode (%s) missing %q", tc.lang, tc.viewWant)
+	// The setting no longer lives on the Bot page: neither view nor edit mode
+	// mentions the digest there anymore.
+	for _, u := range []string{"/bot/admin/bot?lang=ja", "/bot/admin/bot?edit=1&lang=ja"} {
+		bReq := httptest.NewRequest(http.MethodGet, u, nil)
+		bRec := httptest.NewRecorder()
+		BotHandlerWithRuntime(db, nil, func() bool { return true }).ServeHTTP(bRec, bReq)
+		if strings.Contains(bRec.Body.String(), "朝のダイジェスト") {
+			t.Fatalf("bot page %s must not contain the morning digest setting anymore", u)
 		}
+	}
 
-		eReq := httptest.NewRequest(http.MethodGet, "/bot/admin/bot?edit=1&lang="+tc.lang, nil)
-		eRec := httptest.NewRecorder()
-		BotHandlerWithRuntime(db, nil, func() bool { return true }).ServeHTTP(eRec, eReq)
-		eBody := eRec.Body.String()
+	// It renders at the top of a Production's notifications tab instead, as
+	// an auto-save select (ON selected while unset).
+	project := model.Project{KitsuProjectID: "digest-production", Name: "Digest Production", Language: "ja"}
+	if err := db.Create(&project).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		lang  string
+		label string
+	}{
+		{lang: "ja", label: "朝のダイジェスト"},
+		{lang: "en", label: "Morning digest"},
+	} {
+		tReq := httptest.NewRequest(http.MethodGet, "/bot/admin/projects?project=digest-production&tab=notifications&lang="+tc.lang, nil)
+		tRec := httptest.NewRecorder()
+		AdminProjectsHandler(db, "", "")(tRec, tReq)
+		tBody := tRec.Body.String()
 		for _, want := range []string{
-			`id="morning-digest-form"`,
 			`name="action" value="save_morning_digest"`,
 			`name="app_morning_digest_enabled"`,
 			tc.label,
 			`<option value="on" selected>ON</option>`,
 			`<option value="off">OFF</option>`,
 		} {
-			if !strings.Contains(eBody, want) {
-				t.Fatalf("unset edit mode (%s) missing %q", tc.lang, want)
+			if !strings.Contains(tBody, want) {
+				t.Fatalf("notifications tab (%s) missing %q", tc.lang, want)
 			}
 		}
 	}
 
-	// Save OFF via save_morning_digest.
+	// Save OFF via the projects handler.
 	offForm := url.Values{
 		"action":                     {"save_morning_digest"},
+		"project_id":                 {"digest-production"},
 		"app_morning_digest_enabled": {"off"},
 	}
-	offReq := httptest.NewRequest(http.MethodPost, "/bot/admin/bot?lang=ja", strings.NewReader(offForm.Encode()))
+	offReq := httptest.NewRequest(http.MethodPost, "/bot/admin/projects?lang=ja", strings.NewReader(offForm.Encode()))
 	offReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	offRec := httptest.NewRecorder()
-	BotHandler(db, nil).ServeHTTP(offRec, offReq)
+	AdminProjectsHandler(db, "", "")(offRec, offReq)
 	if offRec.Code != http.StatusSeeOther {
 		t.Fatalf("expected 303 redirect on save_morning_digest=off, got %d (%s)", offRec.Code, offRec.Body.String())
 	}
 	loc := offRec.Header().Get("Location")
-	if !strings.Contains(loc, "edit=1") || !strings.Contains(loc, "msg=morning_digest_saved") {
+	if !strings.Contains(loc, "tab=notifications") || !strings.Contains(loc, "msg=saved") {
 		t.Fatalf("unexpected redirect location %q", loc)
 	}
 	if AppMorningDigestEnabled(db) {
 		t.Fatal("expected morning digest to be disabled after saving off")
 	}
 
-	// Follow redirect in ja and en to check saved notice and OFF selected.
-	for _, tc := range []struct {
-		lang   string
-		notice string
-		view   string
-	}{
-		{lang: "ja", notice: "朝のダイジェスト設定を保存しました。", view: "朝のダイジェスト：OFF"},
-		{lang: "en", notice: "Morning digest setting saved.", view: "Morning digest: OFF"},
-	} {
-		eReq := httptest.NewRequest(http.MethodGet, "/bot/admin/bot?edit=1&lang="+tc.lang+"&msg=morning_digest_saved", nil)
-		eRec := httptest.NewRecorder()
-		BotHandlerWithRuntime(db, nil, func() bool { return true }).ServeHTTP(eRec, eReq)
-		eBody := eRec.Body.String()
-		if !strings.Contains(eBody, tc.notice) {
-			t.Fatalf("edit mode (%s) missing saved notice %q", tc.lang, tc.notice)
-		}
-		if !strings.Contains(eBody, `<option value="off" selected>OFF</option>`) {
-			t.Fatalf("edit mode (%s) did not keep OFF selected", tc.lang)
-		}
-
-		vReq := httptest.NewRequest(http.MethodGet, "/bot/admin/bot?lang="+tc.lang, nil)
-		vRec := httptest.NewRecorder()
-		BotHandlerWithRuntime(db, nil, func() bool { return true }).ServeHTTP(vRec, vReq)
-		if !strings.Contains(vRec.Body.String(), tc.view) {
-			t.Fatalf("off view mode (%s) missing %q", tc.lang, tc.view)
-		}
+	// The tab now shows OFF selected.
+	tReq := httptest.NewRequest(http.MethodGet, "/bot/admin/projects?project=digest-production&tab=notifications&lang=ja", nil)
+	tRec := httptest.NewRecorder()
+	AdminProjectsHandler(db, "", "")(tRec, tReq)
+	if !strings.Contains(tRec.Body.String(), `<option value="off" selected>OFF</option>`) {
+		t.Fatal("notifications tab did not keep OFF selected")
 	}
 
-	// Save ON back via save_morning_digest.
+	// Save ON back via the projects handler.
 	onForm := url.Values{
 		"action":                     {"save_morning_digest"},
+		"project_id":                 {"digest-production"},
 		"app_morning_digest_enabled": {"on"},
 	}
-	onReq := httptest.NewRequest(http.MethodPost, "/bot/admin/bot?lang=en", strings.NewReader(onForm.Encode()))
+	onReq := httptest.NewRequest(http.MethodPost, "/bot/admin/projects?lang=en", strings.NewReader(onForm.Encode()))
 	onReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	onRec := httptest.NewRecorder()
-	BotHandler(db, nil).ServeHTTP(onRec, onReq)
+	AdminProjectsHandler(db, "", "")(onRec, onReq)
 	if onRec.Code != http.StatusSeeOther {
 		t.Fatalf("expected 303 redirect on save_morning_digest=on, got %d", onRec.Code)
 	}
