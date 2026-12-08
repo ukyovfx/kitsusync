@@ -2,6 +2,12 @@
 
 All notable changes to this project should be recorded here.
 
+## 1.4.2
+
+### Fixed
+
+- Disconnecting a production from the danger zone always failed. The form asks for the disconnect phrase, but the server compared the input against the delete phrase, so the two never matched in any language and every attempt ended in an error with the production still registered. The server now checks the phrase the form actually shows. A regression test covers the disconnect through the handler with the UI phrase in Japanese and English.
+
 ## 1.4.1
 
 ### Changed - settings placement and saving
