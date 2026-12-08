@@ -391,6 +391,7 @@
   "admin.kitsusync_public_url": "KitsuSync 公开 URL",
   "admin.mismatch": "（不一致）",
   "admin.morning_digest": "晨间摘要",
+  "admin.morning_digest_scope": "适用于所有 Production 的通用设置。",
   "admin.name": "名称",
   "admin.no_id": "未设置 ID",
   "admin.no_stored_discord_channel_candidates_were": "未找到此项目已保存的 Discord 频道候选。",
