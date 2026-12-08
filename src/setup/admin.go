@@ -656,7 +656,7 @@ func AdminProjectsHandler(db *gorm.DB, fallbackGuildID, botToken string) http.Ha
 				return
 			}
 			if action == "remove_connection" {
-				expected := tr(lang, "admin.delete_3")
+				expected := tr(lang, "production.disconnect")
 				if projectID != "" && strings.TrimSpace(r.FormValue("confirm_text")) == expected {
 					project := model.FindProjectByKitsuID(db, projectID)
 					projectName, guildID := "", ""
