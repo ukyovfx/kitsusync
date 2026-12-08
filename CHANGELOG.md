@@ -2,6 +2,17 @@
 
 All notable changes to this project should be recorded here.
 
+## 1.4.1
+
+### Changed - settings placement and saving
+
+- The morning digest toggle moved from the Bot connection page to the top
+  of each Production's notifications tab, labelled as a setting that
+  applies to all productions. Like the notification language picker, it
+  saves as soon as it is changed.
+- The operation pattern select on the Bot page also saves on change. Both
+  settings lose their separate save buttons.
+
 ## 1.4.0
 
 ### Added - productions deleted in Kitsu are detected
