@@ -2,6 +2,21 @@
 
 All notable changes to this project should be recorded here.
 
+## 1.5.1
+
+### Added
+
+- The system status page now shows forum target validation results (missing forums, tag problems, and the reason when the check itself failed) and any morning-digest deliveries that were discarded unsent after the catch-up deadline, instead of keeping both in the log only.
+- The /health response body now includes the runtime mode (configured, degraded, or setup_required), so external monitoring can read the state while the status code keeps its liveness meaning.
+
+### Fixed
+
+- Saving in the admin UI no longer shows the success notice when the save actually failed; a failed save now shows a failure notice.
+- If the Kitsu token stops working while the app is running, /ready now reports the degraded state immediately and recovers after the next successful poll, instead of claiming ready until a restart.
+- User-mapping write failures are no longer silently discarded: admin actions report the failure, and background paths log it with an error class.
+- Discord rate limiting during setup operations is now shared across calls, so hitting a 429 also slows subsequent calls instead of each one retrying into the limit on its own.
+- The "production missing in Kitsu" operations notice is now marked as sent only after it was actually delivered; a failed attempt is retried (at most every 30 minutes) instead of never being sent again.
+
 ## 1.5.0
 
 ### Changed
