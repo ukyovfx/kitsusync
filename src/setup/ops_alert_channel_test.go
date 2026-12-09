@@ -54,8 +54,11 @@ func TestOpsAlertChannelSettingRoundTripAndUI(t *testing.T) {
 
 	// Edit view renders text input fallback when bot/guild is not connected.
 	editFallback := renderConnectionsEditFormWithHealth("en", httptest.NewRequest(http.MethodGet, "/bot/admin/bot?edit=1&lang=en", nil), db, "", "ok", "Connected", "https://kitsu.example.test", true, false, "")
-	if !strings.Contains(editFallback, `name="action" value="save_ops_alert_channel"`) || !strings.Contains(editFallback, `id="ops-alert-channel-id"`) {
-		t.Fatalf("edit fallback missing ops alert channel form: %s", editFallback)
+	if !strings.Contains(editFallback, `id="ops-alert-channel-id"`) || !strings.Contains(editFallback, `name="app_ops_alert_channel_id"`) {
+		t.Fatalf("edit fallback missing ops alert channel field: %s", editFallback)
+	}
+	if got := strings.Count(editFallback, `connection-external-url-controls`); got != 1 {
+		t.Fatalf("expected exactly 1 connection-external-url-controls in edit view, got %d", got)
 	}
 
 	// Edit view renders auto-save select when bot+guild channels are available.
