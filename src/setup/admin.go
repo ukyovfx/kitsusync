@@ -2314,8 +2314,19 @@ func operationPatternLabel(lang, pattern string) string {
 }
 
 func renderOperationPatternStatusLine(lang string, db *gorm.DB) string {
-	label := operationPatternLabel(lang, AppOperationPattern(db))
-	line := t(lang, "運用："+label, "Operation: "+label)
+	pattern := AppOperationPattern(db)
+	var line string
+	if pattern == "" {
+		routeState := evaluatePublicRouteState(db)
+		if DiscordApplicationPublicKey(db) != "" && routeState.ConfiguredURL != "" {
+			line = tr(lang, "admin.operation_effective_external_receiver")
+		} else {
+			line = tr(lang, "admin.operation_effective_external_receiver_unconfigured")
+		}
+	} else {
+		label := operationPatternLabel(lang, pattern)
+		line = t(lang, "運用："+label, "Operation: "+label)
+	}
 	return `<section class="section-card glass connections-card connections-pattern-band"><p class="conn-note" style="margin:0;">` + esc(line) + `</p></section>`
 }
 
@@ -2345,6 +2356,67 @@ func renderOperationPatternForm(lang string, db *gorm.DB) string {
 const discordBotInvitePermissions int64 = (1 << 4) | (1 << 10) | (1 << 11) | (1 << 14) | (1 << 16) | (1 << 34) | (1 << 38)
 
 var botGuildLister = ListBotGuilds
+
+var botGuildChannelLister = ListGuildChannels
+
+func renderOpsAlertChannelDisplayRow(lang string, db *gorm.DB) string {
+	channelID := AppOpsAlertChannelID(db)
+	box := `<div class="conn-robox is-unset">` + esc(tr(lang, "wizard.not_configured")) + `</div>`
+	if channelID != "" {
+		box = `<div class="conn-robox">` + esc(channelID) + `</div>`
+	}
+	return `<label class="conn-field-label" style="margin-top:10px;">` + esc(tr(lang, "connections.ops_alert_channel")) + `</label>` + box
+}
+
+func renderOpsAlertChannelForm(lang string, db *gorm.DB, discordConfigured, discordHealthy bool) string {
+	savedChannelID := AppOpsAlertChannelID(db)
+	botToken := storedRuntimeDiscordBotToken(db)
+	savedGuildID := ""
+	if db != nil {
+		savedGuildID = strings.TrimSpace(model.GetSetting(db, "discord.guildID"))
+	}
+	if discordConfigured && discordHealthy && botToken != "" && savedGuildID != "" {
+		channels, err := botGuildChannelLister(savedGuildID, botToken)
+		if err == nil {
+			var options strings.Builder
+			options.WriteString(`<option value="">` + esc(tr(lang, "wizard.not_configured")) + `</option>`)
+			foundSelected := false
+			for _, ch := range channels {
+				if ch.Type != 0 && ch.Type != 5 {
+					continue
+				}
+				cid := strings.TrimSpace(ch.ID)
+				if cid == "" {
+					continue
+				}
+				sel := ""
+				if cid == savedChannelID {
+					sel = " selected"
+					foundSelected = true
+				}
+				label := strings.TrimSpace(ch.Name)
+				if label == "" {
+					label = cid
+				} else {
+					label = "#" + label + " (" + cid + ")"
+				}
+				options.WriteString(`<option value="` + esc(cid) + `"` + sel + `>` + esc(label) + `</option>`)
+			}
+			if savedChannelID != "" && !foundSelected {
+				options.WriteString(`<option value="` + esc(savedChannelID) + `" selected>` + esc(savedChannelID) + `</option>`)
+			}
+			return `<form method="POST" id="ops-alert-channel-form" class="connection-save-form" style="margin-top:12px;">` +
+				`<input type="hidden" name="action" value="save_ops_alert_channel">` +
+				`<div class="connection-form-field"><label class="conn-field-label" for="ops-alert-channel-id">` + esc(tr(lang, "connections.ops_alert_channel")) + `</label>` +
+				`<select id="ops-alert-channel-id" name="app_ops_alert_channel_id" onchange="this.form.submit()">` + options.String() + `</select></div></form>`
+		}
+		slog.Warn("Discord ops alert channel list fetch failed", "error_class", connectionErrorClass(err), "err", err)
+	}
+	return `<form method="POST" id="ops-alert-channel-form" class="connection-save-form" style="margin-top:12px;">` +
+		`<input type="hidden" name="action" value="save_ops_alert_channel">` +
+		`<div class="connection-form-field"><label class="conn-field-label" for="ops-alert-channel-id">` + esc(tr(lang, "connections.ops_alert_channel")) + `</label>` +
+		`<div class="connection-external-url-controls"><input id="ops-alert-channel-id" type="text" name="app_ops_alert_channel_id" value="` + esc(savedChannelID) + `" autocomplete="off" spellcheck="false"><button id="save-ops-alert-channel" type="submit" class="btn sm">` + esc(tr(lang, "common.save")) + `</button></div></div></form>`
+}
 
 func discordBotInviteURL(botID string) string {
 	botID = strings.TrimSpace(botID)
@@ -2641,6 +2713,7 @@ func renderConnectionsDisplayBodyWithBotIdentity(lang string, r *http.Request, d
 		`<div style="margin-top:10px;"><label class="conn-field-label">` + esc(tr(lang, "connections.kitsu_endpoint_for_api")) + `</label><div class="hostrow"><span class="hostval">` + esc(host) + `</span></div>` + apiBaseRow + `</div></details></section>` +
 		`<section class="section-card glass connections-card"><div class="page-heading connections-card-header"><h2>` + esc(tr(lang, "connections.discord")) + `</h2><span class="status-pill ` + esc(discordStatus.Class) + `" role="status">` + esc(discordStatus.Label) + `</span></div>` +
 		`<label class="conn-field-label">` + esc(tr(lang, "connections.discord_bot_token")) + `</label>` + discordTokenBox +
+		renderOpsAlertChannelDisplayRow(lang, db) +
 		`<p class="conn-note">` + esc(discordNote) + `</p>` + botIdentityRow + inviteBlock + `</section>` +
 		`</div>` + renderDiscordButtonReceiverSection(lang, r, db, false) + backupUnitNote +
 		`<div class="button-row connections-actions"><a class="btn" href="` + esc(editURL) + `">` + esc(tr(lang, "connections.edit_connection_settings")) + `</a><a class="btn-ghost" href="` + esc(withLang("/bot/admin/projects", r)) + `">` + esc(tr(lang, "production.unconnected.back")) + `</a></div>` +
@@ -2709,6 +2782,8 @@ func renderConnectionsEditFormWithExternalURLStateAndBotID(lang string, r *http.
 		notice = `<div class="notice notice-success" role="status">` + esc(tr(lang, "connections.operation_pattern_saved")) + `</div>`
 	} else if r.URL.Query().Get("msg") == "discord_receiver_saved" {
 		notice = `<div class="notice notice-success" role="status">` + esc(tr(lang, "connections.button_receiver_settings_saved")) + `</div>`
+	} else if r.URL.Query().Get("msg") == "ops_alert_channel_saved" {
+		notice = `<div class="notice notice-success" role="status">` + esc(tr(lang, "connections.ops_alert_channel_saved")) + `</div>`
 	}
 	kitsuConfigured := strings.TrimSpace(StoredRuntimeKitsuToken(db)) != ""
 	discordConfigured := strings.TrimSpace(storedRuntimeDiscordBotToken(db)) != ""
@@ -2807,7 +2882,7 @@ func renderConnectionsEditFormWithExternalURLStateAndBotID(lang string, r *http.
 		`<form method="POST" class="connection-save-form" id="kitsu-connection-form"><input type="hidden" name="action" value="save_kitsu"><div class="connection-form-field"><label class="conn-field-label" for="kitsu-bot-token">` + esc(tr(lang, "connections.kitsu_bot_api_token")) + `</label>` + kitsuTokenInput + `</div>` + externalURLField + advancedDetails + `<div class="button-row connections-actions conn-card-actions"><button id="kitsu-recheck" type="submit" class="btn">` + esc(connectionSaveLabel(lang, kitsuConfigured)) + `</button></div></form>` +
 		`<form method="POST" id="external-kitsu-url-form" hidden><input type="hidden" name="action" value="save_external_kitsu_url"></form></section>` +
 		`<section class="section-card glass connections-card"><div class="page-heading connections-card-header"><h2>` + esc(tr(lang, "connections.discord")) + `</h2><span class="status-pill ` + esc(discordStatus.Class) + `" role="status">` + esc(discordStatus.Label) + `</span></div>` +
-		`<form method="POST" class="connection-save-form"><input type="hidden" name="action" value="save_discord"><div class="connection-form-field"><label class="conn-field-label" for="discord-bot-token">` + esc(tr(lang, "connections.discord_bot_token")) + `</label>` + discordTokenInput + `</div>` + discordGuildField + `<p class="conn-note" style="margin-top:10px;">` + esc(discordStatusNote) + `</p><div class="connection-field-row"><dt>` + esc(tr(lang, "connections.bot")) + `</dt><dd>` + esc(identity) + `</dd></div>` + discordInviteBlock + `<div class="button-row connections-actions conn-card-actions"><button id="discord-recheck" type="submit" class="btn">` + esc(connectionSaveLabel(lang, discordConfigured)) + `</button></div></form></section>` +
+		`<form method="POST" class="connection-save-form"><input type="hidden" name="action" value="save_discord"><div class="connection-form-field"><label class="conn-field-label" for="discord-bot-token">` + esc(tr(lang, "connections.discord_bot_token")) + `</label>` + discordTokenInput + `</div>` + discordGuildField + `<p class="conn-note" style="margin-top:10px;">` + esc(discordStatusNote) + `</p><div class="connection-field-row"><dt>` + esc(tr(lang, "connections.bot")) + `</dt><dd>` + esc(identity) + `</dd></div>` + discordInviteBlock + `<div class="button-row connections-actions conn-card-actions"><button id="discord-recheck" type="submit" class="btn">` + esc(connectionSaveLabel(lang, discordConfigured)) + `</button></div></form>` + renderOpsAlertChannelForm(lang, db, discordConfigured, discordHealthy) + `</section>` +
 		`</div>` + renderDiscordButtonReceiverSection(lang, r, db, true) + `<div class="button-row connections-navigation connections-footer"><a class="btn-ghost" href="` + esc(withLang("/bot/admin/bot", r)) + `">` + esc(tr(lang, "common.back_to_connections")) + `</a></div><script>(function(){var saveText='` + esc(tr(lang, "connections.save_changes")) + `';var host=document.getElementById('kitsu-hostname');var hostSubmit=document.getElementById('kitsu-recheck');if(host&&hostSubmit){host.addEventListener('input',function(){if(host.value!==host.getAttribute('data-initial-value'))hostSubmit.textContent=saveText;});}var externalURL=document.getElementById('kitsu-external-url'),externalURLSaveButton=document.getElementById('save-external-kitsu-url');if(externalURL&&externalURLSaveButton){function updateExternalURLSaveState(){externalURLSaveButton.disabled=externalURL.value===externalURL.getAttribute('data-initial-value');}externalURL.addEventListener('input',updateExternalURLSaveState);updateExternalURLSaveState();}}());</script></div>`
 	return body
 }
@@ -3148,6 +3223,29 @@ func BotHandlerWithRuntime(db *gorm.DB, kitsuReconnect func(), runtimeHealthy fu
 				}
 				w.WriteHeader(http.StatusBadRequest)
 				fmt.Fprint(w, renderKitsuConnectionError(lang, r, tr(lang, "connections.enter_a_kitsu_bot_api_token")))
+				return
+			}
+			if action == "save_ops_alert_channel" {
+				channelID := strings.TrimSpace(r.FormValue("app_ops_alert_channel_id"))
+				if channelID != "" && !isDiscordSnowflake(channelID) {
+					w.WriteHeader(http.StatusBadRequest)
+					fmt.Fprint(w, renderKitsuConnectionError(lang, tr(lang, "connections.ops_alert_channel_invalid")))
+					return
+				}
+				if channelID == "" {
+					if err := model.DeleteSettingWithError(db, AppOpsAlertChannelIDSettingKey); err != nil {
+						slog.Warn("Ops alert channel delete failed", "error_class", "setting_persistence_failed")
+						w.WriteHeader(http.StatusInternalServerError)
+						fmt.Fprint(w, renderKitsuConnectionError(lang, tr(lang, "common.could_not_save")))
+						return
+					}
+				} else if err := model.SetSettingWithError(db, AppOpsAlertChannelIDSettingKey, channelID); err != nil {
+					slog.Warn("Ops alert channel save failed", "error_class", "setting_persistence_failed")
+					w.WriteHeader(http.StatusInternalServerError)
+					fmt.Fprint(w, renderKitsuConnectionError(lang, tr(lang, "common.could_not_save")))
+					return
+				}
+				http.Redirect(w, r, withLang("/bot/admin/bot?edit=1", r)+"&msg=ops_alert_channel_saved", http.StatusSeeOther)
 				return
 			}
 			if action == "save_discord_receiver" {

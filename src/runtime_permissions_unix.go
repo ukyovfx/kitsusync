@@ -20,7 +20,7 @@ func applyProcessUmask() {
 // files in a bind mount.
 func secureRuntimeDataFiles(dataDir string) error {
 	applyProcessUmask()
-	for _, name := range []string{"sqlite.db", "sqlite.db-wal", "sqlite.db-shm", "runtime-secret.key"} {
+	for _, name := range []string{"sqlite.db", "sqlite.db-wal", "sqlite.db-shm", "runtime-secret.key", "session-digest.key"} {
 		path := filepath.Join(dataDir, name)
 		info, err := os.Lstat(path)
 		if os.IsNotExist(err) {

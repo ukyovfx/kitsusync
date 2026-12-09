@@ -1904,6 +1904,7 @@ func renderRuntimeObservabilitySummaryRawAt(lang string, stats RuntimeSnapshot, 
 type EffectiveRuntimeConfig struct {
 	IgnoreMessagesDaysOld int
 	TplPreset             string
+	OpsWebhookConfigured  bool
 }
 
 var (
@@ -1924,6 +1925,18 @@ func getEffectiveRuntimeConfig() EffectiveRuntimeConfig {
 	cfg := effectiveRuntimeConfig
 	effectiveRuntimeConfigMu.RUnlock()
 	return cfg
+}
+
+// HasOpsAlertDestination reports whether either the dedicated ops-alert Discord
+// channel (with a configured bot token) or the legacy ops webhook is configured.
+func HasOpsAlertDestination(db *gorm.DB) bool {
+	if AppOpsAlertChannelID(db) != "" && RuntimeDiscordBotToken(db) != "" {
+		return true
+	}
+	if strings.TrimSpace(os.Getenv("DISCORD_WEBHOOK_URL")) != "" {
+		return true
+	}
+	return getEffectiveRuntimeConfig().OpsWebhookConfigured
 }
 
 func renderSystemStatusRuntimeConfig(lang string) string {
@@ -1966,6 +1979,9 @@ func currentProblemCard(lang string, r *http.Request, db *gorm.DB, items []pipel
 	}
 	if DiscordApplicationPublicKey(db) == "" && AppOperationPattern(db) != OperationPatternInternal {
 		rows.WriteString(`<div class="current-problem-row"><span class="dot" aria-hidden="true"></span><div class="body">` + esc(tr(lang, "system.the_discord_button_receiver_is_not")) + `</div><a class="linkbtn" href="` + esc(withLang("/bot/admin/bot", r)) + `">` + esc(tr(lang, "common.connection_settings")) + `</a></div>`)
+	}
+	if !HasOpsAlertDestination(db) {
+		rows.WriteString(`<div class="current-problem-row"><span class="dot" aria-hidden="true"></span><div class="body">` + esc(tr(lang, "system.ops_alert_destination_not_set")) + `</div><a class="linkbtn" href="` + esc(withLang("/bot/admin/bot", r)) + `">` + esc(tr(lang, "common.connection_settings")) + `</a></div>`)
 	}
 	routeState := evaluatePublicRouteState(db)
 	if routeState.NeedsRoute && (routeState.URLMismatch || !routeState.HasPing) {

@@ -55,7 +55,11 @@ const (
 	AppMorningDigestEnabledSettingKey = "app.morning_digest_enabled"
 	MorningDigestEnabledOn            = "on"
 	MorningDigestEnabledOff           = "off"
-	RuntimeSecretKeyFileEnv           = "KITSUSYNC_SECRET_KEY_FILE"
+	// AppOpsAlertChannelIDSettingKey holds the Discord channel ID where
+	// operations alerts (stall, fetch failure, missing production) are posted
+	// via the bot token. Empty means unset.
+	AppOpsAlertChannelIDSettingKey = "app.ops_alert_channel_id"
+	RuntimeSecretKeyFileEnv        = "KITSUSYNC_SECRET_KEY_FILE"
 	defaultRuntimeSecretKeyFile       = "data/runtime-secret.key"
 )
 
@@ -97,6 +101,15 @@ func AppExternalURL(db *gorm.DB) string {
 		return ""
 	}
 	return strings.TrimSpace(model.GetSetting(db, AppExternalURLSettingKey))
+}
+
+// AppOpsAlertChannelID returns the configured ops-alert Discord channel ID,
+// or "" when unset.
+func AppOpsAlertChannelID(db *gorm.DB) string {
+	if db == nil {
+		return ""
+	}
+	return strings.TrimSpace(model.GetSetting(db, AppOpsAlertChannelIDSettingKey))
 }
 
 // AppTrustedProxyCIDRs parses the operator-set trusted proxy CIDRs. Entries
