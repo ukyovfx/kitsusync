@@ -91,3 +91,32 @@ func TestGetUserMapForProjectWithIdentityRejectsProjectFallbackWhenGlobalIdentit
 		t.Fatalf("project fallback must not override conflicting global Person identities, got %q", got)
 	}
 }
+
+func TestUserMapWriteHelpersReturnErrorOnClosedDB(t *testing.T) {
+	db := userMapIdentityTestDB(t)
+	created, err := UpsertUserMapWithIdentity(db, "person-1", "User One", "one@example.test", "123456789012345678", "223456789012345678", "User One Discord")
+	if err != nil {
+		t.Fatalf("initial UpsertUserMapWithIdentity failed: %v", err)
+	}
+	if created == nil || created.ID == 0 {
+		t.Fatalf("expected persisted user map row, got %+v", created)
+	}
+
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatalf("db.DB() failed: %v", err)
+	}
+	if err := sqlDB.Close(); err != nil {
+		t.Fatalf("sqlDB.Close() failed: %v", err)
+	}
+
+	if err := UpdateUserMap(db, created.ID, "User One", "one@example.test", ""); err == nil {
+		t.Fatal("UpdateUserMap expected error on closed DB, got nil")
+	}
+	if err := UpdateUserMapDisplayName(db, created.ID, ""); err == nil {
+		t.Fatal("UpdateUserMapDisplayName expected error on closed DB, got nil")
+	}
+	if _, err := UpsertUserMapWithIdentity(db, "person-1", "User One", "one@example.test", "123456789012345678", "223456789012345679", "Updated"); err == nil {
+		t.Fatal("UpsertUserMapWithIdentity expected error on closed DB, got nil")
+	}
+}

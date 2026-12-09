@@ -794,6 +794,15 @@ func trackPoll(fn func()) {
 
 var makeKitsuResponse = MakeKitsuResponseContext
 
+var activeRuntime *runtimeManager
+
+func isKitsuAuthError(err error) bool {
+	if err == nil {
+		return false
+	}
+	return strings.Contains(err.Error(), "HTTP status 401")
+}
+
 func redactExpiredNotificationPayloads(conf config.Config, db *gorm.DB, now time.Time) {
 	days := conf.Notification.DeliveryPayloadRetentionDays
 	if db == nil || days <= 0 {
@@ -1076,7 +1085,10 @@ type opsAlertSpec struct {
 	extraVal       any
 }
 
-func sendOpsAlert(conf config.Config, db *gorm.DB, project model.Project, buildPayload func(lang string) discord.Payload, spec opsAlertSpec) {
+// sendOpsAlert delivers an operations alert to the configured destinations
+// and reports whether at least one destination accepted it. Callers that do
+// not need the delivery result may ignore the return value.
+func sendOpsAlert(conf config.Config, db *gorm.DB, project model.Project, buildPayload func(lang string) discord.Payload, spec opsAlertSpec) bool {
 	botToken, _, opsWebhookURL := getDiscordSettings(db, conf)
 	opsChannelID := setup.AppOpsAlertChannelID(db)
 	if opsChannelID == "" && opsWebhookURL == "" {
@@ -1085,7 +1097,7 @@ func sendOpsAlert(conf config.Config, db *gorm.DB, project model.Project, buildP
 			"productionID", project.KitsuProjectID,
 			"productionName", project.Name,
 			spec.extraKey, spec.extraVal)
-		return
+		return false
 	}
 	lang := "ja"
 	if project.Language == "en" {
@@ -1122,6 +1134,7 @@ func sendOpsAlert(conf config.Config, db *gorm.DB, project model.Project, buildP
 			"productionName", project.Name,
 			spec.extraKey, spec.extraVal)
 	}
+	return delivered
 }
 
 // notifyProductionStall sends the one-shot stall notice for a production to
@@ -1176,9 +1189,11 @@ func notifyProductionFetchFailure(conf config.Config, db *gorm.DB, project model
 }
 
 // notifyProductionMissing sends the one-shot notice for a production that is
-// no longer present in Kitsu to the operations channel.
-func notifyProductionMissing(conf config.Config, db *gorm.DB, project model.Project) {
-	sendOpsAlert(conf, db, project, func(lang string) discord.Payload {
+// no longer present in Kitsu to the operations channel. It returns true only
+// when the notice was delivered to at least one configured destination, so
+// the caller can defer its notified marker until delivery actually happens.
+func notifyProductionMissing(conf config.Config, db *gorm.DB, project model.Project) bool {
+	return sendOpsAlert(conf, db, project, func(lang string) discord.Payload {
 		title := "KitsuSync 監視: Production が Kitsu に存在しません"
 		body := fmt.Sprintf("Production「%s」(%s) は Kitsu で削除されたため見つかりません。不要なら設定から接続を解除してください。",
 			project.Name, project.KitsuProjectID)
@@ -1200,6 +1215,12 @@ func notifyProductionMissing(conf config.Config, db *gorm.DB, project model.Proj
 	})
 }
 
+// productionMissingRetryInterval bounds how often a failed missing-production
+// notice is retried: the poll loop calls handleProductionMissing every cycle,
+// so without a bound a dead ops webhook would be POSTed to (and warned about)
+// on every poll until it recovers.
+const productionMissingRetryInterval = 30 * time.Minute
+
 func handleProductionMissing(conf config.Config, db *gorm.DB, project model.Project) {
 	if db == nil {
 		return
@@ -1208,8 +1229,37 @@ func handleProductionMissing(conf config.Config, db *gorm.DB, project model.Proj
 	if strings.TrimSpace(model.GetSetting(db, key)) != "" {
 		return
 	}
+	attemptKey := key + ".last_attempt"
+	if raw := strings.TrimSpace(model.GetSetting(db, attemptKey)); raw != "" {
+		if last, err := time.Parse(time.RFC3339, raw); err == nil && time.Since(last) < productionMissingRetryInterval {
+			return
+		}
+	}
+	model.SetSetting(db, attemptKey, time.Now().UTC().Format(time.RFC3339))
+	if !notifyProductionMissing(conf, db, project) {
+		return
+	}
 	model.SetSetting(db, key, time.Now().UTC().Format(time.RFC3339))
-	notifyProductionMissing(conf, db, project)
+	model.DeleteSetting(db, attemptKey)
+}
+
+func persistForumTargetProblems(db *gorm.DB, productionID string, problems []string) {
+	pid := strings.TrimSpace(productionID)
+	if db == nil || pid == "" {
+		return
+	}
+	key := setup.ForumTargetProblemsSettingPrefix + pid
+	if len(problems) == 0 {
+		model.DeleteSetting(db, key)
+		return
+	}
+	payload := setup.ForumTargetProblemRecord{
+		Problems:  problems,
+		CheckedAt: time.Now().UTC().Format(time.RFC3339),
+	}
+	if encoded, err := json.Marshal(payload); err == nil {
+		model.SetSetting(db, key, string(encoded))
+	}
 }
 
 func runOnePoll(conf config.Config, db *gorm.DB) {
@@ -1247,6 +1297,9 @@ func runOnePollContext(ctx context.Context, conf config.Config, db *gorm.DB) {
 	}
 	kitsuResponse, baselineResponse, err := makeKitsuResponse(pollCtx, conf)
 	if err != nil {
+		if isKitsuAuthError(err) && activeRuntime.noteKitsuAuthFailure() {
+			slog.Warn("Kitsu authentication failed during poll; runtime degraded", "error_class", "kitsu_auth_failed", "err", err)
+		}
 		setup.Stats.RecordPollError(err.Error())
 		slog.Error("Kitsu poll failed", "error_class", "kitsu_fetch_failed", "err", err)
 		if db != nil {
@@ -1258,6 +1311,9 @@ func runOnePollContext(ctx context.Context, conf config.Config, db *gorm.DB) {
 			}
 		}
 		return
+	}
+	if activeRuntime.noteKitsuPollSuccess() {
+		slog.Info("Kitsu poll authentication recovered; runtime configured", "error_class", "kitsu_auth_recovered")
 	}
 	if conf.Log {
 		slog.Info("Done MakeKitsuResponse")
@@ -1282,6 +1338,7 @@ func runOnePollContext(ctx context.Context, conf config.Config, db *gorm.DB) {
 			if _, seen := lastPollOpenProjects[project.KitsuProjectID]; seen || lastPollProductionTaskCounts[project.KitsuProjectID] > 0 {
 				if model.ProductionMissingInKitsu(db, project.KitsuProjectID) {
 					model.DeleteSetting(db, model.ProductionMissingSettingKey(project.KitsuProjectID))
+					model.DeleteSetting(db, model.ProductionMissingSettingKey(project.KitsuProjectID)+".last_attempt")
 				}
 			}
 			if recordProductionFetchFailureIfFailed(conf, db, project) {
@@ -1661,6 +1718,11 @@ func main() {
 			}
 			settings, ok, err := model.LoadProductionForumSettings(db, project.KitsuProjectID)
 			if err != nil || !ok {
+				// No forum settings to validate against: drop any problems
+				// recorded by an earlier validation so the health page does
+				// not keep showing them for a production that no longer has
+				// forum targets.
+				persistForumTargetProblems(db, project.KitsuProjectID, nil)
 				continue
 			}
 			guildID := strings.TrimSpace(settings.Config.GuildID)
@@ -1668,6 +1730,7 @@ func main() {
 				guildID = model.ResolveProjectGuildID(db, project.KitsuProjectID, fallbackGuildID)
 			}
 			problems := forum.ValidateForumTargets(db, project.KitsuProjectID, guildID, setup.ForumChannelLister(), botToken)
+			persistForumTargetProblems(db, project.KitsuProjectID, problems)
 			if strings.TrimSpace(settings.Config.GuildID) == "" {
 				settings.Config.GuildID = guildID
 			}
@@ -1688,6 +1751,7 @@ func main() {
 	))
 
 	runtime := newRuntimeManager()
+	activeRuntime = runtime
 	refreshRuntime := func() bool {
 		hostname, _, _ := getKitsuCreds(db, conf)
 		slog.Debug("Kitsu runtime credential availability",

@@ -109,6 +109,39 @@ func (m *runtimeManager) runWhenReady(fn func()) bool {
 	return true
 }
 
+// noteKitsuAuthFailure transitions a configured runtime to degraded when a
+// poll encounters a Kitsu 401 authentication failure, keeping canPoll enabled
+// like authenticateToken does when hadToken is true. Returns true only on transition.
+func (m *runtimeManager) noteKitsuAuthFailure() bool {
+	if m == nil {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.mode != runtimeConfigured {
+		return false
+	}
+	m.mode = runtimeDegraded
+	m.canPoll = true
+	return true
+}
+
+// noteKitsuPollSuccess restores a degraded runtime to configured after a
+// successful poll proves the Kitsu token is working. Returns true only on transition.
+func (m *runtimeManager) noteKitsuPollSuccess() bool {
+	if m == nil {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.mode != runtimeDegraded {
+		return false
+	}
+	m.mode = runtimeConfigured
+	m.canPoll = true
+	return true
+}
+
 // healthHandler reports process and local-runtime health only. Dependency
 // readiness belongs to the setup/admin status surfaces so a slow or
 // unavailable Discord/Kitsu API cannot flap the container healthcheck.
@@ -129,11 +162,16 @@ func healthHandler(runtime *runtimeManager, localChecks ...func(context.Context)
 			status = http.StatusServiceUnavailable
 			statusText = "unhealthy"
 		}
+		var mode string
+		if runtime != nil {
+			mode = string(runtime.snapshot().Mode)
+		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
 		_ = json.NewEncoder(w).Encode(struct {
 			Status string `json:"status"`
-		}{Status: statusText})
+			Mode   string `json:"mode,omitempty"`
+		}{Status: statusText, Mode: mode})
 	}
 }
 

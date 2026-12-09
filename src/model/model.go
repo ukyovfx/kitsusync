@@ -620,19 +620,28 @@ func FindProjectUserMapByID(db *gorm.DB, id uint) *ProjectUserMap {
 	return &row
 }
 
-func UpdateUserMap(db *gorm.DB, id uint, kitsuName, kitsuEmail, discordID string) {
-	db.Model(&UserMap{}).Where("id = ?", id).Updates(map[string]interface{}{
+func UpdateUserMap(db *gorm.DB, id uint, kitsuName, kitsuEmail, discordID string) error {
+	if db == nil {
+		return errors.New("database is nil")
+	}
+	return db.Model(&UserMap{}).Where("id = ?", id).Updates(map[string]interface{}{
 		"kitsu_name":  kitsuName,
 		"kitsu_email": kitsuEmail,
 		"discord_id":  discordID,
-	})
+	}).Error
 }
 
-func UpdateUserMapDisplayName(db *gorm.DB, id uint, displayName string) {
-	db.Model(&UserMap{}).Where("id = ?", id).Update("discord_display_name", strings.TrimSpace(displayName))
+func UpdateUserMapDisplayName(db *gorm.DB, id uint, displayName string) error {
+	if db == nil {
+		return errors.New("database is nil")
+	}
+	return db.Model(&UserMap{}).Where("id = ?", id).Update("discord_display_name", strings.TrimSpace(displayName)).Error
 }
 
-func UpsertUserMapWithIdentity(db *gorm.DB, kitsuID, kitsuName, kitsuEmail, discordGuildID, discordID, displayName string) *UserMap {
+func UpsertUserMapWithIdentity(db *gorm.DB, kitsuID, kitsuName, kitsuEmail, discordGuildID, discordID, displayName string) (*UserMap, error) {
+	if db == nil {
+		return nil, errors.New("database is nil")
+	}
 	var user UserMap
 	query := db
 	if strings.TrimSpace(kitsuID) != "" {
@@ -642,7 +651,10 @@ func UpsertUserMapWithIdentity(db *gorm.DB, kitsuID, kitsuName, kitsuEmail, disc
 	} else {
 		query = query.Where("kitsu_name = ?", strings.TrimSpace(kitsuName))
 	}
-	if query.First(&user).Error != nil {
+	if err := query.First(&user).Error; err != nil {
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, err
+		}
 		user = UserMap{}
 	}
 	user.KitsuID = strings.TrimSpace(kitsuID)
@@ -652,11 +664,15 @@ func UpsertUserMapWithIdentity(db *gorm.DB, kitsuID, kitsuName, kitsuEmail, disc
 	user.DiscordID = strings.TrimSpace(discordID)
 	user.DiscordDisplayName = strings.TrimSpace(displayName)
 	if user.ID == 0 {
-		db.Create(&user)
+		if err := db.Create(&user).Error; err != nil {
+			return nil, err
+		}
 	} else {
-		db.Save(&user)
+		if err := db.Save(&user).Error; err != nil {
+			return nil, err
+		}
 	}
-	return &user
+	return &user, nil
 }
 
 func DeleteUserMapByID(db *gorm.DB, id uint) {

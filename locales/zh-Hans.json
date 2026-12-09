@@ -406,6 +406,7 @@
   "admin.portal_check_not_confirmed": "门户验证：未确认",
   "admin.required_permissions_manage_channels_view_channe": "所需权限：管理频道、查看频道、发送消息、在子区中发送消息、管理子区、嵌入链接、读取消息历史",
   "admin.review_kitsu_and_discord_bot_connections": "请分别检查 Kitsu 和 Discord Bot 连接。",
+  "admin.save_failed": "保存失败。请重试。",
   "admin.save_receiver": "保存接收端",
   "admin.saved": "已保存。",
   "admin.select_a_server": "选择服务器",
@@ -1184,5 +1185,10 @@
   "wizard.used_for_future_discord_notifications_for": "用于该项目后续的 Discord 通知。它与管理界面语言相互独立。",
   "system.ambiguous_statuses_warning": "有 %d 个未分类的任务状态（%s）。在分配角色之前不会触发通知。",
   "system.failed_thread_creations_warning": "有 %d 个任务的论坛帖子创建已永久失败。保存论坛设置后将重新排队重试。",
-  "system.no_recipient_drops_warning": "过去24小时内有 %d 条通知因无收件人被抑制"
+  "system.no_recipient_drops_warning": "过去24小时内有 %d 条通知因无收件人被抑制",
+  "health.forum_validation_title": "论坛验证",
+  "health.forum_validation_hint": "启动时论坛和标签验证检测到的问题。请检查对应的论坛设置。",
+  "health.digest_undelivered_title": "今日未送达摘要",
+  "health.digest_undelivered_hint": "因超过 12:00 JST 补发截止时间而取消的当日摘要接收人数。",
+  "health.digest_undelivered_count": "%d 位接收人未发送"
 }

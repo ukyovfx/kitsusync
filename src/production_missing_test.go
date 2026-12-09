@@ -177,3 +177,89 @@ func TestProductionMissingInKitsuDetectionAndFailSafes(t *testing.T) {
 		t.Fatal("expected missing setting to be deleted when production reappears in open list")
 	}
 }
+
+func TestHandleProductionMissingRetriesUntilDeliverySucceeds(t *testing.T) {
+	t.Setenv("DISCORD_WEBHOOK_URL", "")
+
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	if err := db.AutoMigrate(&model.Project{}, &model.Setting{}); err != nil {
+		t.Fatal(err)
+	}
+	project := model.Project{
+		KitsuProjectID: "p-missing-retry",
+		Name:           "Missing Retry Prod",
+		Language:       "en",
+	}
+
+	failWebhook := true
+	attempts := 0
+	webhookServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts++
+		if failWebhook {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(webhookServer.Close)
+
+	oldSend := sendOpsWebhookMessage
+	t.Cleanup(func() { sendOpsWebhookMessage = oldSend })
+	sendOpsWebhookMessage = func(payload discord.Payload, webhookURL, threadID, threadName string) discord.SendResult {
+		resp, err := http.Post(webhookServer.URL, "application/json", strings.NewReader(payload.Content))
+		if err != nil {
+			return discord.SendResult{FailureCategory: "network_error"}
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return discord.SendResult{FailureCategory: "http_error"}
+		}
+		return discord.SendResult{MessageID: "msg-ok"}
+	}
+
+	var conf config.Config
+	conf.Discord.WebhookURL = "https://discord.com/api/webhooks/123456789/ops-token"
+
+	// 1. Webhook failure -> key must NOT be set, allowing retry.
+	handleProductionMissing(conf, db, project)
+	if model.ProductionMissingInKitsu(db, project.KitsuProjectID) {
+		t.Fatal("expected missing setting NOT to be set when webhook delivery fails")
+	}
+	if attempts != 1 {
+		t.Fatalf("expected 1 webhook attempt on first failure, got %d", attempts)
+	}
+
+	// 1b. An immediate next poll must NOT retry: failed attempts are
+	// throttled so a dead webhook is not POSTed to on every poll cycle.
+	handleProductionMissing(conf, db, project)
+	if attempts != 1 {
+		t.Fatalf("expected failed attempt to be throttled, got %d attempts", attempts)
+	}
+
+	// 2. After the retry interval has passed, a successful delivery sets
+	// the key.
+	model.SetSetting(db, model.ProductionMissingSettingKey(project.KitsuProjectID)+".last_attempt",
+		time.Now().UTC().Add(-productionMissingRetryInterval-time.Minute).Format(time.RFC3339))
+	failWebhook = false
+	handleProductionMissing(conf, db, project)
+	if !model.ProductionMissingInKitsu(db, project.KitsuProjectID) {
+		t.Fatal("expected missing setting to be set after webhook delivery succeeds")
+	}
+	if attempts != 2 {
+		t.Fatalf("expected 2 total webhook attempts after retry success, got %d", attempts)
+	}
+
+	// 3. Key already set -> must NOT resend.
+	handleProductionMissing(conf, db, project)
+	if attempts != 2 {
+		t.Fatalf("expected no resend when missing setting is already set, got %d attempts", attempts)
+	}
+}

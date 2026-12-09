@@ -1997,6 +1997,9 @@ func currentProblemCard(lang string, r *http.Request, db *gorm.DB, items []pipel
 		var detail string
 		if prob.CheckFailed {
 			detail = trf(lang, "system.could_not_verify_forum_permissions_for", prob.ProductionName, prob.TaskTypeName)
+			if strings.TrimSpace(prob.ErrorDetail) != "" {
+				detail += " (" + prob.ErrorDetail + ")"
+			}
 		} else {
 			missing := prob.MissingEN
 			if lang == "ja" {

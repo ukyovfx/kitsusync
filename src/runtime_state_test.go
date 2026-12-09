@@ -89,7 +89,7 @@ func TestHealthHandlerReportsBareStatusWithoutSecretsOrBuildInfo(t *testing.T) {
 		t.Fatalf("health status = %d", rr.Code)
 	}
 	body := strings.TrimSpace(rr.Body.String())
-	if body != `{"status":"ok"}` {
+	if body != `{"status":"ok","mode":"setup_required"}` {
 		t.Fatalf("unexpected health body: %s", body)
 	}
 }
@@ -117,7 +117,7 @@ func TestHealthHandlerReadyConfiguredRuntimeIsHealthy(t *testing.T) {
 	runtime.mu.Unlock()
 	rr := httptest.NewRecorder()
 	healthHandler(runtime)(rr, httptest.NewRequest(http.MethodGet, "/health", nil))
-	if rr.Code != http.StatusOK || strings.TrimSpace(rr.Body.String()) != `{"status":"ok"}` {
+	if rr.Code != http.StatusOK || strings.TrimSpace(rr.Body.String()) != `{"status":"ok","mode":"configured"}` {
 		t.Fatalf("configured runtime health = %d %s", rr.Code, rr.Body.String())
 	}
 }
@@ -192,10 +192,88 @@ func TestHealthHandlerSucceedsWhileMainPoolConnectionIsHeld(t *testing.T) {
 	healthHandler(newRuntimeManager(), healthSQLDB.PingContext)(rr, req)
 	elapsed := time.Since(start)
 
-	if rr.Code != http.StatusOK || strings.TrimSpace(rr.Body.String()) != `{"status":"ok"}` {
+	if rr.Code != http.StatusOK || strings.TrimSpace(rr.Body.String()) != `{"status":"ok","mode":"setup_required"}` {
 		t.Fatalf("health response while main pool held = %d %s", rr.Code, rr.Body.String())
 	}
 	if elapsed >= 2*time.Second {
 		t.Fatalf("health check took %v while main pool was held, want < 2s", elapsed)
+	}
+}
+
+func TestRuntimeManagerNoteKitsuAuthFailureAndPollSuccess(t *testing.T) {
+	t.Run("configured transitions to degraded and recovers on poll success", func(t *testing.T) {
+		runtime := newRuntimeManager()
+		runtime.mu.Lock()
+		runtime.mode = runtimeConfigured
+		runtime.canPoll = true
+		runtime.hadToken = true
+		runtime.mu.Unlock()
+
+		if !runtime.noteKitsuAuthFailure() {
+			t.Fatal("expected transition configured -> degraded")
+		}
+		if runtime.noteKitsuAuthFailure() {
+			t.Fatal("expected repeated auth failure in degraded mode to return false")
+		}
+		snapshot := runtime.snapshot()
+		if snapshot.Mode != runtimeDegraded || !runtime.ready() {
+			t.Fatalf("expected degraded with polling enabled, got %+v", snapshot)
+		}
+
+		if !runtime.noteKitsuPollSuccess() {
+			t.Fatal("expected transition degraded -> configured")
+		}
+		if runtime.noteKitsuPollSuccess() {
+			t.Fatal("expected repeated poll success in configured mode to return false")
+		}
+		snapshot = runtime.snapshot()
+		if snapshot.Mode != runtimeConfigured || !runtime.ready() {
+			t.Fatalf("expected configured after poll success, got %+v", snapshot)
+		}
+	})
+
+	t.Run("setup_required is unchanged", func(t *testing.T) {
+		runtime := newRuntimeManager()
+		if runtime.noteKitsuAuthFailure() {
+			t.Fatal("setup_required must not transition on auth failure")
+		}
+		if runtime.noteKitsuPollSuccess() {
+			t.Fatal("setup_required must not transition on poll success")
+		}
+		if snapshot := runtime.snapshot(); snapshot.Mode != runtimeSetupRequired || runtime.ready() {
+			t.Fatalf("expected setup_required unchanged, got %+v", snapshot)
+		}
+	})
+}
+
+func TestIsKitsuAuthError(t *testing.T) {
+	if isKitsuAuthError(nil) {
+		t.Fatal("nil error must not match")
+	}
+	if !isKitsuAuthError(errors.New("request failed after 1 attempts: HTTP status 401")) {
+		t.Fatal("expected HTTP status 401 to match")
+	}
+	if isKitsuAuthError(errors.New("request failed after 3 attempts: HTTP status 502")) {
+		t.Fatal("HTTP status 502 must not match")
+	}
+}
+
+func TestHealthHandlerDegradedAndNilRuntime(t *testing.T) {
+	runtime := newRuntimeManager()
+	runtime.mu.Lock()
+	runtime.mode = runtimeDegraded
+	runtime.canPoll = true
+	runtime.mu.Unlock()
+
+	rr := httptest.NewRecorder()
+	healthHandler(runtime)(rr, httptest.NewRequest(http.MethodGet, "/health", nil))
+	if rr.Code != http.StatusOK || strings.TrimSpace(rr.Body.String()) != `{"status":"ok","mode":"degraded"}` {
+		t.Fatalf("degraded runtime health = %d %s", rr.Code, rr.Body.String())
+	}
+
+	rrNil := httptest.NewRecorder()
+	healthHandler(nil)(rrNil, httptest.NewRequest(http.MethodGet, "/health", nil))
+	if rrNil.Code != http.StatusServiceUnavailable || strings.TrimSpace(rrNil.Body.String()) != `{"status":"unhealthy"}` {
+		t.Fatalf("nil runtime health = %d %s", rrNil.Code, rrNil.Body.String())
 	}
 }
