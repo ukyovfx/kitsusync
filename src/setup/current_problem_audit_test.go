@@ -14,14 +14,40 @@ func TestCurrentProblemCardAuditWarnings(t *testing.T) {
 	if err := db.AutoMigrate(&model.ForumOutbox{}); err != nil {
 		t.Fatalf("migrate forum outbox: %v", err)
 	}
+	t.Setenv("DISCORD_WEBHOOK_URL", "")
+	SetEffectiveRuntimeConfig(EffectiveRuntimeConfig{})
+	t.Cleanup(func() { SetEffectiveRuntimeConfig(EffectiveRuntimeConfig{}) })
+
 	// Mark internal operation pattern so the button-receiver warning stays silent.
 	model.SetSetting(db, AppOperationPatternSettingKey, OperationPatternInternal)
 
 	req := httptest.NewRequest("GET", "/bot/admin/health?lang=ja", nil)
 	okItems := []pipelineHealthItem{{label: "ok", value: "OK", class: "success"}}
 
+	// Unset ops-alert destination appears as a current problem.
+	unsetCard := currentProblemCard("ja", req, db, okItems)
+	if !strings.Contains(unsetCard, "運用アラート送信先が未設定です") || !strings.Contains(unsetCard, "/bot/admin/bot") {
+		t.Fatalf("expected ops-alert destination problem when both channel and webhook are unset, got: %s", unsetCard)
+	}
+
+	// Setting ops-alert webhook clears the problem.
+	t.Setenv("DISCORD_WEBHOOK_URL", "https://discord.com/api/webhooks/123456789/ops-token")
 	if got := currentProblemCard("ja", req, db, okItems); got != "" {
-		t.Fatalf("expected empty problem card on clean DB, got: %s", got)
+		t.Fatalf("expected empty problem card when webhook is set, got: %s", got)
+	}
+	t.Setenv("DISCORD_WEBHOOK_URL", "")
+
+	// Setting ops-alert channel without a bot token still leaves alerts undeliverable.
+	model.SetSetting(db, AppOpsAlertChannelIDSettingKey, "123456789012345678")
+	t.Setenv("DISCORD_BOT_TOKEN", "")
+	if got := currentProblemCard("ja", req, db, okItems); !strings.Contains(got, "運用アラート送信先が未設定です") {
+		t.Fatalf("expected ops-alert destination problem when channel is set without bot token, got: %s", got)
+	}
+
+	// Setting ops-alert channel with a bot token clears the problem.
+	t.Setenv("DISCORD_BOT_TOKEN", "test-bot-token")
+	if got := currentProblemCard("ja", req, db, okItems); got != "" {
+		t.Fatalf("expected empty problem card on clean DB with ops alert channel and bot token set, got: %s", got)
 	}
 
 	// M1: ambiguous status warning

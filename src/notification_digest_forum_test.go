@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -532,6 +534,42 @@ func TestRenderForumDigestCardUsesNotificationPack(t *testing.T) {
 	} {
 		if !strings.Contains(enCard.Description, want) {
 			t.Errorf("en description missing %q:\n%s", want, enCard.Description)
+		}
+	}
+}
+
+func TestForumDigestZeroItemHeartbeatLog(t *testing.T) {
+	// 1. Zero connected productions -> no heartbeat (nothing evaluated).
+	dbEmpty := opsAlertTestDB(t)
+	if err := dbEmpty.AutoMigrate(&model.ForumTask{}, &model.HandoffEvent{}, &model.AuditLog{}, &model.ProjectReviewerTarget{}); err != nil {
+		t.Fatal(err)
+	}
+	var logs bytes.Buffer
+	prevLogger := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(prevLogger) })
+
+	morning := time.Date(2026, 12, 9, 9, 5, 0, 0, jst)
+	runMorningDigestIfDueAt(digestTestConfig(), dbEmpty, morning)
+	out := logs.String()
+	if got := strings.Count(out, "Morning digest completed with zero items"); got != 0 {
+		t.Fatalf("expected 0 heartbeat lines for empty DB, got %d:\n%s", got, out)
+	}
+
+	// 2. One connected production with zero items, driven twice for the same day
+	// (second run after done-markers are set) -> heartbeat emitted exactly once.
+	logs.Reset()
+	dbOne := forumDigestDB(t)
+	defer closeForumDigestDB(t, dbOne)
+	runMorningDigestIfDueAt(digestTestConfig(), dbOne, morning)
+	runMorningDigestIfDueAt(digestTestConfig(), dbOne, morning.Add(5*time.Minute))
+	out = logs.String()
+	if got := strings.Count(out, "Morning digest completed with zero items"); got != 1 {
+		t.Fatalf("expected 1 heartbeat line across two same-day runs, got %d:\n%s", got, out)
+	}
+	for _, want := range []string{"date_jst=2026-12-09", "projects_considered=1", "items=0"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("heartbeat log missing %q:\n%s", want, out)
 		}
 	}
 }

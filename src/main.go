@@ -1061,118 +1061,143 @@ const pollStallThreshold = 3
 // variable so tests can observe deliveries without hitting Discord.
 var sendOpsWebhookMessage = discord.SendMessage
 
-// notifyProductionStall sends the one-shot stall notice for a production to
-// the operations channel. It is best-effort; delivery failures are logged.
-func notifyProductionStall(conf config.Config, db *gorm.DB, project model.Project, zeroPolls int) {
-	_, _, opsWebhookURL := getDiscordSettings(db, conf)
-	if opsWebhookURL == "" {
-		slog.Warn("Open production reports zero visible tasks but no operations channel is configured",
-			"error_class", "production_stall_no_ops_channel",
+// sendOpsChannelMessage sends an operations-channel message via the bot token.
+// It is a variable so tests can observe deliveries without hitting Discord.
+var sendOpsChannelMessage = discord.SendChannelMessage
+
+type opsAlertSpec struct {
+	noDestErrClass string
+	noDestMsg      string
+	failErrClass   string
+	failMsg        string
+	okErrClass     string
+	okMsg          string
+	extraKey       string
+	extraVal       any
+}
+
+func sendOpsAlert(conf config.Config, db *gorm.DB, project model.Project, buildPayload func(lang string) discord.Payload, spec opsAlertSpec) {
+	botToken, _, opsWebhookURL := getDiscordSettings(db, conf)
+	opsChannelID := setup.AppOpsAlertChannelID(db)
+	if opsChannelID == "" && opsWebhookURL == "" {
+		slog.Warn(spec.noDestMsg,
+			"error_class", spec.noDestErrClass,
 			"productionID", project.KitsuProjectID,
 			"productionName", project.Name,
-			"consecutiveZeroPolls", zeroPolls)
+			spec.extraKey, spec.extraVal)
 		return
 	}
 	lang := "ja"
 	if project.Language == "en" {
 		lang = "en"
 	}
-	title := "KitsuSync 死活監視: タスクが見えません"
-	body := fmt.Sprintf("Production「%s」(%s) が open のまま、%d 回連続でポーリング結果が 0 件です。Kitsu 側の疎通・権限を確認してください。",
-		project.Name, project.KitsuProjectID, zeroPolls)
-	if lang == "en" {
-		title = "KitsuSync liveness: no tasks visible"
-		body = fmt.Sprintf("Production %q (%s) is open but %d consecutive polls returned 0 tasks. Check Kitsu connectivity and permissions.",
-			project.Name, project.KitsuProjectID, zeroPolls)
+	payload := buildPayload(lang)
+	delivered := false
+	if opsChannelID != "" {
+		if res := sendOpsChannelMessage(botToken, opsChannelID, payload); res.MessageID == "" {
+			slog.Warn(spec.failMsg,
+				"error_class", spec.failErrClass,
+				"destination", "channel",
+				"productionID", project.KitsuProjectID,
+				"category", res.FailureCategory)
+		} else {
+			delivered = true
+		}
 	}
-	payload := discord.Payload{Content: "**" + title + "**\n" + body}
-	if res := sendOpsWebhookMessage(payload, opsWebhookURL, "", ""); res.MessageID == "" {
-		slog.Warn("Production stall notice could not be delivered to the operations channel",
-			"error_class", "production_stall_notify_failed",
-			"productionID", project.KitsuProjectID,
-			"category", res.FailureCategory)
-	} else {
-		slog.Warn("Open production reports zero visible tasks", "error_class", "production_stall_detected",
+	if opsWebhookURL != "" {
+		if res := sendOpsWebhookMessage(payload, opsWebhookURL, "", ""); res.MessageID == "" {
+			slog.Warn(spec.failMsg,
+				"error_class", spec.failErrClass,
+				"destination", "webhook",
+				"productionID", project.KitsuProjectID,
+				"category", res.FailureCategory)
+		} else {
+			delivered = true
+		}
+	}
+	if delivered {
+		slog.Warn(spec.okMsg,
+			"error_class", spec.okErrClass,
 			"productionID", project.KitsuProjectID,
 			"productionName", project.Name,
-			"consecutiveZeroPolls", zeroPolls)
+			spec.extraKey, spec.extraVal)
 	}
+}
+
+// notifyProductionStall sends the one-shot stall notice for a production to
+// the operations channel. It is best-effort; delivery failures are logged.
+func notifyProductionStall(conf config.Config, db *gorm.DB, project model.Project, zeroPolls int) {
+	sendOpsAlert(conf, db, project, func(lang string) discord.Payload {
+		title := "KitsuSync 死活監視: タスクが見えません"
+		body := fmt.Sprintf("Production「%s」(%s) が open のまま、%d 回連続でポーリング結果が 0 件です。Kitsu 側の疎通・権限を確認してください。",
+			project.Name, project.KitsuProjectID, zeroPolls)
+		if lang == "en" {
+			title = "KitsuSync liveness: no tasks visible"
+			body = fmt.Sprintf("Production %q (%s) is open but %d consecutive polls returned 0 tasks. Check Kitsu connectivity and permissions.",
+				project.Name, project.KitsuProjectID, zeroPolls)
+		}
+		return discord.Payload{Content: "**" + title + "**\n" + body}
+	}, opsAlertSpec{
+		noDestErrClass: "production_stall_no_ops_channel",
+		noDestMsg:      "Open production reports zero visible tasks but no operations channel is configured",
+		failErrClass:   "production_stall_notify_failed",
+		failMsg:        "Production stall notice could not be delivered to the operations channel",
+		okErrClass:     "production_stall_detected",
+		okMsg:          "Open production reports zero visible tasks",
+		extraKey:       "consecutiveZeroPolls",
+		extraVal:       zeroPolls,
+	})
 }
 
 // notifyProductionFetchFailure sends the one-shot fetch-failure notice for a
 // production to the operations channel using the same threshold and delivery
 // path as notifyProductionStall.
 func notifyProductionFetchFailure(conf config.Config, db *gorm.DB, project model.Project, consecutiveFailures int) {
-	_, _, opsWebhookURL := getDiscordSettings(db, conf)
-	if opsWebhookURL == "" {
-		slog.Warn("Open production task fetch keeps failing but no operations channel is configured",
-			"error_class", "production_fetch_failure_no_ops_channel",
-			"productionID", project.KitsuProjectID,
-			"productionName", project.Name,
-			"consecutiveFetchFailures", consecutiveFailures)
-		return
-	}
-	lang := "ja"
-	if project.Language == "en" {
-		lang = "en"
-	}
-	title := "KitsuSync 死活監視: タスクの取得に失敗しています"
-	body := fmt.Sprintf("Production「%s」(%s) のタスク取得が %d 回連続で失敗しています。Kitsu 側の権限・疎通を確認してください。",
-		project.Name, project.KitsuProjectID, consecutiveFailures)
-	if lang == "en" {
-		title = "KitsuSync liveness: production fetch failing"
-		body = fmt.Sprintf("Production %q (%s) failed to fetch tasks %d consecutive times. Check Kitsu permissions and connectivity.",
+	sendOpsAlert(conf, db, project, func(lang string) discord.Payload {
+		title := "KitsuSync 死活監視: タスクの取得に失敗しています"
+		body := fmt.Sprintf("Production「%s」(%s) のタスク取得が %d 回連続で失敗しています。Kitsu 側の権限・疎通を確認してください。",
 			project.Name, project.KitsuProjectID, consecutiveFailures)
-	}
-	payload := discord.Payload{Content: "**" + title + "**\n" + body}
-	if res := sendOpsWebhookMessage(payload, opsWebhookURL, "", ""); res.MessageID == "" {
-		slog.Warn("Production fetch-failure notice could not be delivered to the operations channel",
-			"error_class", "production_fetch_failure_notify_failed",
-			"productionID", project.KitsuProjectID,
-			"category", res.FailureCategory)
-	} else {
-		slog.Warn("Open production task fetch failed repeatedly", "error_class", "production_fetch_failure_detected",
-			"productionID", project.KitsuProjectID,
-			"productionName", project.Name,
-			"consecutiveFetchFailures", consecutiveFailures)
-	}
+		if lang == "en" {
+			title = "KitsuSync liveness: production fetch failing"
+			body = fmt.Sprintf("Production %q (%s) failed to fetch tasks %d consecutive times. Check Kitsu permissions and connectivity.",
+				project.Name, project.KitsuProjectID, consecutiveFailures)
+		}
+		return discord.Payload{Content: "**" + title + "**\n" + body}
+	}, opsAlertSpec{
+		noDestErrClass: "production_fetch_failure_no_ops_channel",
+		noDestMsg:      "Open production task fetch keeps failing but no operations channel is configured",
+		failErrClass:   "production_fetch_failure_notify_failed",
+		failMsg:        "Production fetch-failure notice could not be delivered to the operations channel",
+		okErrClass:     "production_fetch_failure_detected",
+		okMsg:          "Open production task fetch failed repeatedly",
+		extraKey:       "consecutiveFetchFailures",
+		extraVal:       consecutiveFailures,
+	})
 }
 
 // notifyProductionMissing sends the one-shot notice for a production that is
 // no longer present in Kitsu to the operations channel.
 func notifyProductionMissing(conf config.Config, db *gorm.DB, project model.Project) {
-	_, _, opsWebhookURL := getDiscordSettings(db, conf)
-	if opsWebhookURL == "" {
-		slog.Warn("Registered production is missing in Kitsu but no operations channel is configured",
-			"error_class", "production_missing_in_kitsu",
-			"productionID", project.KitsuProjectID,
-			"productionName", project.Name)
-		return
-	}
-	lang := "ja"
-	if project.Language == "en" {
-		lang = "en"
-	}
-	title := "KitsuSync 監視: Production が Kitsu に存在しません"
-	body := fmt.Sprintf("Production「%s」(%s) は Kitsu で削除されたため見つかりません。不要なら設定から接続を解除してください。",
-		project.Name, project.KitsuProjectID)
-	if lang == "en" {
-		title = "KitsuSync monitor: production not found in Kitsu"
-		body = fmt.Sprintf("Production %q (%s) was not found in Kitsu (it may have been deleted). If it is no longer needed, disconnect it from Settings.",
+	sendOpsAlert(conf, db, project, func(lang string) discord.Payload {
+		title := "KitsuSync 監視: Production が Kitsu に存在しません"
+		body := fmt.Sprintf("Production「%s」(%s) は Kitsu で削除されたため見つかりません。不要なら設定から接続を解除してください。",
 			project.Name, project.KitsuProjectID)
-	}
-	payload := discord.Payload{Content: "**" + title + "**\n" + body}
-	if res := sendOpsWebhookMessage(payload, opsWebhookURL, "", ""); res.MessageID == "" {
-		slog.Warn("Production missing-in-Kitsu notice could not be delivered to the operations channel",
-			"error_class", "production_missing_in_kitsu_notify_failed",
-			"productionID", project.KitsuProjectID,
-			"category", res.FailureCategory)
-	} else {
-		slog.Warn("Registered production is missing in Kitsu",
-			"error_class", "production_missing_in_kitsu",
-			"productionID", project.KitsuProjectID,
-			"productionName", project.Name)
-	}
+		if lang == "en" {
+			title = "KitsuSync monitor: production not found in Kitsu"
+			body = fmt.Sprintf("Production %q (%s) was not found in Kitsu (it may have been deleted). If it is no longer needed, disconnect it from Settings.",
+				project.Name, project.KitsuProjectID)
+		}
+		return discord.Payload{Content: "**" + title + "**\n" + body}
+	}, opsAlertSpec{
+		noDestErrClass: "production_missing_in_kitsu",
+		noDestMsg:      "Registered production is missing in Kitsu but no operations channel is configured",
+		failErrClass:   "production_missing_in_kitsu_notify_failed",
+		failMsg:        "Production missing-in-Kitsu notice could not be delivered to the operations channel",
+		okErrClass:     "production_missing_in_kitsu",
+		okMsg:          "Registered production is missing in Kitsu",
+		extraKey:       "source",
+		extraVal:       "kitsu_poll",
+	})
 }
 
 func handleProductionMissing(conf config.Config, db *gorm.DB, project model.Project) {
@@ -1619,9 +1644,11 @@ func main() {
 	discord.KitsuPublicURLResolver = func() string {
 		return setup.PublicKitsuURL(db)
 	}
+	_, _, startupOpsWebhookURL := getDiscordSettings(db, conf)
 	setup.SetEffectiveRuntimeConfig(setup.EffectiveRuntimeConfig{
 		IgnoreMessagesDaysOld: conf.IgnoreMessagesDaysOld,
 		TplPreset:             conf.TplPreset,
+		OpsWebhookConfigured:  startupOpsWebhookURL != "",
 	})
 
 	// Forum-mode Productions are validated once at startup: a wrong forum or tag

@@ -321,6 +321,41 @@ func TestDiscordOperationPatternRoundTripAndInternalVisibility(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Undeclared view mode before receiver config (ja & en): shows unconfigured external-route line, never "active" or "未宣言"/"Undeclared".
+	for _, tc := range []struct {
+		lang   string
+		want   string
+		active string
+		gone   string
+	}{
+		{
+			lang:   "ja",
+			want:   "ボタンの受け口：外部連携ルート（未設定）",
+			active: "ボタンの受け口：有効（外部連携ルートを使用）",
+			gone:   "未宣言",
+		},
+		{
+			lang:   "en",
+			want:   "Button receiver: external route (not configured yet)",
+			active: "Button receiver: active (uses external route)",
+			gone:   "Undeclared",
+		},
+	} {
+		vReq := httptest.NewRequest(http.MethodGet, "/bot/admin/bot?lang="+tc.lang, nil)
+		vRec := httptest.NewRecorder()
+		BotHandlerWithRuntime(db, nil, func() bool { return true }).ServeHTTP(vRec, vReq)
+		body := vRec.Body.String()
+		if !strings.Contains(body, tc.want) {
+			t.Fatalf("undeclared unconfigured view mode (%s) missing %q: %s", tc.lang, tc.want, body)
+		}
+		if strings.Contains(body, tc.active) {
+			t.Fatalf("undeclared unconfigured view mode (%s) must not claim active %q: %s", tc.lang, tc.active, body)
+		}
+		if strings.Contains(body, tc.gone) {
+			t.Fatalf("undeclared unconfigured view mode (%s) must not render %q as state: %s", tc.lang, tc.gone, body)
+		}
+	}
+
 	// Seed bot token, public key, and external URL so we can verify preservation when saving internal.
 	seedForm := url.Values{
 		"action":    {"save_discord"},
@@ -347,19 +382,24 @@ func TestDiscordOperationPatternRoundTripAndInternalVisibility(t *testing.T) {
 		t.Fatalf("expected 303 redirect on seed receiver save, got %d (%s)", seedRecvRec.Code, seedRecvRec.Body.String())
 	}
 
-	// Undeclared view mode (ja & en): state line at page top.
+	// Undeclared view mode (ja & en): state line at page top shows effective receiver route, never "未宣言" / "Undeclared".
 	for _, tc := range []struct {
 		lang string
 		want string
+		gone string
 	}{
-		{lang: "ja", want: "運用：未宣言"},
-		{lang: "en", want: "Operation: Undeclared"},
+		{lang: "ja", want: "ボタンの受け口：有効（外部連携ルートを使用）", gone: "未宣言"},
+		{lang: "en", want: "Button receiver: active (uses external route)", gone: "Undeclared"},
 	} {
 		vReq := httptest.NewRequest(http.MethodGet, "/bot/admin/bot?lang="+tc.lang, nil)
 		vRec := httptest.NewRecorder()
 		BotHandlerWithRuntime(db, nil, func() bool { return true }).ServeHTTP(vRec, vReq)
-		if !strings.Contains(vRec.Body.String(), tc.want) {
-			t.Fatalf("undeclared view mode (%s) missing %q: %s", tc.lang, tc.want, vRec.Body.String())
+		body := vRec.Body.String()
+		if !strings.Contains(body, tc.want) {
+			t.Fatalf("undeclared view mode (%s) missing %q: %s", tc.lang, tc.want, body)
+		}
+		if strings.Contains(body, tc.gone) {
+			t.Fatalf("undeclared view mode (%s) must not render %q as state: %s", tc.lang, tc.gone, body)
 		}
 	}
 

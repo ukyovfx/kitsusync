@@ -14,6 +14,8 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -49,9 +51,10 @@ var (
 	// recentAuthWindow is how long a fresh login counts as recently
 	// authenticated for the bot-token and destructive-action step-ups.
 	recentAuthWindow = 12 * time.Hour
-	// sessionDigestKey is generated once for this process and deliberately
-	// never persisted. Consequently, AdminSession rows from an earlier
-	// process cannot validate opaque browser tokens after a restart.
+	// sessionDigestKey is loaded from or created in the runtime data directory
+	// (session-digest.key) when the SQLite session store is configured, so admin
+	// sessions survive process restarts (owner-approved policy). Isolated unit
+	// tests without a configured store keep a process-local ephemeral key.
 	sessionDigestKey = newSessionDigestKey()
 	loginAttempts    = struct {
 		sync.Mutex
@@ -59,7 +62,10 @@ var (
 	}{started: make(map[string][]time.Time)}
 )
 
-const sessionCookieName = "kitsu_admin_session"
+const (
+	sessionCookieName    = "kitsu_admin_session"
+	sessionDigestKeyFile = "session-digest.key"
+)
 
 // ConfigureSessionStore enables SQLite-backed session validation. A nil DB
 // retains the in-memory mode used by isolated unit tests.
@@ -70,6 +76,68 @@ func ConfigureSessionStore(db *gorm.DB) {
 		sessions = map[string]sessionData{}
 	}
 	sessionStoreDB = db
+	if db != nil {
+		sessionDigestKey = loadOrCreateSessionDigestKey()
+	}
+}
+
+func sessionDigestKeyPath() string {
+	return filepath.Join(filepath.Dir(runtimeSecretKeyPath()), sessionDigestKeyFile)
+}
+
+func loadOrCreateSessionDigestKey() []byte {
+	path := sessionDigestKeyPath()
+	key, err := os.ReadFile(path)
+	if err == nil {
+		if len(key) == sha256.Size {
+			return key
+		}
+		corruptPath := path + ".corrupt"
+		if renameErr := os.Rename(path, corruptPath); renameErr != nil {
+			slog.Warn("session digest key has invalid length and could not be quarantined; falling back to ephemeral key", "path", path, "length", len(key), "err", renameErr)
+			return newSessionDigestKey()
+		}
+		slog.Warn("session digest key had invalid length; quarantined corrupt file and generating fresh key", "path", path, "corrupt_path", corruptPath, "length", len(key))
+	} else if !errors.Is(err, os.ErrNotExist) {
+		slog.Warn("session digest key is unreadable; falling back to ephemeral key", "path", path, "err", err)
+		return newSessionDigestKey()
+	}
+
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		slog.Warn("failed to create session digest key directory; falling back to ephemeral key", "dir", dir, "err", err)
+		return newSessionDigestKey()
+	}
+
+	key = newSessionDigestKey()
+	tmp, err := os.CreateTemp(dir, ".session-digest.key.tmp-*")
+	if err != nil {
+		slog.Warn("failed to create temporary session digest key; falling back to ephemeral key", "dir", dir, "err", err)
+		return newSessionDigestKey()
+	}
+	tmpPath := tmp.Name()
+	if _, err := tmp.Write(key); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+		slog.Warn("failed to write temporary session digest key; falling back to ephemeral key", "path", tmpPath, "err", err)
+		return newSessionDigestKey()
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		slog.Warn("failed to close temporary session digest key; falling back to ephemeral key", "path", tmpPath, "err", err)
+		return newSessionDigestKey()
+	}
+	if err := os.Chmod(tmpPath, 0600); err != nil {
+		_ = os.Remove(tmpPath)
+		slog.Warn("failed to chmod temporary session digest key; falling back to ephemeral key", "path", tmpPath, "err", err)
+		return newSessionDigestKey()
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		_ = os.Remove(tmpPath)
+		slog.Warn("failed to rename session digest key into place; falling back to ephemeral key", "path", path, "err", err)
+		return newSessionDigestKey()
+	}
+	return key
 }
 
 func newSessionDigestKey() []byte {
@@ -1045,7 +1113,10 @@ func LogoutHandler() http.HandlerFunc {
 		if cookie, err := r.Cookie(sessionCookieName); err == nil {
 			if err := destroySession(cookie.Value); err != nil {
 				http.SetCookie(w, sessionCookie(r, "", -1))
-				slog.Warn("admin session revocation failed", "error_class", classifySessionPersistenceError(err))
+				slog.Error("admin session revocation failed; persisted session may remain valid until expiry",
+					"error_class", classifySessionPersistenceError(err),
+					"session_token_hash_prefix", sessionTokenHash(cookie.Value)[:8],
+					"err", err)
 				http.Error(w, "logout could not revoke the session", http.StatusInternalServerError)
 				return
 			}
@@ -1094,7 +1165,8 @@ func loginPageHTML(lang, errMsg, next string, showHostname bool, r *http.Request
 	}
 	authorityNotice := ""
 	if showHostname {
-		authorityNotice = `<p class="field-help">` + esc(tr(lang, "auth.the_server_administrator_must_provide_the")) + `</p>`
+		authorityNotice = `<p class="field-help" role="status">` + esc(tr(lang, "auth.kitsu_unreachable_check_config")) + `</p>` +
+			`<p class="field-help">` + esc(tr(lang, "auth.the_server_administrator_must_provide_the")) + `</p>`
 	}
 	body := `<div class="login-page"><div class="page-card glass login-card" style="width:100%;max-width:520px"><div class="page-heading"><div><div class="eyebrow">` + esc(tr(lang, "login.admin_access")) + `</div><h1>KitsuSync</h1><p>` + esc(tr(lang, "login.description")) + `</p></div></div>` + errHTML + `<form method="POST" class="section-stack">` + nextInput + `<div class="section-card glass">` + authorityNotice + `<label for="login-email">` + esc(tr(lang, "login.email")) + `</label><input id="login-email" type="email" name="email" autocomplete="email" required autofocus><label for="login-password">` + esc(tr(lang, "login.password")) + `</label><input id="login-password" type="password" name="password" autocomplete="current-password" required><div class="button-row"><button type="submit" class="btn">` + esc(tr(lang, "login.submit")) + `</button></div></div></form></div></div>`
 	return appShellWithSurface("KitsuSync", "", lang, r, "", "login-surface", body)

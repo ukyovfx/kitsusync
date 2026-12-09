@@ -932,18 +932,29 @@ func OpenDMChannel(botToken, recipientID string) (string, error) {
 // bot message endpoint rejects them. Retry and failure classification mirror
 // SendMessage.
 func SendDirectMessage(botToken, dmChannelID string, payload Payload) SendResult {
+	return sendBotChannelMessage(botToken, dmChannelID, payload, "dm_bot_token_missing", "dm_channel_unavailable", "dm_channel_unavailable")
+}
+
+// SendChannelMessage posts one payload to a Discord channel using the bot
+// token and returns the message ID.
+func SendChannelMessage(botToken, channelID string, payload Payload) SendResult {
+	return sendBotChannelMessage(botToken, channelID, payload, "bot_token_missing", "channel_id_missing", "channel_not_found")
+}
+
+func sendBotChannelMessage(botToken, channelID string, payload Payload, missingTokenCategory, emptyChannelCategory, notFoundCategory string) SendResult {
 	if strings.TrimSpace(botToken) == "" {
-		return SendResult{FailureCategory: "dm_bot_token_missing"}
+		return SendResult{FailureCategory: missingTokenCategory}
 	}
-	if strings.TrimSpace(dmChannelID) == "" {
-		return SendResult{FailureCategory: "dm_channel_unavailable"}
+	if strings.TrimSpace(channelID) == "" {
+		return SendResult{FailureCategory: emptyChannelCategory}
 	}
 	payload.Username, payload.AvatarUrl = "", ""
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return SendResult{FailureCategory: "invalid_payload"}
 	}
-	req, err := http.NewRequest(http.MethodPost, discordBotAPI+"/channels/"+url.PathEscape(strings.TrimSpace(dmChannelID))+"/messages", bytes.NewReader(body))
+	endpoint := discordBotAPI + "/channels/" + url.PathEscape(strings.TrimSpace(channelID)) + "/messages"
+	req, err := http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
 		return SendResult{FailureCategory: "invalid_payload"}
 	}
@@ -985,7 +996,7 @@ func SendDirectMessage(botToken, dmChannelID string, payload Payload) SendResult
 		}
 		time.Sleep(wait)
 		// Rebuild the reader consumed by the previous attempt.
-		req, err = http.NewRequest(http.MethodPost, discordBotAPI+"/channels/"+url.PathEscape(strings.TrimSpace(dmChannelID))+"/messages", bytes.NewReader(body))
+		req, err = http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(body))
 		if err != nil {
 			return SendResult{FailureCategory: "invalid_payload"}
 		}
@@ -995,8 +1006,7 @@ func SendDirectMessage(botToken, dmChannelID string, payload Payload) SendResult
 	if statusCode < 200 || statusCode >= 300 {
 		slog.Error("SendDirectMessage: non-2xx response", "status", statusCode, "category", discordHTTPErrorCategory(statusCode))
 		if statusCode == http.StatusNotFound {
-			// The cached DM channel disappeared; drop it so the next attempt reopens.
-			return SendResult{FailureCategory: "dm_channel_unavailable"}
+			return SendResult{FailureCategory: notFoundCategory}
 		}
 		if statusCode == http.StatusTooManyRequests {
 			// Inline retries exhausted while still rate-limited: mark the

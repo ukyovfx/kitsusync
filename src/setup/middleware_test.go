@@ -1,6 +1,8 @@
 package setup
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -8,12 +10,15 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	"app/src/model"
+	gookitslog "github.com/gookit/slog"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
@@ -489,6 +494,11 @@ func TestPersistentSessionLogoutReportsDeleteFailureAndFailsClosed(t *testing.T)
 	if err := db.Exec("PRAGMA query_only=ON").Error; err != nil {
 		t.Fatal(err)
 	}
+	var logs bytes.Buffer
+	prevOut := gookitslog.Std().Output
+	gookitslog.Std().Output = &logs
+	t.Cleanup(func() { gookitslog.Std().Output = prevOut })
+
 	req := httptest.NewRequest(http.MethodPost, "/bot/logout", nil)
 	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: token})
 	rr := httptest.NewRecorder()
@@ -496,6 +506,13 @@ func TestPersistentSessionLogoutReportsDeleteFailureAndFailsClosed(t *testing.T)
 
 	if rr.Code != http.StatusInternalServerError {
 		t.Fatalf("logout status = %d, want %d", rr.Code, http.StatusInternalServerError)
+	}
+	logOut := logs.String()
+	if !strings.Contains(logOut, "ERROR") || !strings.Contains(logOut, "admin session revocation failed") {
+		t.Fatalf("expected ERROR log on logout delete failure, got:\n%s", logOut)
+	}
+	if strings.Contains(logOut, token) {
+		t.Fatalf("logout failure log must not contain raw session token")
 	}
 	if validSession(token) {
 		t.Fatal("session remained valid in the process after revocation failure")
@@ -946,6 +963,56 @@ func TestLoginHandlerWithDiscoveryHidesManualHostWhenEndpointIsAvailable(t *test
 	}
 }
 
+func TestLoginPageShowsKitsuUnreachableStateOnlyWhenDiscoveryEmpty(t *testing.T) {
+	db := newSetupStateTestDB(t)
+	handler := LoginHandlerWithTrustedAuthority(func() KitsuLoginAuthority {
+		result := DiscoverKitsuHost(db)
+		return KitsuLoginAuthority{RuntimeHost: result.RuntimeHost, Source: result.Source}
+	}, nil, nil)
+
+	t.Setenv("KITSU_HOSTNAME", "")
+	emptyReq := httptest.NewRequest(http.MethodGet, "/bot/login?lang=en", nil)
+	emptyRR := httptest.NewRecorder()
+	handler(emptyRR, emptyReq)
+	emptyBody := emptyRR.Body.String()
+	wantState := tr("en", "auth.kitsu_unreachable_check_config")
+	if !strings.Contains(emptyBody, wantState) {
+		t.Fatalf("expected login page to contain unreachable state %q when discovery is empty", wantState)
+	}
+	for _, field := range []string{`name="hostname"`, `name="internal_hostname"`, `name="api_base_url"`} {
+		if strings.Contains(emptyBody, field) {
+			t.Fatalf("login page exposed authority field %s", field)
+		}
+	}
+
+	// Configured-but-dead endpoint also surfaces the unreachable state without exposing authority fields.
+	dead := httptest.NewServer(kitsuProbeHandler())
+	dead.Close()
+	t.Setenv("KITSU_HOSTNAME", dead.URL)
+	deadReq := httptest.NewRequest(http.MethodGet, "/bot/login?lang=en", nil)
+	deadRR := httptest.NewRecorder()
+	handler(deadRR, deadReq)
+	deadBody := deadRR.Body.String()
+	if !strings.Contains(deadBody, wantState) {
+		t.Fatalf("expected login page to contain unreachable state %q when configured endpoint is dead", wantState)
+	}
+	for _, field := range []string{`name="hostname"`, `name="internal_hostname"`, `name="api_base_url"`} {
+		if strings.Contains(deadBody, field) {
+			t.Fatalf("login page exposed authority field %s on dead endpoint", field)
+		}
+	}
+
+	kitsu := httptest.NewServer(kitsuProbeHandler())
+	defer kitsu.Close()
+	t.Setenv("KITSU_HOSTNAME", kitsu.URL)
+	reachableReq := httptest.NewRequest(http.MethodGet, "/bot/login?lang=en", nil)
+	reachableRR := httptest.NewRecorder()
+	handler(reachableRR, reachableReq)
+	if strings.Contains(reachableRR.Body.String(), wantState) {
+		t.Fatalf("expected login page to hide unreachable state %q when Kitsu is reachable", wantState)
+	}
+}
+
 func TestLoginHandlerRejectsMissingOrBelowManagerRole(t *testing.T) {
 	for _, role := range []any{"supervisor", "user", "", nil} {
 		t.Run(fmt.Sprintf("%v", role), func(t *testing.T) {
@@ -1141,4 +1208,120 @@ func TestSessionCookieUsesSecureForConfiguredPublicHTTPSOrigin(t *testing.T) {
 	if sessionCookie(localReq, "token", int((15 * time.Minute).Seconds())).Secure {
 		t.Fatal("expected non-Secure cookie for local HTTP Host even when external_url is https")
 	}
+}
+
+func TestSessionDigestKeyPersistsAcrossLoadsAndRestarts(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv(RuntimeSecretKeyFileEnv, filepath.Join(dir, "runtime-secret.key"))
+
+	previousKey := sessionDigestKey
+	t.Cleanup(func() {
+		sessionDigestKey = previousKey
+		resetSessions()
+	})
+
+	first := loadOrCreateSessionDigestKey()
+	if len(first) != sha256.Size {
+		t.Fatalf("first key length = %d, want %d", len(first), sha256.Size)
+	}
+	second := loadOrCreateSessionDigestKey()
+	if !bytes.Equal(first, second) {
+		t.Fatal("two successive loadOrCreateSessionDigestKey calls returned different keys")
+	}
+
+	db, err := gorm.Open(sqlite.Open(filepath.Join(dir, "sessions.db")), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sqlDB.Close()
+	if err := db.AutoMigrate(&model.AdminSession{}); err != nil {
+		t.Fatal(err)
+	}
+
+	ConfigureSessionStore(db)
+	token, err := newSessionTokenChecked("manager@example.com", "", "manager", "/bot/admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate a process restart: clear in-memory caches and reconfigure the store.
+	resetSessions()
+	sessionDigestKey = newSessionDigestKey()
+	ConfigureSessionStore(db)
+	if !validSession(token) {
+		t.Fatal("persisted session failed validation after simulated restart with persisted digest key")
+	}
+}
+
+func TestSessionDigestKeyCreatedWithOwnerOnlyPermissions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix file mode bits are not available on Windows")
+	}
+	dir := t.TempDir()
+	t.Setenv(RuntimeSecretKeyFileEnv, filepath.Join(dir, "runtime-secret.key"))
+
+	key := loadOrCreateSessionDigestKey()
+	if len(key) != sha256.Size {
+		t.Fatalf("key length = %d, want %d", len(key), sha256.Size)
+	}
+	info, err := os.Stat(filepath.Join(dir, sessionDigestKeyFile))
+	if err != nil {
+		t.Fatalf("stat session-digest.key: %v", err)
+	}
+	if perm := info.Mode().Perm(); perm != 0600 {
+		t.Fatalf("session-digest.key permissions = %04o, want 0600", perm)
+	}
+}
+
+func TestSessionDigestKeyFallsBackOnWrongLengthOrUnreadableFile(t *testing.T) {
+	t.Run("wrong length quarantines corrupt file and creates fresh key", func(t *testing.T) {
+		dir := t.TempDir()
+		t.Setenv(RuntimeSecretKeyFileEnv, filepath.Join(dir, "runtime-secret.key"))
+		keyPath := filepath.Join(dir, sessionDigestKeyFile)
+		corrupt := []byte("too-short")
+		if err := os.WriteFile(keyPath, corrupt, 0600); err != nil {
+			t.Fatal(err)
+		}
+
+		key := loadOrCreateSessionDigestKey()
+		if len(key) != sha256.Size {
+			t.Fatalf("healed key length = %d, want %d", len(key), sha256.Size)
+		}
+		quarantined, err := os.ReadFile(keyPath + ".corrupt")
+		if err != nil {
+			t.Fatalf("expected quarantined corrupt file: %v", err)
+		}
+		if !bytes.Equal(quarantined, corrupt) {
+			t.Fatalf("quarantined corrupt file = %q, want %q", quarantined, corrupt)
+		}
+		persisted, err := os.ReadFile(keyPath)
+		if err != nil {
+			t.Fatalf("expected fresh session digest key file: %v", err)
+		}
+		if !bytes.Equal(persisted, key) {
+			t.Fatalf("persisted key does not match returned key")
+		}
+		again := loadOrCreateSessionDigestKey()
+		if !bytes.Equal(again, key) {
+			t.Fatalf("subsequent loadOrCreateSessionDigestKey did not reuse healed key")
+		}
+	})
+
+	t.Run("unreadable path falls back without error", func(t *testing.T) {
+		dir := t.TempDir()
+		t.Setenv(RuntimeSecretKeyFileEnv, filepath.Join(dir, "runtime-secret.key"))
+		keyPath := filepath.Join(dir, sessionDigestKeyFile)
+		if err := os.Mkdir(keyPath, 0700); err != nil {
+			t.Fatal(err)
+		}
+
+		key := loadOrCreateSessionDigestKey()
+		if len(key) != sha256.Size {
+			t.Fatalf("fallback key length = %d, want %d", len(key), sha256.Size)
+		}
+	})
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"sort"
 	"strings"
 	"time"
@@ -64,6 +65,8 @@ func sendForumMorningDigests(conf config.Config, db *gorm.DB, now time.Time, tod
 	botToken := setup.RuntimeDiscordBotToken(db)
 	var digestErrs []string
 	sent := 0
+	projectsConsidered := 0
+	totalItems := 0
 	for _, project := range model.ListProjects(db) {
 		if project.KitsuProjectID == "" || project.ValidationOnly || strings.TrimSpace(project.DiscordGuildID) == "" {
 			continue
@@ -82,6 +85,7 @@ func sendForumMorningDigests(conf config.Config, db *gorm.DB, now time.Time, tod
 		if err != nil || !ok {
 			continue
 		}
+		projectsConsidered++
 		recipients, err := forumDigestRecipients(db, project, settings, now)
 		if err != nil {
 			digestErrs = append(digestErrs, fmt.Sprintf("%s: %v", project.KitsuProjectID, err))
@@ -90,6 +94,9 @@ func sendForumMorningDigests(conf config.Config, db *gorm.DB, now time.Time, tod
 		// Unanswered handoffs are listed every morning until they are
 		// answered, so they are merged into the per-person queue.
 		recipients = mergeHandoffDigestItems(db, project, recipients)
+		for _, recipient := range recipients {
+			totalItems += len(recipient.Waiting) + len(recipient.Retakes) + len(recipient.Handoffs) + recipient.HandoffsMore
+		}
 		language := discord.NotificationLanguage(project.Language)
 		projectErrs := 0
 		projectSent := 0
@@ -130,6 +137,12 @@ func sendForumMorningDigests(conf config.Config, db *gorm.DB, now time.Time, tod
 	}
 	if len(digestErrs) > 0 {
 		return sent, fmt.Errorf("%s", strings.Join(digestErrs, "; "))
+	}
+	if projectsConsidered > 0 && totalItems == 0 {
+		slog.Info("Morning digest completed with zero items",
+			"date_jst", today,
+			"projects_considered", projectsConsidered,
+			"items", totalItems)
 	}
 	return sent, nil
 }
