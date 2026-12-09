@@ -31,3 +31,10 @@ the handoff notification for that person only.
   full overlap (no send, no digest fallback entry, event recorded
   suppressed), no overlap (unchanged behavior incl. fallback rules).
 - Existing handoff tests keep passing; go vet clean.
+
+## Review notes (accepted)
+- A new episode (including a suppressed one) supersedes the receiver's
+  earlier pending/notified episodes via RecordHandoffEventForEpisode —
+  accepted as the existing supersede semantics (2026-12-10 review).
+- The fired/suppressed counters are log-only; NoTarget counts as fired —
+  accepted as-is.

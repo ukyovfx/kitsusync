@@ -245,12 +245,7 @@ func (w HandoffWatcher) fireEpisode(source kitsu.MessagePayload, transition mode
 			NotifyTaskTypeName: receiver.TaskType.TaskType.Name,
 		}
 		rawIDs := assigneeIDs(receiver)
-		var ids []string
-		for _, id := range rawIDs {
-			if !containsID(sourceAssignees, id) {
-				ids = append(ids, id)
-			}
-		}
+		ids := filterOutSourceAssignees(rawIDs, sourceAssignees)
 		fullOverlap := len(rawIDs) > 0 && len(ids) == 0
 		if fullOverlap {
 			event.FallbackUsed = model.HandoffFallbackNone
@@ -268,7 +263,12 @@ func (w HandoffWatcher) fireEpisode(source kitsu.MessagePayload, transition mode
 				event.FallbackUsed = noAssignee
 				switch noAssignee {
 				case model.HandoffFallbackUsers:
-					ids = model.SplitHandoffPersonIDs(fallbackUserID)
+					rawFallback := model.SplitHandoffPersonIDs(fallbackUserID)
+					ids = filterOutSourceAssignees(rawFallback, sourceAssignees)
+					if len(rawFallback) > 0 && len(ids) == 0 {
+						event.FallbackUsed = model.HandoffFallbackNone
+						event.State = model.HandoffEventSuppressed
+					}
 				case model.HandoffFallbackDisabled:
 					event.State = model.HandoffEventNoTarget
 				}
@@ -314,9 +314,23 @@ func (w HandoffWatcher) fireEpisode(source kitsu.MessagePayload, transition mode
 			decision.Outcome = model.DecisionOutcomeQueued
 		}
 		_ = model.RecordNotificationDecision(w.DB, decision)
+		// Fix C-8: shared persons are now filtered from the handoff notify
+		// list at creation, so this DONE-mention drop normally only matters
+		// for fallback-filled lists; DONE behavior itself is unchanged.
 		w.dropDoneMentionForSharedPerson(source, ids)
 	}
 	return fired, suppressed, firstRecordErr
+}
+
+// filterOutSourceAssignees removes any person ID that also owns the source task.
+func filterOutSourceAssignees(candidates, sourceAssignees []string) []string {
+	var out []string
+	for _, id := range candidates {
+		if !containsID(sourceAssignees, id) {
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 // anyAssigneeLinkedForIDs reports whether at least one remaining recipient ID
