@@ -2,6 +2,22 @@
 
 All notable changes to this project should be recorded here.
 
+## 1.5.0
+
+### Changed
+
+- Admin sessions now survive application restarts. The session key is stored in the data directory, so applying an update no longer logs every administrator out. A corrupt key file is replaced automatically; if the key cannot be stored, sessions fall back to lasting for the current process only.
+- The operation-pattern status line on the Bot page now shows the button-receiver route that is actually in effect, instead of presenting the undeclared state as a choice.
+
+### Added
+
+- Operations alerts (task stall, Kitsu fetch failure, production missing in Kitsu) can be delivered to a dedicated Discord channel, configured next to the operations webhook on the connections page. The webhook continues to work as before. When alerts cannot be delivered — no destination set, or a channel set without a bot token — the system status page shows it as a current problem instead of leaving it in the log only.
+- The morning digest leaves a one-line record on days when it ran and found nothing to send, so a quiet morning can be told apart from a digest that never ran.
+
+### Fixed
+
+- On a first install, the login page now states plainly when Kitsu cannot be reached with the configured URL, instead of failing without an explanation. The login page still never accepts a Kitsu URL from the visitor.
+
 ## 1.4.2
 
 ### Fixed
