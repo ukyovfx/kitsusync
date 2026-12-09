@@ -214,6 +214,7 @@ func (w HandoffWatcher) fireEpisode(source kitsu.MessagePayload, transition mode
 			noAssignee = model.HandoffFallbackDisabled
 		}
 	}
+	sourceAssignees := assigneeIDs(source)
 	var firstRecordErr error
 	for _, receiver := range receivers {
 		receiverTaskID := receiver.Task.Task.ID
@@ -243,22 +244,34 @@ func (w HandoffWatcher) fireEpisode(source kitsu.MessagePayload, transition mode
 			NotifyTaskTypeID:   receiver.TaskType.TaskType.ID,
 			NotifyTaskTypeName: receiver.TaskType.TaskType.Name,
 		}
-		ids := assigneeIDs(receiver)
-		if !anyAssigneeLinked(w.DB, productionID, receiver) {
-			// Assignees with no Discord link cannot be pinged, so the event
-			// is handled like a task with nobody assigned.
-			ids = nil
+		rawIDs := assigneeIDs(receiver)
+		var ids []string
+		for _, id := range rawIDs {
+			if !containsID(sourceAssignees, id) {
+				ids = append(ids, id)
+			}
 		}
-		switch {
-		case len(ids) > 0:
+		fullOverlap := len(rawIDs) > 0 && len(ids) == 0
+		if fullOverlap {
 			event.FallbackUsed = model.HandoffFallbackNone
-		default:
-			event.FallbackUsed = noAssignee
-			switch noAssignee {
-			case model.HandoffFallbackUsers:
-				ids = model.SplitHandoffPersonIDs(fallbackUserID)
-			case model.HandoffFallbackDisabled:
-				event.State = model.HandoffEventNoTarget
+			event.State = model.HandoffEventSuppressed
+		} else {
+			if !anyAssigneeLinkedForIDs(w.DB, productionID, receiver, ids) {
+				// Assignees with no Discord link cannot be pinged, so the event
+				// is handled like a task with nobody assigned.
+				ids = nil
+			}
+			switch {
+			case len(ids) > 0:
+				event.FallbackUsed = model.HandoffFallbackNone
+			default:
+				event.FallbackUsed = noAssignee
+				switch noAssignee {
+				case model.HandoffFallbackUsers:
+					ids = model.SplitHandoffPersonIDs(fallbackUserID)
+				case model.HandoffFallbackDisabled:
+					event.State = model.HandoffEventNoTarget
+				}
 			}
 		}
 		event.NotifyPersonIDs = model.JoinHandoffNotifyIDs(ids)
@@ -273,7 +286,11 @@ func (w HandoffWatcher) fireEpisode(source kitsu.MessagePayload, transition mode
 		if existing {
 			continue
 		}
-		fired++
+		if event.State == model.HandoffEventSuppressed {
+			suppressed++
+		} else {
+			fired++
+		}
 		decision := base
 		decision.RuleID = "handoff.status_route"
 		decision.Recipients = model.DecisionRecipientsJSON(ids)
@@ -283,30 +300,34 @@ func (w HandoffWatcher) fireEpisode(source kitsu.MessagePayload, transition mode
 			"episode":          episodeNo,
 			"fallback_used":    event.FallbackUsed,
 		})
-		if event.State == model.HandoffEventNoTarget {
+		switch {
+		case event.State == model.HandoffEventSuppressed:
+			decision.Outcome = model.DecisionOutcomeSuppressed
+			decision.SuppressReason = "assignee_overlap"
+		case event.State == model.HandoffEventNoTarget:
 			decision.Outcome = model.DecisionOutcomeSuppressed
 			decision.SuppressReason = "no_recipient"
-		} else if event.FallbackUsed != "" && event.FallbackUsed != model.HandoffFallbackNone {
+		case event.FallbackUsed != "" && event.FallbackUsed != model.HandoffFallbackNone:
 			decision.RuleID = "handoff.fallback_digest"
 			decision.Outcome = model.DecisionOutcomeDigest
-		} else {
+		default:
 			decision.Outcome = model.DecisionOutcomeQueued
 		}
 		_ = model.RecordNotificationDecision(w.DB, decision)
-		// Fix C-8: when the same person is both the finisher (named by the
-		// source's DONE signal) and a receiver, the DONE signal drops its
-		// mention; the handoff signal keeps it.
 		w.dropDoneMentionForSharedPerson(source, ids)
 	}
 	return fired, suppressed, firstRecordErr
 }
 
-// anyAssigneeLinked reports whether at least one assignee of the receiving
-// task resolves to a Discord user. It uses the same user-map lookup that the
-// forum recipients use for assignee mentions.
-func anyAssigneeLinked(db *gorm.DB, productionID string, receiver kitsu.MessagePayload) bool {
+// anyAssigneeLinkedForIDs reports whether at least one remaining recipient ID
+// of the receiving task resolves to a Discord user. It uses the same user-map
+// lookup that the forum recipients use for assignee mentions.
+func anyAssigneeLinkedForIDs(db *gorm.DB, productionID string, receiver kitsu.MessagePayload, ids []string) bool {
 	for _, person := range receiver.Assignees {
 		if person.IsBot || strings.TrimSpace(person.ID) == "" {
+			continue
+		}
+		if !containsID(ids, person.ID) {
 			continue
 		}
 		if model.GetUserMapForProjectWithIdentity(db, productionID, person.ID, person.FullName, person.Email) != "" {

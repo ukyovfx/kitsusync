@@ -15,8 +15,9 @@ import (
 const (
 	HandoffEventPending   = "pending"
 	HandoffEventNotified  = "notified"
-	HandoffEventNoTarget  = "no_target" // no receiving task, or nobody to notify
-	HandoffEventCancelled = "cancelled" // superseded before it was sent
+	HandoffEventNoTarget   = "no_target"  // no receiving task, or nobody to notify
+	HandoffEventSuppressed = "suppressed" // all receiving assignees also own the source task
+	HandoffEventCancelled  = "cancelled"  // superseded before it was sent
 	HandoffEventAnswered  = "answered"  // the receiver accepted the delivery
 	HandoffEventRetaken   = "retaken"   // the receiver asked for a retake
 	// HandoffEventReplyUnknown is a press whose Kitsu comment write may or may
