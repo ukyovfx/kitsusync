@@ -406,6 +406,7 @@
   "admin.portal_check_not_confirmed": "Vérification du portail : non confirmée",
   "admin.required_permissions_manage_channels_view_channe": "Permissions requises : Gérer les salons, Voir le salon, Envoyer des messages, Envoyer des messages dans les fils, Gérer les fils, Intégrer des liens, Voir les anciens messages",
   "admin.review_kitsu_and_discord_bot_connections": "Vérifiez séparément les connexions Kitsu et Bot Discord.",
+  "admin.save_failed": "Échec de l'enregistrement. Veuillez réessayer.",
   "admin.save_receiver": "Enregistrer le récepteur",
   "admin.saved": "Enregistré.",
   "admin.select_a_server": "Sélectionner un serveur",
@@ -1184,5 +1185,10 @@
   "wizard.used_for_future_discord_notifications_for": "Utilisée pour les futures notifications Discord de cette Production. Elle est indépendante de la langue de l'interface d'administration.",
   "system.ambiguous_statuses_warning": "%d statut(s) de tâche non classé(s) (%s) ne déclencheront pas de notifications tant qu'un rôle ne leur aura pas été attribué.",
   "system.failed_thread_creations_warning": "%d tâche(s) ont définitivement échoué à créer un fil de forum. Enregistrez les paramètres du forum pour les remettre en file d'attente.",
-  "system.no_recipient_drops_warning": "%d notification(s) ont été supprimées au cours des dernières 24 h faute de destinataires"
+  "system.no_recipient_drops_warning": "%d notification(s) ont été supprimées au cours des dernières 24 h faute de destinataires",
+  "health.forum_validation_title": "Validation des forums",
+  "health.forum_validation_hint": "Problèmes détectés lors de la vérification des forums et tags au démarrage. Vérifiez les paramètres de forum concernés.",
+  "health.digest_undelivered_title": "Résumés non remis aujourd'hui",
+  "health.digest_undelivered_hint": "Envois de résumés annulés après dépassement de l'échéance de rattrapage de 12:00 JST.",
+  "health.digest_undelivered_count": "%d destinataire(s) non envoyé(s)"
 }

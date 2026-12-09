@@ -1,19 +1,18 @@
 package main
 
 import (
-	"context"
-	"fmt"
-	"log/slog"
-	"sort"
-	"strings"
-	"time"
-
-	"gorm.io/gorm"
-
 	"app/src/api/discord"
 	"app/src/model"
 	"app/src/setup"
 	"app/src/utils/config"
+	"context"
+	"encoding/json"
+	"fmt"
+	"gorm.io/gorm"
+	"log/slog"
+	"sort"
+	"strings"
+	"time"
 )
 
 // The forum digest reads the forum ledger instead of the lane observation
@@ -75,25 +74,48 @@ func sendForumMorningDigests(conf config.Config, db *gorm.DB, now time.Time, tod
 		if model.GetSetting(db, doneKey) == today {
 			continue
 		}
-		// Past the catch-up hour the day is done without sending: the digest
-		// is only useful in the morning (stage E spec).
-		if now.Hour() >= digestCatchupUntilHourJST {
-			model.SetSetting(db, doneKey, today)
-			continue
-		}
 		settings, ok, err := model.LoadProductionForumSettings(db, project.KitsuProjectID)
 		if err != nil || !ok {
+			if now.Hour() >= digestCatchupUntilHourJST {
+				model.SetSetting(db, doneKey, today)
+			}
 			continue
 		}
 		projectsConsidered++
 		recipients, err := forumDigestRecipients(db, project, settings, now)
 		if err != nil {
 			digestErrs = append(digestErrs, fmt.Sprintf("%s: %v", project.KitsuProjectID, err))
+			if now.Hour() >= digestCatchupUntilHourJST {
+				model.SetSetting(db, doneKey, today)
+			}
 			continue
 		}
 		// Unanswered handoffs are listed every morning until they are
 		// answered, so they are merged into the per-person queue.
 		recipients = mergeHandoffDigestItems(db, project, recipients)
+		// Past the catch-up hour the day is done without sending: the digest
+		// is only useful in the morning (stage E spec). Record any unsent
+		// recipients so the missed delivery is visible on the health page.
+		if now.Hour() >= digestCatchupUntilHourJST {
+			unsentCount := 0
+			for _, recipient := range recipients {
+				marker := forumDigestLastSentDateSettingKey + project.KitsuProjectID + "." + recipient.DiscordID
+				if model.GetSetting(db, marker) != today {
+					unsentCount++
+				}
+			}
+			if unsentCount > 0 {
+				recordForumDigestUndelivered(db, project, today, unsentCount)
+				slog.Error("Forum morning digest discarded past catch-up deadline with unsent recipients",
+					"error_class", "digest_discarded_unsent",
+					"production_id", project.KitsuProjectID,
+					"production_name", project.Name,
+					"date", today,
+					"unsent_count", unsentCount)
+			}
+			model.SetSetting(db, doneKey, today)
+			continue
+		}
 		for _, recipient := range recipients {
 			totalItems += len(recipient.Waiting) + len(recipient.Retakes) + len(recipient.Handoffs) + recipient.HandoffsMore
 		}
@@ -145,6 +167,21 @@ func sendForumMorningDigests(conf config.Config, db *gorm.DB, now time.Time, tod
 			"items", totalItems)
 	}
 	return sent, nil
+}
+
+func recordForumDigestUndelivered(db *gorm.DB, project model.Project, today string, unsentCount int) {
+	if db == nil || strings.TrimSpace(project.KitsuProjectID) == "" || unsentCount <= 0 {
+		return
+	}
+	rec := setup.DigestUndeliveredRecord{
+		ProductionID:   project.KitsuProjectID,
+		ProductionName: project.Name,
+		Date:           today,
+		UnsentCount:    unsentCount,
+	}
+	if encoded, err := json.Marshal(rec); err == nil {
+		model.SetSetting(db, setup.DigestUndeliveredSettingPrefix+project.KitsuProjectID, string(encoded))
+	}
 }
 
 // forumDigestReviewerResolver returns the WFA reviewers of one Task Type. It is

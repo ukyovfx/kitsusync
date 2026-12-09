@@ -327,6 +327,7 @@ button,input,select{font:inherit}
 .page-heading{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;margin-bottom:12px;}
 .page-heading p{margin:8px 0 0;color:var(--muted);line-height:1.6;}
 .toast{border-radius:14px;padding:10px 12px;margin-bottom:12px;background:rgba(142,207,139,.1);border:1px solid rgba(142,207,139,.22);color:#d8f0d6;}
+.toast.toast-error{background:rgba(255,106,80,.10);border-color:rgba(255,106,80,.30);color:#ffd3ca;}
 .dashboard-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;}
 .tile{min-height:152px;padding:14px;border-radius:20px;position:relative;overflow:hidden;background:linear-gradient(180deg, rgba(255,255,255,.08), rgba(255,255,255,.03)),linear-gradient(140deg, rgba(232,90,26,.06), transparent 48%);border:1px solid rgba(255,255,255,.1);box-shadow:var(--shadow);transition:transform .18s ease, border-color .18s ease;}
 .tile,.section-card,.page-card{animation:none;}

@@ -406,6 +406,7 @@
   "admin.portal_check_not_confirmed": "Comprobación del portal: sin confirmar",
   "admin.required_permissions_manage_channels_view_channe": "Permisos necesarios: Gestionar canales, Ver canal, Enviar mensajes, Enviar mensajes en hilos, Gestionar hilos, Insertar enlaces, Leer el historial de mensajes",
   "admin.review_kitsu_and_discord_bot_connections": "Revise por separado las conexiones de Kitsu y Discord Bot.",
+  "admin.save_failed": "Error al guardar. Inténtelo de nuevo.",
   "admin.save_receiver": "Guardar receptor",
   "admin.saved": "Guardado.",
   "admin.select_a_server": "Seleccionar un servidor",
@@ -1184,5 +1185,10 @@
   "wizard.used_for_future_discord_notifications_for": "Se utiliza para futuras notificaciones de Discord de esta Producción. Es independiente del idioma de la interfaz de administración.",
   "system.ambiguous_statuses_warning": "%d estado(s) de tarea sin clasificar (%s) no activarán notificaciones hasta que se les asigne un rol.",
   "system.failed_thread_creations_warning": "%d tarea(s) no pudieron crear el hilo del foro de forma permanente. Guarda la configuración del foro para volver a ponerlas en cola.",
-  "system.no_recipient_drops_warning": "Se suprimieron %d notificaciones en las últimas 24 h por falta de destinatarios"
+  "system.no_recipient_drops_warning": "Se suprimieron %d notificaciones en las últimas 24 h por falta de destinatarios",
+  "health.forum_validation_title": "Validación de foros",
+  "health.forum_validation_hint": "Problemas detectados durante la validación inicial de foros y etiquetas. Revise la configuración del foro afectado.",
+  "health.digest_undelivered_title": "Resúmenes no entregados hoy",
+  "health.digest_undelivered_hint": "Entregas de resúmenes canceladas tras superar el límite de recuperación de las 12:00 JST.",
+  "health.digest_undelivered_count": "%d destinatario(s) sin enviar"
 }

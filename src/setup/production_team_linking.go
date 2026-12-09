@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -9,6 +10,16 @@ import (
 	"app/src/model"
 	"gorm.io/gorm"
 )
+
+func clearGlobalUserLink(db *gorm.DB, user *model.UserMap) error {
+	if err := model.UpdateUserMap(db, user.ID, user.KitsuName, user.KitsuEmail, ""); err != nil {
+		return err
+	}
+	if err := model.UpdateUserMapDisplayName(db, user.ID, ""); err != nil {
+		return err
+	}
+	return db.Model(&model.UserMap{}).Where("id = ?", user.ID).Update("discord_guild_id", "").Error
+}
 
 var globalDiscordDirectoryReader = loadGlobalDiscordDirectory
 
@@ -94,7 +105,13 @@ func saveGlobalUserLink(db *gorm.DB, r *http.Request) (bool, string) {
 		kitsuName = kitsuPersonDisplayName(*validatedTeamPerson)
 		kitsuEmail = strings.TrimSpace(validatedTeamPerson.Email)
 	}
-	model.UpsertUserMapWithIdentity(db, kitsuID, kitsuName, kitsuEmail, directory.SelectedGuild.ID, selected.ID, selected.Name)
+	if _, err := model.UpsertUserMapWithIdentity(db, kitsuID, kitsuName, kitsuEmail, directory.SelectedGuild.ID, selected.ID, selected.Name); err != nil {
+		slog.Error("Global user link save failed", "error_class", "user_map_write_failed", "error", err)
+		if project != nil {
+			return false, withLang("/bot/admin/projects?project="+url.QueryEscape(teamProjectID)+"&tab=team", r)
+		}
+		return false, globalUserLinkingURL(r, directory.SelectedGuild.ID, "")
+	}
 	if project != nil {
 		return true, withLang("/bot/admin/projects?project="+url.QueryEscape(teamProjectID)+"&tab=team&msg=saved", r)
 	}
@@ -153,7 +170,10 @@ func saveGlobalUserLinks(db *gorm.DB, r *http.Request) string {
 		return globalUserLinkingURL(r, validatedGuildID, "")
 	}
 	for _, row := range rows {
-		model.UpsertUserMapWithIdentity(db, row.kitsuID, row.kitsuName, row.kitsuEmail, directory.SelectedGuild.ID, row.discordID, row.discordName)
+		if _, err := model.UpsertUserMapWithIdentity(db, row.kitsuID, row.kitsuName, row.kitsuEmail, directory.SelectedGuild.ID, row.discordID, row.discordName); err != nil {
+			slog.Error("Bulk global user link save failed", "error_class", "user_map_write_failed", "error", err)
+			return globalUserLinkingURL(r, validatedGuildID, "error")
+		}
 	}
 	return globalUserLinkingURL(r, validatedGuildID, "saved")
 }
@@ -233,19 +253,21 @@ func saveTeamUserLinks(db *gorm.DB, r *http.Request, botToken string) string {
 		}
 		teamByID[id] = person
 	}
-	clearLink := func(person kitsu.Person) {
+	clearLink := func(person kitsu.Person) error {
 		if user := globalUserForKitsuPerson(filterAssignableUsers(model.ListUserMap(db), botEmail), person); user != nil && user.ID > 0 {
-			model.UpdateUserMap(db, user.ID, user.KitsuName, user.KitsuEmail, "")
-			model.UpdateUserMapDisplayName(db, user.ID, "")
-			db.Model(&model.UserMap{}).Where("id = ?", user.ID).Update("discord_guild_id", "")
+			return clearGlobalUserLink(db, user)
 		}
+		return nil
 	}
 	if unlinkID := strings.TrimSpace(r.FormValue("unlink_team_kitsu_id")); unlinkID != "" {
 		person, ok := teamByID[unlinkID]
 		if !ok {
 			return baseURL + "&msg=error"
 		}
-		clearLink(person)
+		if err := clearLink(person); err != nil {
+			slog.Error("Production team user unlink failed", "error_class", "user_map_write_failed", "kitsu_id", unlinkID, "error", err)
+			return baseURL + "&msg=error"
+		}
 		return baseURL + "&msg=saved"
 	}
 	kitsuIDs := r.PostForm["team_kitsu_id"]
@@ -288,9 +310,15 @@ func saveTeamUserLinks(db *gorm.DB, r *http.Request, botToken string) string {
 	}
 	for _, item := range pending {
 		if item.opt == nil {
-			clearLink(item.person)
+			if err := clearLink(item.person); err != nil {
+				slog.Error("Production team user unlink failed", "error_class", "user_map_write_failed", "kitsu_id", strings.TrimSpace(item.person.ID), "error", err)
+				return baseURL + "&msg=error"
+			}
 		} else {
-			model.UpsertUserMapWithIdentity(db, strings.TrimSpace(item.person.ID), kitsuPersonDisplayName(item.person), strings.TrimSpace(item.person.Email), project.DiscordGuildID, item.opt.ID, item.opt.Name)
+			if _, err := model.UpsertUserMapWithIdentity(db, strings.TrimSpace(item.person.ID), kitsuPersonDisplayName(item.person), strings.TrimSpace(item.person.Email), project.DiscordGuildID, item.opt.ID, item.opt.Name); err != nil {
+				slog.Error("Production team user link save failed", "error_class", "user_map_write_failed", "kitsu_id", strings.TrimSpace(item.person.ID), "error", err)
+				return baseURL + "&msg=error"
+			}
 		}
 	}
 	return baseURL + "&msg=saved"

@@ -406,6 +406,7 @@
   "admin.portal_check_not_confirmed": "포털 확인: 미확인",
   "admin.required_permissions_manage_channels_view_channe": "필요한 권한: 채널 관리, 채널 보기, 메시지 보내기, 스레드에서 메시지 보내기, 스레드 관리, 링크 첨부, 메시지 기록 보기",
   "admin.review_kitsu_and_discord_bot_connections": "Kitsu 연결과 Discord 봇 연결을 각각 확인하세요.",
+  "admin.save_failed": "저장에 실패했습니다. 다시 시도해 주세요.",
   "admin.save_receiver": "수신기 저장",
   "admin.saved": "저장되었습니다.",
   "admin.select_a_server": "서버를 선택하세요",
@@ -1184,5 +1185,10 @@
   "wizard.used_for_future_discord_notifications_for": "이 프로덕션의 향후 Discord 알림에 사용됩니다. 관리자 UI 언어와는 독립적으로 설정됩니다.",
   "system.ambiguous_statuses_warning": "분류되지 않은 작업 상태가 %d개 있습니다(%s). 역할을 할당하기 전까지 알림이 전송되지 않습니다.",
   "system.failed_thread_creations_warning": "포럼 스레드 생성에 영구적으로 실패한 작업이 %d개 있습니다. 포럼 설정을 저장하면 다시 대기열에 들어갑니다.",
-  "system.no_recipient_drops_warning": "지난 24시간 동안 수신자가 없어 억제된 알림이 %d개 있습니다"
+  "system.no_recipient_drops_warning": "지난 24시간 동안 수신자가 없어 억제된 알림이 %d개 있습니다",
+  "health.forum_validation_title": "포럼 검증",
+  "health.forum_validation_hint": "시작 시 포럼 및 태그 확인에서 감지된 문제입니다. 해당 포럼 설정을 확인해 주세요.",
+  "health.digest_undelivered_title": "오늘의 미전송 다이제스트",
+  "health.digest_undelivered_hint": "12:00 JST 재전송 기한을 초과하여 오늘 전송이 중단된 수신자 수입니다.",
+  "health.digest_undelivered_count": "%d명의 수신자에게 미전송"
 }

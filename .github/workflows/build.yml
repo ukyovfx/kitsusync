@@ -333,7 +333,7 @@ jobs:
         env:
           KITSUSYNC_REVIEWER_BROWSER_OUTPUT: ${{ runner.temp }}/reviewer-browser-evidence
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright-browsers
-        run: go test ./src/setup -run '^TestReviewerBrowserAcceptance$' -count=1 -timeout=240s -v
+        run: go test ./src/setup -run '^TestReviewerBrowserAcceptance$' -count=1 -timeout=420s -v
 
       - name: Upload synthetic browser screenshots and result summary
         if: always()

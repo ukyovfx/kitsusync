@@ -649,6 +649,7 @@ type ForumPermissionProblem struct {
 	MissingEN      []string `json:"missing_en,omitempty"`
 	MissingJA      []string `json:"missing_ja,omitempty"`
 	CheckFailed    bool     `json:"check_failed,omitempty"`
+	ErrorDetail    string   `json:"error_detail,omitempty"`
 }
 
 func checkForumPermissionIssues(productionID, productionName string, settings model.ProductionForumSettings, botToken string) []ForumPermissionProblem {
@@ -670,6 +671,7 @@ func checkForumPermissionIssues(productionID, productionName string, settings mo
 				ProductionName: productionName,
 				TaskTypeName:   route.TaskTypeName,
 				CheckFailed:    true,
+				ErrorDetail:    safeLogField(err.Error()),
 			})
 			continue
 		}

@@ -282,13 +282,37 @@ func TestForumDigestSendsOncePerDayAndDropsAfterCatchup(t *testing.T) {
 	}
 
 	// After 12:00 the day is done without sending so it does not retry all
-	// day. The per-recipient marker stays unset; the project marker ends it.
+	// day. The per-recipient marker stays unset; the project marker ends it,
+	// and the unsent recipient count is recorded under digest.undelivered.
 	afternoon := nextDay.Add(3 * time.Hour)
 	if _, err := sendForumMorningDigests(digestTestConfig(), db, afternoon, nextToday); err != nil {
 		t.Fatalf("unexpected error after catch-up: %v", err)
 	}
 	if model.GetSetting(db, forumDigestDoneSettingKey+"p1") != nextToday {
 		t.Fatal("project done marker not set after the catch-up deadline")
+	}
+	undelivered := setup.LoadTodayDigestUndelivered(db, nextToday)
+	if len(undelivered) != 1 || undelivered[0].ProductionID != "p1" || undelivered[0].UnsentCount != 1 {
+		t.Fatalf("expected 1 undelivered digest record for p1, got %+v", undelivered)
+	}
+}
+
+func TestForumDigestCatchupWithZeroRecipientsDoesNotRecordUndelivered(t *testing.T) {
+	db := forumDigestDB(t)
+	defer closeForumDigestDB(t, db)
+
+	newDMFixture(t)
+	afternoon := time.Date(2026, 11, 16, 12, 5, 0, 0, jst)
+	today := afternoon.Format("2006-01-02")
+
+	if sent, err := sendForumDigestsForTest(db, afternoon, today); err != nil || sent != 0 {
+		t.Fatalf("sent=%d err=%v", sent, err)
+	}
+	if model.GetSetting(db, forumDigestDoneSettingKey+"p1") != today {
+		t.Fatal("done marker not set for empty digest after catch-up")
+	}
+	if raw := model.GetSetting(db, setup.DigestUndeliveredSettingPrefix+"p1"); raw != "" {
+		t.Fatalf("expected no undelivered record when 0 recipients, got %q", raw)
 	}
 }
 

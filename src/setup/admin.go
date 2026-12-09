@@ -1597,7 +1597,19 @@ func HealthHandler(db *gorm.DB, pollInterval time.Duration) http.HandlerFunc {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		lang := currentLang(r)
 		if r.Method == http.MethodGet && r.URL.Query().Get("legacy") != "1" {
-			renderIAHealth(w, r, db, pollInterval)
+			buf := newHealthResponseBuffer()
+			renderIAHealth(buf, r, db, pollInterval)
+			htmlBody := buf.body.String()
+			if extra := renderHealthAttentionSections(lang, r, db); extra != "" {
+				htmlBody = injectHealthAttentionSections(htmlBody, extra)
+			}
+			for k, vals := range buf.header {
+				for _, v := range vals {
+					w.Header().Add(k, v)
+				}
+			}
+			w.WriteHeader(buf.code)
+			_, _ = io.WriteString(w, htmlBody)
 			return
 		}
 
@@ -1859,16 +1871,18 @@ func UsersHandler(db *gorm.DB, kitsuHostname string) http.HandlerFunc {
 			if r.FormValue("action") == "save_global_links" {
 				if unlinkID := parseUint(r.FormValue("unlink_user_id")); unlinkID > 0 {
 					if user := model.FindUserMapByID(db, unlinkID); user != nil {
-						model.UpdateUserMap(db, unlinkID, user.KitsuName, user.KitsuEmail, "")
-						model.UpdateUserMapDisplayName(db, unlinkID, "")
-						db.Model(&model.UserMap{}).Where("id = ?", unlinkID).Update("discord_guild_id", "")
+						if err := clearGlobalUserLink(db, user); err != nil {
+							slog.Error("Global user unlink failed", "error_class", "user_map_write_failed", "user_id", unlinkID, "error", err)
+							safeLocalRedirect(w, r, globalUserLinkingURL(r, userLinkingGuildForRedirect(db, r), "error"), "/bot/admin/users")
+							return
+						}
 						writeAdminMutationAudit(db, r, "unlink_global_user", "", "", "", strconv.FormatUint(uint64(unlinkID), 10), true, "")
 					}
 					safeLocalRedirect(w, r, globalUserLinkingURL(r, userLinkingGuildForRedirect(db, r), "saved"), "/bot/admin/users")
 					return
 				}
 				redirect := saveGlobalUserLinks(db, r)
-				writeAdminMutationAudit(db, r, "save_global_links", "", "", "", "", true, "")
+				writeAdminMutationAudit(db, r, "save_global_links", "", "", "", "", !strings.Contains(redirect, "msg=error"), "")
 				safeLocalRedirect(w, r, redirect, "/bot/admin/users")
 				return
 			}
@@ -1880,11 +1894,12 @@ func UsersHandler(db *gorm.DB, kitsuHostname string) http.HandlerFunc {
 			if action == "remove_global_link" && id > 0 {
 				selectedGuildID = userLinkingGuildForRedirect(db, r)
 				if user := model.FindUserMapByID(db, id); user != nil {
-					model.UpdateUserMap(db, id, user.KitsuName, user.KitsuEmail, "")
-					model.UpdateUserMapDisplayName(db, id, "")
-					db.Model(&model.UserMap{}).Where("id = ?", id).Update("discord_guild_id", "")
-					saved = true
-					writeAdminMutationAudit(db, r, "remove_global_link", "", "", "", strconv.FormatUint(uint64(id), 10), true, "")
+					if err := clearGlobalUserLink(db, user); err != nil {
+						slog.Error("Global user link removal failed", "error_class", "user_map_write_failed", "user_id", id, "error", err)
+					} else {
+						saved = true
+						writeAdminMutationAudit(db, r, "remove_global_link", "", "", "", strconv.FormatUint(uint64(id), 10), true, "")
+					}
 				}
 			} else if action == "save_global_link" {
 				saved, redirectURL = saveGlobalUserLink(db, r)
@@ -1975,6 +1990,7 @@ func UsersHandler(db *gorm.DB, kitsuHostname string) http.HandlerFunc {
 					}
 				}
 			}
+			redirectMsg := "saved"
 			switch r.FormValue("action") {
 			case "delete":
 				if useProjectScoped {
@@ -1998,23 +2014,31 @@ func UsersHandler(db *gorm.DB, kitsuHostname string) http.HandlerFunc {
 						}
 					} else {
 						if id > 0 {
-							model.UpdateUserMap(db, id, name, email, discordID)
-							model.UpdateUserMapDisplayName(db, id, discordDisplayName)
+							if err := model.UpdateUserMap(db, id, name, email, discordID); err != nil {
+								slog.Error("User map update failed", "error_class", "user_map_write_failed", "user_id", id, "error", err)
+								redirectMsg = "error"
+							} else if err := model.UpdateUserMapDisplayName(db, id, discordDisplayName); err != nil {
+								slog.Error("User map display name update failed", "error_class", "user_map_write_failed", "user_id", id, "error", err)
+								redirectMsg = "error"
+							}
 						} else {
 							model.UpsertUserMapWithEmail(db, name, email, discordID)
 							var created model.UserMap
 							if db.Where("kitsu_name = ?", name).First(&created).Error == nil {
-								model.UpdateUserMapDisplayName(db, created.ID, discordDisplayName)
+								if err := model.UpdateUserMapDisplayName(db, created.ID, discordDisplayName); err != nil {
+									slog.Error("User map display name update failed", "error_class", "user_map_write_failed", "user_id", created.ID, "error", err)
+									redirectMsg = "error"
+								}
 							}
 						}
-						if previousName != "" {
+						if previousName != "" && redirectMsg == "saved" {
 							syncLegacyCheckerAssignmentUserIdentity(db, previousName, previousEmail, name, email)
 						}
 					}
-					writeAdminMutationAudit(db, r, "save_user_link", activeProjectID, "", "", name, true, "")
+					writeAdminMutationAudit(db, r, "save_user_link", activeProjectID, "", "", name, redirectMsg == "saved", "")
 				}
 			}
-			http.Redirect(w, r, usersPageURL+"&msg=saved", http.StatusSeeOther)
+			http.Redirect(w, r, usersPageURL+"&msg="+redirectMsg, http.StatusSeeOther)
 			return
 		}
 
@@ -3808,8 +3832,14 @@ func fallbackText(value, fallback string) string {
 
 func adminPage(lang, title string, r *http.Request, body string) string {
 	message := ""
-	if r != nil && r.URL.Query().Get("msg") != "" {
-		message = `<div class="toast glass" role="status" aria-live="polite">` + tr(lang, "admin.saved") + `</div>`
+	if r != nil {
+		msg := strings.TrimSpace(r.URL.Query().Get("msg"))
+		switch {
+		case msg == "error":
+			message = `<div class="toast toast-error glass" role="alert" aria-live="assertive">` + esc(tr(lang, "admin.save_failed")) + `</div>`
+		case msg == "saved" || msg == "forums_created" || strings.HasSuffix(msg, "_saved"):
+			message = `<div class="toast glass" role="status" aria-live="polite">` + esc(tr(lang, "admin.saved")) + `</div>`
+		}
 	}
 	nav := `<div class="nav-card">` + iaNav(lang, r) + `</div>`
 	pageHeading := ""

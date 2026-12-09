@@ -962,11 +962,16 @@ func TestGlobalUserLinkFormUsesSafeDiscordSelection(t *testing.T) {
 
 func TestGlobalUserLinkingModelStoresStableKitsuAndDiscordServerIdentity(t *testing.T) {
 	db := newIAViewDB(t)
-	user := model.UpsertUserMapWithIdentity(db, "kitsu-user-1", "kitsu bot", "bot@example.invalid", "123456789012345678", "123456789012345679", "Discord Bot")
+	user, err := model.UpsertUserMapWithIdentity(db, "kitsu-user-1", "kitsu bot", "bot@example.invalid", "123456789012345678", "123456789012345679", "Discord Bot")
+	if err != nil {
+		t.Fatalf("UpsertUserMapWithIdentity failed: %v", err)
+	}
 	if user == nil || user.KitsuID != "kitsu-user-1" || user.DiscordGuildID != "123456789012345678" || user.DiscordID != "123456789012345679" {
 		t.Fatalf("stable identities were not persisted: %+v", user)
 	}
-	model.UpsertUserMapWithIdentity(db, "kitsu-user-1", "kitsu bot", "bot@example.invalid", "123456789012345678", "123456789012345680", "Discord Bot 2")
+	if _, err := model.UpsertUserMapWithIdentity(db, "kitsu-user-1", "kitsu bot", "bot@example.invalid", "123456789012345678", "123456789012345680", "Discord Bot 2"); err != nil {
+		t.Fatalf("second UpsertUserMapWithIdentity failed: %v", err)
+	}
 	if got := len(model.ListUserMap(db)); got != 1 {
 		t.Fatalf("identity upsert created duplicate rows: %d", got)
 	}

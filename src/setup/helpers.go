@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gookit/slog"
@@ -490,6 +491,35 @@ func selectedAttr(selected bool) string {
 	return ""
 }
 
+// ErrDiscordRateLimited is returned when botDo exhausts retries on Discord HTTP 429 responses.
+var ErrDiscordRateLimited = errors.New("discord API rate limited")
+
+var (
+	discordBotGateMu    sync.Mutex
+	discordBotGateUntil time.Time
+)
+
+func waitDiscordBotRateGate() {
+	discordBotGateMu.Lock()
+	until := discordBotGateUntil
+	discordBotGateMu.Unlock()
+	if wait := time.Until(until); wait > 0 {
+		time.Sleep(wait)
+	}
+}
+
+func recordDiscordBotRateGate(wait time.Duration) {
+	if wait <= 0 {
+		return
+	}
+	until := time.Now().Add(wait)
+	discordBotGateMu.Lock()
+	if until.After(discordBotGateUntil) {
+		discordBotGateUntil = until
+	}
+	discordBotGateMu.Unlock()
+}
+
 func botDo(method, endpoint string, payload any, botToken string) ([]byte, int, error) {
 	trimmedToken := strings.TrimSpace(botToken)
 	if trimmedToken == "" {
@@ -513,6 +543,7 @@ func botDo(method, endpoint string, payload any, botToken string) ([]byte, int, 
 	}
 	const maxRetries = 3
 	for attempt := 0; attempt < maxRetries; attempt++ {
+		waitDiscordBotRateGate()
 		var body io.Reader
 		if rawPayload != nil {
 			body = bytes.NewReader(rawPayload)
@@ -556,14 +587,14 @@ func botDo(method, endpoint string, payload any, botToken string) ([]byte, int, 
 			if wait > 15*time.Second {
 				wait = 15 * time.Second
 			}
+			recordDiscordBotRateGate(wait)
 			slog.Warn("Discord rate limited; retrying", "endpoint", endpoint, "retry_after_ms", wait.Milliseconds(), "attempt", attempt+1)
-			time.Sleep(wait)
 			continue
 		}
 
 		return respBody, resp.StatusCode, nil
 	}
-	return nil, http.StatusTooManyRequests, fmt.Errorf("discord API rate limited after %d retries: %s", maxRetries, endpoint)
+	return nil, http.StatusTooManyRequests, fmt.Errorf("%w after %d retries: %s", ErrDiscordRateLimited, maxRetries, endpoint)
 }
 
 func discordBotAPIError(action string, status int, respBody []byte) error {
