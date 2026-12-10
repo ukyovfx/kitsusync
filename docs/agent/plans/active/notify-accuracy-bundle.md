@@ -50,3 +50,10 @@ report which route was taken.
 - Focused tests for the touched packages pass; go vet clean; gofmt
   clean on touched files. Full suite is CI's job.
 - No behavior change outside these five items.
+
+## Review notes
+- **N3 redesign (X1)**: Dropping all signals after `recordFlap` triggered made the flap verdict sticky and swallowed the final legitimate WFA, while `ForumFlapWarned` skipped repeat decision records. Redesigned `applyStatusChange` / `recordFlap` so every flapping transition writes a `suppressed` (`flap_detected`) decision record (`status.flap` once per episode, `status.flap.suppressed` on repeats) and trigger-role transitions still flow through the 30s coalesce window (`CoalesceForumPostMessage` + executor re-checks), so intermediate transitions coalesce/cancel and the final settled status still produces one signal; normal behavior resumes after `ForumFlapPeriod`.
+- **Accepted limitations**:
+  - Role-target reviewers are not self-excluded in WFA signals/digests (only user targets are self-excluded).
+  - The admin fallback for handoffs is not self-excluded by design.
+  - The N2 dedup can drop a comment mention in the rare case where the paired WFA row is later cancelled by a round trip inside the same 30s window (accepted: double mentions were the owner's stated pain).

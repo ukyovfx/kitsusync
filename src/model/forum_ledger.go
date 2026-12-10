@@ -202,6 +202,8 @@ type ForumPostMessagePayload struct {
 	HandoffSourceTaskType string `json:"handoff_source_task_type,omitempty"`
 	HandoffSourceAuthor   string `json:"handoff_source_author,omitempty"`
 	HandoffSourceTaskID   string `json:"handoff_source_task_id,omitempty"`
+	HandoffEpisodeKey     string `json:"handoff_episode_key,omitempty"`
+	HandoffCommentID      string `json:"handoff_comment_id,omitempty"`
 	// Components is the pre-built action-row JSON (reply buttons) the
 	// executor attaches to a handoff signal unchanged.
 	Components json.RawMessage `json:"components,omitempty"`

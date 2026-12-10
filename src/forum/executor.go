@@ -372,10 +372,16 @@ func (e Executor) executePostMessage(row model.ForumOutbox, token string) error 
 			if err == nil {
 				role, _, roleErr := e.currentRoleAndForum(sourceTask)
 				if roleErr == nil && role != model.ForumRoleDone {
-					_ = e.DB.Model(&model.HandoffEvent{}).
+					q := e.DB.Model(&model.HandoffEvent{}).
 						Where("source_task_id = ? AND notify_task_id = ? AND state IN ?",
-							payload.HandoffSourceTaskID, row.TaskID, []string{model.HandoffEventPending, model.HandoffEventNotified}).
-						Update("state", model.HandoffEventCancelled).Error
+							payload.HandoffSourceTaskID, row.TaskID, []string{model.HandoffEventPending, model.HandoffEventNotified})
+					switch {
+					case payload.HandoffEpisodeKey != "":
+						q = q.Where("episode_key = ?", payload.HandoffEpisodeKey)
+					case payload.HandoffCommentID != "":
+						q = q.Where("comment_id = ?", payload.HandoffCommentID)
+					}
+					_ = q.Update("state", model.HandoffEventCancelled).Error
 					return model.CancelForumOutboxRow(e.DB, row.ID, "source_reverted")
 				}
 			}
@@ -387,8 +393,11 @@ func (e Executor) executePostMessage(row model.ForumOutbox, token string) error 
 	// is abolished; legacy queued publish rows still post silently.
 	if payload.Intent != model.ForumIntentPublish && !payload.SuppressMentions && (e.RecipientsWithSuppress != nil || e.Recipients != nil) {
 		users, roles, suppress, err := e.resolveRecipients(row, task, payload)
+		dedupedByWFA := false
 		if err == nil && payload.Intent == model.ForumIntentComment && len(users) > 0 {
+			before := len(users)
 			users = excludeIDs(users, e.wfaMentionsInWindow(row, task, payload))
+			dedupedByWFA = before > 0 && len(users)+len(roles) == 0
 		}
 		switch {
 		case err != nil:
@@ -419,6 +428,10 @@ func (e Executor) executePostMessage(row model.ForumOutbox, token string) error 
 			case model.ForumIntentComment:
 				signalKind = "comment_mention"
 			}
+			reason := "no_recipient"
+			if dedupedByWFA {
+				reason = "duplicate_wfa_signal"
+			}
 			_ = model.RecordNotificationDecision(e.DB, model.NotificationDecision{
 				ProductionID:   task.ProjectID,
 				TaskID:         row.TaskID,
@@ -428,10 +441,10 @@ func (e Executor) executePostMessage(row model.ForumOutbox, token string) error 
 				RuleID:         "executor." + payload.Intent,
 				Facts:          model.DecisionFactsJSON(map[string]interface{}{"intent": payload.Intent, "outbox_id": row.ID}),
 				Outcome:        model.DecisionOutcomeSuppressed,
-				SuppressReason: "no_recipient",
+				SuppressReason: reason,
 				RefID:          task.StatusID,
 			})
-			return model.CancelForumOutboxRow(e.DB, row.ID, "no_recipient")
+			return model.CancelForumOutboxRow(e.DB, row.ID, reason)
 		default:
 			userIDs, roleIDs = users, roles
 		}

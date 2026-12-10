@@ -877,6 +877,69 @@ func TestExecutorCommentSkipsWFAReviewersInSameWindow(t *testing.T) {
 	}
 }
 
+// X5: when a comment row's mentions are emptied by the N2 WFA dedup, the
+// cancel note and decision suppress_reason record duplicate_wfa_signal instead
+// of no_recipient.
+func TestExecutorCommentEmptiedByWFADedupRecordsDuplicateReason(t *testing.T) {
+	db := newForumDB(t)
+	seedForumSettings(t, db)
+	seedForumTask(t, db, "thread-1", "s-wfa")
+	executor, _ := newExecutor(t, db)
+	now := executor.Now()
+	executor.Recipients = func(taskID string, payload model.ForumPostMessagePayload) ([]string, []string, error) {
+		return []string{"111111111111111111"}, nil, nil
+	}
+
+	wfaPayload, _ := json.Marshal(model.ForumPostMessagePayload{
+		Intent:         model.ForumIntentStatusWFA,
+		WindowOpenedAt: now,
+	})
+	enqueue(t, db, model.ForumOutbox{
+		TaskID:      "task-1",
+		Kind:        model.ForumOutboxPostMessage,
+		DedupeKey:   model.ForumStatusCoalesceKey("task-1") + ":1",
+		CoalesceKey: model.ForumStatusCoalesceKey("task-1"),
+		Payload:     string(wfaPayload),
+		State:       model.ForumOutboxPending,
+		NotBefore:   now.Add(model.ForumMentionWindow),
+		CreatedAt:   now,
+	})
+	commentPayload, _ := json.Marshal(model.ForumPostMessagePayload{
+		Intent:         model.ForumIntentComment,
+		WindowOpenedAt: now,
+		Quote:          "please check",
+		Mentions:       []string{"reviewer"},
+	})
+	commentRow := enqueue(t, db, model.ForumOutbox{
+		TaskID:    "task-1",
+		Kind:      model.ForumOutboxPostMessage,
+		DedupeKey: model.ForumCommentCoalesceKey("c-1", "task-1"),
+		Payload:   string(commentPayload),
+		State:     model.ForumOutboxPending,
+		NotBefore: now,
+		CreatedAt: now,
+	})
+
+	executor.Now = func() time.Time { return now.Add(model.ForumMentionWindow) }
+	if _, err := executor.Drain(10); err != nil {
+		t.Fatalf("Drain: %v", err)
+	}
+	got, err := loadOutbox(db, commentRow.ID)
+	if err != nil {
+		t.Fatalf("load comment row: %v", err)
+	}
+	if got.State != model.ForumOutboxCancelled || got.Note != "duplicate_wfa_signal" {
+		t.Fatalf("comment outbox = (%q, %q), want (cancelled, duplicate_wfa_signal)", got.State, got.Note)
+	}
+	var decision model.NotificationDecision
+	if err := db.Where("task_id = ? AND signal_kind = ? AND outcome = ?", "task-1", "comment_mention", model.DecisionOutcomeSuppressed).First(&decision).Error; err != nil {
+		t.Fatalf("load decision: %v", err)
+	}
+	if decision.SuppressReason != "duplicate_wfa_signal" {
+		t.Fatalf("decision suppress_reason = %q, want duplicate_wfa_signal", decision.SuppressReason)
+	}
+}
+
 // TestExecutorResolvesReviewersOncePerProductionAndTaskType: signals of the
 // same production and task type within one drain share one reviewer lookup.
 func TestExecutorResolvesReviewersOncePerProductionAndTaskType(t *testing.T) {

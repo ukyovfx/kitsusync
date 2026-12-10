@@ -2,6 +2,8 @@ package forum
 
 import (
 	"encoding/json"
+	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -532,48 +534,132 @@ func TestPlannerDoesNotRecordFlapForASingleChange(t *testing.T) {
 	}
 }
 
-// N3: a flap verdict must skip queueing the status signal (while keeping the
-// suppressed decision record).
-func TestPlannerFlapSuppressesStatusSignal(t *testing.T) {
+// N3 (X1): flap detection must not swallow the final settled status.
+// (a) 4+ transitions inside an hour ending in WFA -> exactly one send, carrying
+// the final status; (b) each suppressed/coalesced transition has a decision
+// record; (c) a lone WFA after the flap period sends normally.
+func TestPlannerFlapCoalescesAndDeliversFinalStatus(t *testing.T) {
 	db := newForumDB(t)
+	seedForumSettings(t, db)
 	now := time.Date(2026, 11, 15, 9, 0, 0, 0, time.UTC)
 	planner := testPlanner(db, now)
-	seedPostedTask(t, db, &planner)
-
-	// 1. First transition (WFA -> RETAKE) is normal and queues a signal.
-	planner.Now = now.Add(1 * time.Minute)
-	res1, err := planner.PlanTask(taskInput("s-retake", model.ForumRoleRetake, "person-1"), stubCard())
-	if err != nil {
-		t.Fatalf("retake: %v", err)
-	}
-	if res1.Signalled != model.ForumIntentStatusRetake {
-		t.Fatalf("first transition Signalled = %q, want retake", res1.Signalled)
-	}
-	// Simulate the first signal having already been sent (so any new signal would
-	// create a fresh pending PostMessage row).
-	if err := db.Model(&model.ForumOutbox{}).Where("kind = ?", model.ForumOutboxPostMessage).Update("state", model.ForumOutboxDone).Error; err != nil {
-		t.Fatalf("mark done: %v", err)
+	// Start from WIP so the final WFA is not a round-trip back to the window's
+	// base status.
+	seedForumTask(t, db, "thread-1", "s-wip")
+	if err := db.Create(&model.ForumTransition{
+		TaskID: "task-1", At: now, FromStatusID: "", ToStatusID: "s-wip",
+	}).Error; err != nil {
+		t.Fatalf("seed transition: %v", err)
 	}
 
-	// 2. Round-trip back to WFA inside ForumFlapRoundTripWindow triggers flap
-	// and must suppress queueing a new status signal.
-	planner.Now = now.Add(2 * time.Minute)
-	res2, err := planner.PlanTask(taskInput("s-wfa", model.ForumRoleWFA, "person-1"), stubCard())
+	// 4 transitions inside the 30s coalesce window (and within 1h):
+	// WIP -> RETAKE -> DONE -> WIP -> WFA.
+	steps := []struct {
+		at   time.Duration
+		role string
+		id   string
+	}{
+		{5 * time.Second, model.ForumRoleRetake, "s-retake"},
+		{10 * time.Second, model.ForumRoleDone, "s-done"},
+		{15 * time.Second, model.ForumRoleWIP, "s-wip"},
+		{20 * time.Second, model.ForumRoleWFA, "s-wfa"},
+	}
+	for _, step := range steps {
+		planner.Now = now.Add(step.at)
+		if _, err := planner.PlanTask(taskInput(step.id, step.role, "person-1"), stubCard()); err != nil {
+			t.Fatalf("step %v: %v", step.at, err)
+		}
+	}
+
+	// One more transition in the same episode (WFA -> RETAKE -> WFA) must also
+	// write a flap decision record (no silent early return).
+	planner.Now = now.Add(22 * time.Second)
+	if _, err := planner.PlanTask(taskInput("s-retake", model.ForumRoleRetake, "person-1"), stubCard()); err != nil {
+		t.Fatalf("extra retake: %v", err)
+	}
+	planner.Now = now.Add(24 * time.Second)
+	if _, err := planner.PlanTask(taskInput("s-wfa", model.ForumRoleWFA, "person-1"), stubCard()); err != nil {
+		t.Fatalf("extra wfa: %v", err)
+	}
+
+	// (b) Every flapping transition has a suppressed/flap_detected decision record
+	// (4 flapping transitions: 15s, 20s, 22s, 24s), while status.flap stays 1/episode.
+	if got := flapDecisionCount(t, db); got != 1 {
+		t.Fatalf("status.flap count = %d, want 1", got)
+	}
+	var flapRecords int64
+	if err := db.Model(&model.NotificationDecision{}).
+		Where("task_id = ? AND outcome = ? AND suppress_reason = ?", "task-1", model.DecisionOutcomeSuppressed, "flap_detected").
+		Count(&flapRecords).Error; err != nil {
+		t.Fatalf("count flap_detected decisions: %v", err)
+	}
+	if flapRecords != 4 {
+		t.Fatalf("flap_detected decision records = %d, want 4 (one per flapping transition)", flapRecords)
+	}
+
+	// (a) Drain after the 30s window: exactly ONE send, carrying the final WFA status.
+	executor, fake := newExecutor(t, db)
+	executor.Now = func() time.Time { return now.Add(24*time.Second + model.ForumMentionWindow) }
+	if _, err := executor.Drain(10); err != nil {
+		t.Fatalf("drain after flap: %v", err)
+	}
+	var messagePosts []recordedRequest
+	for _, req := range fake.snapshot() {
+		if req.Method == http.MethodPost && strings.HasSuffix(req.Path, "/messages") {
+			messagePosts = append(messagePosts, req)
+		}
+	}
+	if len(messagePosts) != 1 {
+		t.Fatalf("discord message posts = %d, want 1", len(messagePosts))
+	}
+	embeds, _ := messagePosts[0].Body["embeds"].([]any)
+	if len(embeds) == 0 {
+		t.Fatalf("expected embed in posted message: %+v", messagePosts[0].Body)
+	}
+	embedJSON, _ := json.Marshal(embeds[0])
+	if !strings.Contains(string(embedJSON), "確認待ち") && !strings.Contains(strings.ToLower(string(embedJSON)), "wfa") {
+		t.Fatalf("posted embed = %s, want final WFA status", string(embedJSON))
+	}
+
+	// (c) After a quiet period (> ForumFlapPeriod), normal behavior resumes:
+	// a legitimate WIP -> WFA outside the round-trip window sends normally
+	// without recording any flap suppression.
+	later := now.Add(model.ForumFlapPeriod + 10*time.Minute)
+	planner.Now = later
+	if _, err := planner.PlanTask(taskInput("s-wip", model.ForumRoleWIP, "person-1"), stubCard()); err != nil {
+		t.Fatalf("quiet wip: %v", err)
+	}
+	planner.Now = later.Add(model.ForumFlapRoundTripWindow + time.Minute)
+	res, err := planner.PlanTask(taskInput("s-wfa", model.ForumRoleWFA, "person-1"), stubCard())
 	if err != nil {
-		t.Fatalf("flap wfa: %v", err)
+		t.Fatalf("lone wfa after quiet period: %v", err)
 	}
-	if res2.Signalled != "" {
-		t.Fatalf("flapping transition Signalled = %q, want empty (suppressed)", res2.Signalled)
+	if res.Signalled != model.ForumIntentStatusWFA {
+		t.Fatalf("Signalled = %q, want wfa", res.Signalled)
 	}
-	var pendingPosts int64
-	if err := db.Model(&model.ForumOutbox{}).Where("kind = ? AND state = ?", model.ForumOutboxPostMessage, model.ForumOutboxPending).Count(&pendingPosts).Error; err != nil {
-		t.Fatalf("count pending posts: %v", err)
+	var flapAfter int64
+	if err := db.Model(&model.NotificationDecision{}).
+		Where("task_id = ? AND outcome = ? AND suppress_reason = ?", "task-1", model.DecisionOutcomeSuppressed, "flap_detected").
+		Count(&flapAfter).Error; err != nil {
+		t.Fatalf("count flap_detected after quiet period: %v", err)
 	}
-	if pendingPosts != 0 {
-		t.Fatalf("pending post_message rows = %d, want 0 when flap detected", pendingPosts)
+	if flapAfter != flapRecords {
+		t.Fatalf("flap_detected count changed after quiet period: got %d, want %d", flapAfter, flapRecords)
 	}
-	if count := flapDecisionCount(t, db); count != 1 {
-		t.Fatalf("flap decision count = %d, want 1", count)
+	executor.Now = func() time.Time {
+		return later.Add(model.ForumFlapRoundTripWindow + time.Minute + model.ForumMentionWindow)
+	}
+	if _, err := executor.Drain(10); err != nil {
+		t.Fatalf("drain after quiet period: %v", err)
+	}
+	var totalPosts int
+	for _, req := range fake.snapshot() {
+		if req.Method == http.MethodPost && strings.HasSuffix(req.Path, "/messages") {
+			totalPosts++
+		}
+	}
+	if totalPosts != 2 {
+		t.Fatalf("total discord message posts = %d, want 2 (1 after flap + 1 after quiet period)", totalPosts)
 	}
 }
 
