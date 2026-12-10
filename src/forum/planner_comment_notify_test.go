@@ -116,13 +116,13 @@ func TestPlannerRetakeQuotesAnnouncedCommentOnlyOutsideWindow(t *testing.T) {
 	planner := testPlanner(db, now)
 	seedPostedTask(t, db, &planner)
 
-	// 09:05: the comment announces itself.
-	announceAt := now.Add(5 * time.Minute)
+	// 10:01 (past ForumFlapPeriod from seed): the comment announces itself.
+	announceAt := now.Add(model.ForumFlapPeriod + time.Minute)
 	planner.Now = announceAt
 	commentPoll := taskInput("s-wfa", model.ForumRoleWFA, "person-1")
-	commentPoll.CommentDate = "2026-11-15T09:04:00.000Z"
+	commentPoll.CommentDate = announceAt.Add(-time.Minute).Format("2006-01-02T15:04:05.000Z")
 	commentPoll.Comment = commentInput("comment-1", "直してください", "person-2")
-	commentPoll.Comment.CreatedAt = "2026-11-15T09:04:00Z"
+	commentPoll.Comment.CreatedAt = announceAt.Add(-time.Minute).Format(time.RFC3339)
 	if _, err := planner.PlanTask(commentPoll, stubCard()); err != nil {
 		t.Fatalf("PlanTask comment: %v", err)
 	}
@@ -131,9 +131,9 @@ func TestPlannerRetakeQuotesAnnouncedCommentOnlyOutsideWindow(t *testing.T) {
 	// aggregation window and must quote nothing.
 	planner.Now = announceAt.Add(model.ForumMentionWindow / 2)
 	retakePoll := taskInput("s-retake", model.ForumRoleRetake, "person-1")
-	retakePoll.CommentDate = "2026-11-15T09:04:00.000Z"
+	retakePoll.CommentDate = commentPoll.CommentDate
 	retakePoll.Comment = commentInput("comment-1", "直してください")
-	retakePoll.Comment.CreatedAt = "2026-11-15T09:04:00Z"
+	retakePoll.Comment.CreatedAt = commentPoll.Comment.CreatedAt
 	if _, err := planner.PlanTask(retakePoll, stubCard()); err != nil {
 		t.Fatalf("PlanTask retake: %v", err)
 	}
@@ -141,14 +141,14 @@ func TestPlannerRetakeQuotesAnnouncedCommentOnlyOutsideWindow(t *testing.T) {
 		t.Fatalf("retake quote = %q, want empty inside the aggregation window", got)
 	}
 
-	// One window after the announce, step away and retake again; the window
-	// has closed but the comment is still in the quote lookback, so the quote
-	// is allowed again.
-	planner.Now = announceAt.Add(model.ForumMentionWindow + 10*time.Second)
+	// Outside both the aggregation window and the 3-minute flap round-trip
+	// window (while still inside the 10-minute quote lookback), step away and
+	// retake again; the quote is allowed again.
+	planner.Now = announceAt.Add(model.ForumMentionWindow + 5*time.Second)
 	if _, err := planner.PlanTask(taskInput("s-wip", model.ForumRoleWIP, "person-1"), stubCard()); err != nil {
 		t.Fatalf("PlanTask wip: %v", err)
 	}
-	planner.Now = announceAt.Add(model.ForumMentionWindow + 20*time.Second)
+	planner.Now = announceAt.Add(model.ForumMentionWindow + 5*time.Second + model.ForumFlapRoundTripWindow + 10*time.Second)
 	if _, err := planner.PlanTask(retakePoll, stubCard()); err != nil {
 		t.Fatalf("PlanTask retake again: %v", err)
 	}

@@ -532,6 +532,51 @@ func TestPlannerDoesNotRecordFlapForASingleChange(t *testing.T) {
 	}
 }
 
+// N3: a flap verdict must skip queueing the status signal (while keeping the
+// suppressed decision record).
+func TestPlannerFlapSuppressesStatusSignal(t *testing.T) {
+	db := newForumDB(t)
+	now := time.Date(2026, 11, 15, 9, 0, 0, 0, time.UTC)
+	planner := testPlanner(db, now)
+	seedPostedTask(t, db, &planner)
+
+	// 1. First transition (WFA -> RETAKE) is normal and queues a signal.
+	planner.Now = now.Add(1 * time.Minute)
+	res1, err := planner.PlanTask(taskInput("s-retake", model.ForumRoleRetake, "person-1"), stubCard())
+	if err != nil {
+		t.Fatalf("retake: %v", err)
+	}
+	if res1.Signalled != model.ForumIntentStatusRetake {
+		t.Fatalf("first transition Signalled = %q, want retake", res1.Signalled)
+	}
+	// Simulate the first signal having already been sent (so any new signal would
+	// create a fresh pending PostMessage row).
+	if err := db.Model(&model.ForumOutbox{}).Where("kind = ?", model.ForumOutboxPostMessage).Update("state", model.ForumOutboxDone).Error; err != nil {
+		t.Fatalf("mark done: %v", err)
+	}
+
+	// 2. Round-trip back to WFA inside ForumFlapRoundTripWindow triggers flap
+	// and must suppress queueing a new status signal.
+	planner.Now = now.Add(2 * time.Minute)
+	res2, err := planner.PlanTask(taskInput("s-wfa", model.ForumRoleWFA, "person-1"), stubCard())
+	if err != nil {
+		t.Fatalf("flap wfa: %v", err)
+	}
+	if res2.Signalled != "" {
+		t.Fatalf("flapping transition Signalled = %q, want empty (suppressed)", res2.Signalled)
+	}
+	var pendingPosts int64
+	if err := db.Model(&model.ForumOutbox{}).Where("kind = ? AND state = ?", model.ForumOutboxPostMessage, model.ForumOutboxPending).Count(&pendingPosts).Error; err != nil {
+		t.Fatalf("count pending posts: %v", err)
+	}
+	if pendingPosts != 0 {
+		t.Fatalf("pending post_message rows = %d, want 0 when flap detected", pendingPosts)
+	}
+	if count := flapDecisionCount(t, db); count != 1 {
+		t.Fatalf("flap decision count = %d, want 1", count)
+	}
+}
+
 func TestCommentQuoteKeepsOneLineAndTruncates(t *testing.T) {
 	if got := commentQuote("> 引用\n次の行"); got != "引用" {
 		t.Errorf("quote = %q", got)

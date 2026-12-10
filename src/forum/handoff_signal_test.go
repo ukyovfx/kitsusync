@@ -166,3 +166,91 @@ func TestRecipientsHandoffIntent(t *testing.T) {
 		t.Fatalf("assignees: users=%v err=%v", users, err)
 	}
 }
+
+// N5: PlanHandoff waits ForumMentionWindow (30s), and if the source task is no
+// longer in a done-nature status at send time, the executor cancels the
+// queued handoff (and marks the handoff event cancelled).
+func TestPlanHandoffWaitsWindowAndCancelsOnSourceRevert(t *testing.T) {
+	db := newForumDB(t)
+	if err := db.AutoMigrate(&model.HandoffEvent{}); err != nil {
+		t.Fatalf("migrate handoff_events: %v", err)
+	}
+	seedForumSettings(t, db)
+	now := time.Date(2026, 11, 15, 9, 0, 0, 0, time.UTC)
+	planner := testPlanner(db, now)
+
+	// Seed receiving task (task-1) and source task (task-lay-1, initially DONE).
+	seedForumTask(t, db, "thread-1", "s-wip")
+	srcThread := "thread-src"
+	if err := db.Create(&model.ForumTask{
+		TaskID:      "task-lay-1",
+		ProjectID:   "prod-1",
+		TaskTypeID:  "tt-comp",
+		EntityID:    "entity-1",
+		EntityKind:  model.ForumEntityKindShot,
+		Title:       "Layout sq010 sh002",
+		StatusID:    "s-done",
+		StatusSince: now,
+		ForumID:     "forum-1",
+		ThreadID:    &srcThread,
+		FirstSeenAt: now,
+		LastSeenAt:  now,
+	}).Error; err != nil {
+		t.Fatalf("seed source task: %v", err)
+	}
+	event := handoffEventFixture()
+	event.State = model.HandoffEventNotified
+	if err := db.Create(&event).Error; err != nil {
+		t.Fatalf("seed handoff event: %v", err)
+	}
+
+	queued, err := planner.PlanHandoff(taskInput("s-wip", model.ForumRoleWIP, "person-1"), stubCard(), event, []string{"person-1"}, json.RawMessage(`[]`))
+	if err != nil || !queued {
+		t.Fatalf("queued=%v err=%v", queued, err)
+	}
+	rows := outboxRows(t, db)
+	if len(rows) != 1 {
+		t.Fatalf("rows = %+v, want 1", rows)
+	}
+	if !rows[0].NotBefore.Equal(now.Add(model.ForumMentionWindow)) {
+		t.Fatalf("NotBefore = %v, want %v", rows[0].NotBefore, now.Add(model.ForumMentionWindow))
+	}
+
+	// At t=0, executor must not deliver the handoff yet.
+	executor, fake := newExecutor(t, db)
+	executor.Now = func() time.Time { return now }
+	if _, err := executor.Drain(10); err != nil {
+		t.Fatalf("drain at t=0: %v", err)
+	}
+	if reqs := fake.snapshot(); len(reqs) != 0 {
+		t.Fatalf("requests at t=0 = %d, want 0", len(reqs))
+	}
+
+	// Source task is reverted from DONE to WIP before the 30s window closes.
+	if err := db.Model(&model.ForumTask{}).Where("task_id = ?", "task-lay-1").Update("status_id", "s-wip").Error; err != nil {
+		t.Fatalf("revert source task: %v", err)
+	}
+
+	// At t=30s, executor cancels the handoff instead of delivering it.
+	executor.Now = func() time.Time { return now.Add(model.ForumMentionWindow) }
+	if _, err := executor.Drain(10); err != nil {
+		t.Fatalf("drain at t=30s: %v", err)
+	}
+	if reqs := fake.snapshot(); len(reqs) != 0 {
+		t.Fatalf("requests after revert = %d, want 0", len(reqs))
+	}
+	got, err := loadOutbox(db, rows[0].ID)
+	if err != nil {
+		t.Fatalf("load outbox: %v", err)
+	}
+	if got.State != model.ForumOutboxCancelled || got.Note != "source_reverted" {
+		t.Fatalf("outbox = (%q, %q), want (cancelled, source_reverted)", got.State, got.Note)
+	}
+	var gotEvent model.HandoffEvent
+	if err := db.Where("comment_id = ?", event.CommentID).First(&gotEvent).Error; err != nil {
+		t.Fatalf("load handoff event: %v", err)
+	}
+	if gotEvent.State != model.HandoffEventCancelled {
+		t.Fatalf("handoff event state = %q, want cancelled", gotEvent.State)
+	}
+}

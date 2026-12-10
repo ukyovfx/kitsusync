@@ -370,7 +370,7 @@ func sendForumDigestsForTest(db *gorm.DB, now time.Time, today string) (int, err
 // characters; the 10-item section cap and link-less unknown entity kinds
 // behave as designed; the handoff section keeps its task link.
 func TestForumDigestItemsNameTheTaskAndLinkKitsu(t *testing.T) {
-	long := strings.Repeat("あ", digestTitleMaxRunes + 4) // rune cut, no byte cut
+	long := strings.Repeat("あ", digestTitleMaxRunes+4) // rune cut, no byte cut
 	recipient := forumDigestRecipient{
 		Waiting: []forumDigestItem{
 			{TaskID: "task-wfa", EntityKind: model.ForumEntityKindShot, Title: "コンポジット sq010 ショット002"},
@@ -595,5 +595,87 @@ func TestForumDigestZeroItemHeartbeatLog(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Fatalf("heartbeat log missing %q:\n%s", want, out)
 		}
+	}
+}
+
+// N4: handoffs already notified today (e.g. 08:50 JST) must not reappear in
+// that morning's 09:00 digest; unanswered handoffs from earlier days and
+// same-day pending (fallback) handoffs still appear.
+func TestForumDigestHandoffsExcludeSameDay(t *testing.T) {
+	db := forumDigestDB(t)
+	defer closeForumDigestDB(t, db)
+	if err := db.AutoMigrate(&model.HandoffEvent{}); err != nil {
+		t.Fatalf("migrate handoff_events: %v", err)
+	}
+	oldResolver := discord.UserMapResolver
+	discord.UserMapResolver = func(projectID, kitsuPersonID, kitsuName, kitsuEmail string) string {
+		if kitsuPersonID == "kitsu-receiver" {
+			return "333333333333333333"
+		}
+		return ""
+	}
+	t.Cleanup(func() { discord.UserMapResolver = oldResolver })
+
+	morning := time.Date(2026, 12, 10, 9, 0, 0, 0, jst)
+	todayEvent := model.HandoffEvent{
+		CommentID:        "h-today",
+		EpisodeKey:       "ep-today",
+		ProductionID:     "p1",
+		SourceTaskID:     "src-1",
+		NotifyTaskID:     "dst-1",
+		NotifyPersonIDs:  "kitsu-receiver",
+		FallbackUsed:     model.HandoffFallbackNone,
+		State:            model.HandoffEventNotified,
+		DetectedAt:       time.Date(2026, 12, 10, 8, 50, 0, 0, jst).UTC(),
+		SourceTaskTypeID: "tt-lay",
+	}
+	todayPendingFallback := model.HandoffEvent{
+		CommentID:        "h-today-pending",
+		EpisodeKey:       "ep-today-pending",
+		ProductionID:     "p1",
+		SourceTaskID:     "src-3",
+		NotifyTaskID:     "dst-3",
+		NotifyPersonIDs:  "kitsu-receiver",
+		FallbackUsed:     model.HandoffFallbackUsers,
+		State:            model.HandoffEventPending,
+		DetectedAt:       time.Date(2026, 12, 10, 8, 50, 0, 0, jst).UTC(),
+		SourceTaskTypeID: "tt-lay",
+	}
+	yesterdayEvent := model.HandoffEvent{
+		CommentID:        "h-yesterday",
+		EpisodeKey:       "ep-yesterday",
+		ProductionID:     "p1",
+		SourceTaskID:     "src-2",
+		NotifyTaskID:     "dst-2",
+		NotifyPersonIDs:  "kitsu-receiver",
+		FallbackUsed:     model.HandoffFallbackNone,
+		State:            model.HandoffEventNotified,
+		DetectedAt:       time.Date(2026, 12, 9, 18, 0, 0, 0, jst).UTC(),
+		SourceTaskTypeID: "tt-lay",
+	}
+	if err := db.Create(&todayEvent).Error; err != nil {
+		t.Fatalf("create today event: %v", err)
+	}
+	if err := db.Create(&todayPendingFallback).Error; err != nil {
+		t.Fatalf("create today pending fallback event: %v", err)
+	}
+	if err := db.Create(&yesterdayEvent).Error; err != nil {
+		t.Fatalf("create yesterday event: %v", err)
+	}
+
+	project := model.ListProjects(db)[0]
+	recipients := mergeHandoffDigestItems(db, project, nil, morning)
+	if len(recipients) != 1 || recipients[0].DiscordID != "333333333333333333" {
+		t.Fatalf("recipients = %#v, want 1 recipient (333333333333333333)", recipients)
+	}
+	if len(recipients[0].Handoffs) != 2 {
+		t.Fatalf("handoffs = %#v, want 2 (ep-today-pending and ep-yesterday)", recipients[0].Handoffs)
+	}
+	gotKeys := map[string]bool{}
+	for _, h := range recipients[0].Handoffs {
+		gotKeys[h.EpisodeKey] = true
+	}
+	if gotKeys["ep-today"] || !gotKeys["ep-today-pending"] || !gotKeys["ep-yesterday"] {
+		t.Fatalf("handoff episode keys = %#v, want ep-today-pending and ep-yesterday only", gotKeys)
 	}
 }

@@ -722,6 +722,161 @@ func TestExecutorCancelsSignalWithoutRecipients(t *testing.T) {
 	}
 }
 
+// N1: when all WFA reviewers are excluded as the task's own assignees, the
+// executor posts the timeline signal without mentions instead of cancelling.
+func TestExecutorWFAAllReviewersSelfExcludedPostsWithoutMentions(t *testing.T) {
+	db := newForumDB(t)
+	seedForumSettings(t, db)
+	seedForumTask(t, db, "thread-1", "s-wfa")
+	if err := db.Model(&model.ForumTask{}).Where("task_id = ?", "task-1").Update("assignee_ids", `["person-1"]`).Error; err != nil {
+		t.Fatalf("update assignees: %v", err)
+	}
+	recipients := Recipients{
+		DB: db,
+		ResolveAssignees: func(projectID string, ids []string) []string {
+			out := make([]string, len(ids))
+			for i, id := range ids {
+				out[i] = "d-" + id
+			}
+			return out
+		},
+		ResolveReviewers: func(projectID, taskTypeID, taskTypeName string) ([]discord.ReviewerTarget, error) {
+			return []discord.ReviewerTarget{{Kind: model.ReviewerTargetUser, ID: "d-person-1"}}, nil
+		},
+	}
+	executor, fake := newExecutor(t, db)
+	executor.RecipientsWithSuppress = recipients.ForTaskSignal
+
+	payload, _ := json.Marshal(model.ForumPostMessagePayload{Intent: model.ForumIntentStatusWFA})
+	row := enqueue(t, db, model.ForumOutbox{
+		TaskID:    "task-1",
+		Kind:      model.ForumOutboxPostMessage,
+		DedupeKey: "post:wfa-self",
+		Payload:   string(payload),
+		State:     model.ForumOutboxPending,
+		NotBefore: executor.Now(),
+		CreatedAt: executor.Now(),
+	})
+
+	if _, err := executor.Drain(10); err != nil {
+		t.Fatalf("Drain: %v", err)
+	}
+	got, err := loadOutbox(db, row.ID)
+	if err != nil {
+		t.Fatalf("load row: %v", err)
+	}
+	if got.State != model.ForumOutboxDone {
+		t.Fatalf("state = %q (note=%q), want done", got.State, got.Note)
+	}
+	var posted map[string]any
+	for _, req := range fake.snapshot() {
+		if req.Method == "POST" && strings.HasSuffix(req.Path, "/messages") {
+			posted = req.Body
+		}
+	}
+	if posted == nil {
+		t.Fatal("expected message posted without mentions")
+	}
+	if content, _ := posted["content"].(string); strings.Contains(content, "<@") {
+		t.Fatalf("content = %q, want no mentions", content)
+	}
+}
+
+// N2: when a WFA status signal and a comment mentioning a reviewer land in the
+// same window, the comment signal must not re-mention the WFA reviewer, while
+// still mentioning any third person.
+func TestExecutorCommentSkipsWFAReviewersInSameWindow(t *testing.T) {
+	db := newForumDB(t)
+	seedForumSettings(t, db)
+	seedForumTask(t, db, "thread-1", "s-wfa")
+	executor, fake := newExecutor(t, db)
+	now := executor.Now()
+	executor.Recipients = func(taskID string, payload model.ForumPostMessagePayload) ([]string, []string, error) {
+		switch payload.Intent {
+		case model.ForumIntentStatusWFA:
+			return []string{"111111111111111111"}, nil, nil
+		case model.ForumIntentComment:
+			out := make([]string, 0, len(payload.Mentions))
+			for _, id := range payload.Mentions {
+				switch id {
+				case "reviewer":
+					out = append(out, "111111111111111111")
+				case "third":
+					out = append(out, "222222222222222222")
+				}
+			}
+			return out, nil, nil
+		default:
+			return nil, nil, nil
+		}
+	}
+
+	wfaPayload, _ := json.Marshal(model.ForumPostMessagePayload{
+		Intent:         model.ForumIntentStatusWFA,
+		WindowOpenedAt: now,
+	})
+	enqueue(t, db, model.ForumOutbox{
+		TaskID:      "task-1",
+		Kind:        model.ForumOutboxPostMessage,
+		DedupeKey:   model.ForumStatusCoalesceKey("task-1") + ":1",
+		CoalesceKey: model.ForumStatusCoalesceKey("task-1"),
+		Payload:     string(wfaPayload),
+		State:       model.ForumOutboxPending,
+		NotBefore:   now.Add(model.ForumMentionWindow),
+		CreatedAt:   now,
+	})
+	commentPayload, _ := json.Marshal(model.ForumPostMessagePayload{
+		Intent:         model.ForumIntentComment,
+		WindowOpenedAt: now,
+		Quote:          "please check",
+		Mentions:       []string{"reviewer", "third"},
+	})
+	commentRow := enqueue(t, db, model.ForumOutbox{
+		TaskID:    "task-1",
+		Kind:      model.ForumOutboxPostMessage,
+		DedupeKey: model.ForumCommentCoalesceKey("c-1", "task-1"),
+		Payload:   string(commentPayload),
+		State:     model.ForumOutboxPending,
+		NotBefore: now,
+		CreatedAt: now,
+	})
+
+	if _, err := executor.Drain(10); err != nil {
+		t.Fatalf("Drain at t=0: %v", err)
+	}
+	executor.Now = func() time.Time { return now.Add(model.ForumMentionWindow) }
+	if _, err := executor.Drain(10); err != nil {
+		t.Fatalf("Drain at t=30s: %v", err)
+	}
+	got, err := loadOutbox(db, commentRow.ID)
+	if err != nil {
+		t.Fatalf("load comment row: %v", err)
+	}
+	if got.State != model.ForumOutboxDone {
+		t.Fatalf("comment state = %q (note=%q), want done", got.State, got.Note)
+	}
+	var messages []string
+	for _, req := range fake.snapshot() {
+		if req.Method == "POST" && strings.HasSuffix(req.Path, "/messages") {
+			if content, ok := req.Body["content"].(string); ok {
+				messages = append(messages, content)
+			}
+		}
+	}
+	if len(messages) != 2 {
+		t.Fatalf("posted %d messages (%v), want 2 (WFA + comment)", len(messages), messages)
+	}
+	if !strings.Contains(messages[0], "<@111111111111111111>") {
+		t.Fatalf("WFA message = %q, want reviewer mentioned", messages[0])
+	}
+	if strings.Contains(messages[1], "<@111111111111111111>") {
+		t.Fatalf("comment message = %q, must not re-mention WFA reviewer", messages[1])
+	}
+	if !strings.Contains(messages[1], "<@222222222222222222>") {
+		t.Fatalf("comment message = %q, want third person mentioned", messages[1])
+	}
+}
+
 // TestExecutorResolvesReviewersOncePerProductionAndTaskType: signals of the
 // same production and task type within one drain share one reviewer lookup.
 func TestExecutorResolvesReviewersOncePerProductionAndTaskType(t *testing.T) {

@@ -619,6 +619,9 @@ func runForumPoll(data []kitsu.MessagePayload, taskStatuses []kitsu.TaskStatus, 
 		Recipients: func(taskID string, payload model.ForumPostMessagePayload) ([]string, []string, error) {
 			return recipients.ForTask(taskID, payload)
 		},
+		RecipientsWithSuppress: func(taskID string, payload model.ForumPostMessagePayload) ([]string, []string, bool, error) {
+			return recipients.ForTaskSignal(taskID, payload)
+		},
 		AssigneeNames: forumAssigneeNames,
 		RenderCard: func(taskID string) (json.RawMessage, error) {
 			item, ok := payloadByTask[taskID]

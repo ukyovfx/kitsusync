@@ -28,6 +28,9 @@ type Executor struct {
 	TaskURL func(taskID string) string
 	// Recipients resolves the mention targets for a signal.
 	Recipients func(taskID string, payload model.ForumPostMessagePayload) (userIDs, roleIDs []string, err error)
+	// RecipientsWithSuppress optionally resolves mention targets and reports
+	// whether mentions were suppressed (e.g. WFA self-notification exclusion).
+	RecipientsWithSuppress func(taskID string, payload model.ForumPostMessagePayload) (userIDs, roleIDs []string, suppressMentions bool, err error)
 	// AssigneeNames maps the task's Kitsu assignee IDs to display names for
 	// the embed footer.
 	AssigneeNames func(projectID string, personIDs []string) []string
@@ -54,9 +57,10 @@ const forumRecipientResolutionMaxAttempts = 5
 
 // resolvedRecipients is one cached recipient resolution.
 type resolvedRecipients struct {
-	users []string
-	roles []string
-	err   error
+	users    []string
+	roles    []string
+	suppress bool
+	err      error
 }
 
 // ErrForumRateLimited ends a drain pass: Discord reported a rate limit, so the
@@ -362,13 +366,30 @@ func (e Executor) executePostMessage(row model.ForumOutbox, token string) error 
 			return model.CancelForumOutboxRow(e.DB, row.ID, "round_trip")
 		}
 		payload.Intent = intentForRole(role)
+	case model.ForumIntentHandoff:
+		if payload.HandoffSourceTaskID != "" {
+			sourceTask, err := model.FindForumTaskWithError(e.DB, payload.HandoffSourceTaskID)
+			if err == nil {
+				role, _, roleErr := e.currentRoleAndForum(sourceTask)
+				if roleErr == nil && role != model.ForumRoleDone {
+					_ = e.DB.Model(&model.HandoffEvent{}).
+						Where("source_task_id = ? AND notify_task_id = ? AND state IN ?",
+							payload.HandoffSourceTaskID, row.TaskID, []string{model.HandoffEventPending, model.HandoffEventNotified}).
+						Update("state", model.HandoffEventCancelled).Error
+					return model.CancelForumOutboxRow(e.DB, row.ID, "source_reverted")
+				}
+			}
+		}
 	}
 	var userIDs, roleIDs []string
 	// A row with SuppressMentions posts without pinging anyone (fixes C-8 /
 	// C-9): the timeline entry matters, the ping does not. The publish trace
 	// is abolished; legacy queued publish rows still post silently.
-	if payload.Intent != model.ForumIntentPublish && !payload.SuppressMentions && e.Recipients != nil {
-		users, roles, err := e.resolveRecipients(row, task, payload)
+	if payload.Intent != model.ForumIntentPublish && !payload.SuppressMentions && (e.RecipientsWithSuppress != nil || e.Recipients != nil) {
+		users, roles, suppress, err := e.resolveRecipients(row, task, payload)
+		if err == nil && payload.Intent == model.ForumIntentComment && len(users) > 0 {
+			users = excludeIDs(users, e.wfaMentionsInWindow(row, task, payload))
+		}
 		switch {
 		case err != nil:
 			if row.Attempts >= forumRecipientResolutionMaxAttempts {
@@ -385,7 +406,7 @@ func (e Executor) executePostMessage(row model.ForumOutbox, token string) error 
 					"err", err)
 				return e.retryLater(row, "forum_recipient_resolution_failed", backoffFor(row.Attempts))
 			}
-		case len(users)+len(roles) == 0:
+		case len(users)+len(roles) == 0 && !suppress:
 			// D-06: with nobody to mention the message would only add noise.
 			slog.Info("Forum signal dropped: no recipients",
 				"error_class", "forum_no_recipient",
@@ -479,17 +500,57 @@ func (e Executor) executePostMessage(row model.ForumOutbox, token string) error 
 // resolveRecipients calls the configured resolver, reusing the result within
 // the same drain pass for WFA signals of one (production, task type): the
 // reviewer lookup is external, so several signals must not re-resolve it.
-func (e Executor) resolveRecipients(row model.ForumOutbox, task model.ForumTask, payload model.ForumPostMessagePayload) ([]string, []string, error) {
+func (e Executor) resolveRecipients(row model.ForumOutbox, task model.ForumTask, payload model.ForumPostMessagePayload) ([]string, []string, bool, error) {
+	call := func() ([]string, []string, bool, error) {
+		if e.RecipientsWithSuppress != nil {
+			return e.RecipientsWithSuppress(row.TaskID, payload)
+		}
+		users, roles, err := e.Recipients(row.TaskID, payload)
+		return users, roles, false, err
+	}
 	if payload.Intent != model.ForumIntentStatusWFA {
-		return e.Recipients(row.TaskID, payload)
+		return call()
 	}
-	key := task.ProjectID + "\x00" + task.TaskTypeID
+	key := task.ProjectID + "\x00" + task.TaskTypeID + "\x00" + strings.Join(model.ForumAssigneeIDs(task), ",")
 	if cached, ok := e.recipientCache[key]; ok {
-		return cached.users, cached.roles, cached.err
+		return cached.users, cached.roles, cached.suppress, cached.err
 	}
-	users, roles, err := e.Recipients(row.TaskID, payload)
-	e.recipientCache[key] = resolvedRecipients{users: users, roles: roles, err: err}
-	return users, roles, err
+	users, roles, suppress, err := call()
+	e.recipientCache[key] = resolvedRecipients{users: users, roles: roles, suppress: suppress, err: err}
+	return users, roles, suppress, err
+}
+
+// wfaMentionsInWindow returns the Discord user IDs a WFA status signal in the
+// same aggregation window will mention, so a paired comment signal does not
+// ping the same reviewers twice (C-7 extended to WFA).
+func (e Executor) wfaMentionsInWindow(row model.ForumOutbox, task model.ForumTask, payload model.ForumPostMessagePayload) []string {
+	ref := payload.WindowOpenedAt
+	if ref.IsZero() {
+		ref = row.CreatedAt
+	}
+	var statusRow model.ForumOutbox
+	err := e.DB.Where(
+		"task_id = ? AND coalesce_key = ? AND state IN ? AND created_at >= ?",
+		row.TaskID,
+		model.ForumStatusCoalesceKey(row.TaskID),
+		[]string{model.ForumOutboxPending, model.ForumOutboxSending, model.ForumOutboxDone},
+		ref.Add(-model.ForumMentionWindow),
+	).Order("id desc").First(&statusRow).Error
+	if err != nil {
+		return nil
+	}
+	var statusPayload model.ForumPostMessagePayload
+	if err := json.Unmarshal([]byte(statusRow.Payload), &statusPayload); err != nil {
+		return nil
+	}
+	if statusPayload.Intent != model.ForumIntentStatusWFA {
+		return nil
+	}
+	wfaUsers, _, _, wfaErr := e.resolveRecipients(row, task, model.ForumPostMessagePayload{Intent: model.ForumIntentStatusWFA})
+	if wfaErr != nil {
+		return nil
+	}
+	return wfaUsers
 }
 
 // handleFailure classifies an API error and schedules the row accordingly.

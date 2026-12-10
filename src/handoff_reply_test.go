@@ -111,6 +111,7 @@ func handoffEventNamed(t *testing.T, db *gorm.DB, commentID, productName string)
 		NotifyTaskTypeID: "tt-comp", NotifyTaskTypeName: "Compositing",
 		NotifyPersonIDs: model.JoinHandoffNotifyIDs([]string{"person-comp"}),
 		FallbackUsed:    model.HandoffFallbackNone,
+		DetectedAt:      time.Date(2026, 11, 15, 15, 0, 0, 0, jst).UTC(),
 	}
 	if _, err := model.RecordHandoffEvent(db, event); err != nil {
 		t.Fatal(err)
