@@ -473,3 +473,186 @@ func TestHandoffCardLineNeutralizesMaskedLinksInNames(t *testing.T) {
 		e.SourceAuthorName = "](https://evil.example)"
 	})
 }
+
+func seedWatcherPoliciesAndRoute(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	if err := db.AutoMigrate(&model.StudioStatusPolicy{}, &model.NotificationDecision{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, policy := range []model.StudioStatusPolicy{
+		{StatusID: "s-wip", StatusName: "Work In Progress", Nature: model.StatusNatureWIP},
+		{StatusID: "s-wfa", StatusName: "WFA", Nature: model.StatusNatureReview},
+		{StatusID: "s-retake", StatusName: "Retake", Nature: model.StatusNatureRetake},
+		{StatusID: "s-done", StatusName: "Done", Nature: model.StatusNatureDone},
+	} {
+		if err := db.Create(&policy).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := model.SaveStudioTaskRoute(db, model.StudioTaskRoute{
+		FromTaskTypeID:    "tt-lay",
+		FromTaskTypeName:  "Layout",
+		NotifyTaskTypeIDs: "tt-comp",
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func handoffSourcePayload(assignees ...string) kitsu.MessagePayload {
+	payload := kitsu.MessagePayload{}
+	payload.Project.Project.ID = "p1"
+	payload.Task.Task.ID = "task-lay-1"
+	payload.Task.Task.TaskTypeID = "tt-lay"
+	payload.Task.Task.EntityID = "shot-1"
+	payload.Task.Task.TaskStatusID = "s-done"
+	payload.Entity.Entity.ID = "shot-1"
+	payload.Entity.Entity.Name = "sq010_sh001"
+	payload.Parent.Entity.Name = "sq010"
+	payload.EntityType.EntityType.Name = "Shot"
+	payload.TaskType.TaskType.ID = "tt-lay"
+	payload.TaskType.TaskType.Name = "Layout"
+	payload.TaskStatus.TaskStatus.ID = "s-done"
+	payload.TaskStatus.TaskStatus.Name = "Done"
+	for _, id := range assignees {
+		payload.Assignees = append(payload.Assignees, kitsu.Person{ID: id})
+	}
+	return payload
+}
+
+func TestHandoffSelfSuppressMixedOverlapEndToEnd(t *testing.T) {
+	db := handoffNotifyDB(t, model.HandoffTimingMixed)
+	seedWatcherPoliciesAndRoute(t, db)
+	fixture := newDMFixture(t)
+	stubHandoffIdentity(t, map[string]string{
+		"person-shared": "222222222222222222",
+		"person-other":  "333333333333333333",
+	})
+	for _, u := range []model.UserMap{
+		{KitsuID: "person-shared", DiscordGuildID: "guild-1", DiscordID: "222222222222222222"},
+		{KitsuID: "person-other", DiscordGuildID: "guild-1", DiscordID: "333333333333333333"},
+	} {
+		if err := db.Create(&u).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	seedHandoffForumTask(t, db, "thread-1")
+	if err := db.Create(&model.ForumTransition{TaskID: "task-lay-1", At: time.Now().UTC(), FromStatusID: "s-wip", ToStatusID: "s-done"}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	receiver := handoffReceiverPayload("person-shared")
+	receiver.Assignees = append(receiver.Assignees, kitsu.Person{ID: "person-other"})
+	payloads := []kitsu.MessagePayload{handoffSourcePayload("person-shared"), receiver}
+
+	res, err := (forum.HandoffWatcher{DB: db}).WatchHandoffs(payloads, 0)
+	if err != nil || res.Fired != 1 {
+		t.Fatalf("watch: res=%+v err=%v", res, err)
+	}
+	sent, err := sendImmediateHandoffs(db, handoffTestPoller(db), payloads)
+	if err != nil || sent != 1 {
+		t.Fatalf("sendImmediateHandoffs: sent=%d err=%v", sent, err)
+	}
+	rows := handoffOutboxRows(t, db)
+	if len(rows) != 1 {
+		t.Fatalf("outbox = %+v", rows)
+	}
+	var outPayload model.ForumPostMessagePayload
+	if err := json.Unmarshal([]byte(rows[0].Payload), &outPayload); err != nil {
+		t.Fatal(err)
+	}
+	if len(outPayload.Mentions) != 1 || outPayload.Mentions[0] != "person-other" {
+		t.Fatalf("forum mentions = %v, want [person-other]", outPayload.Mentions)
+	}
+	recipients := forum.Recipients{
+		DB: db,
+		ResolveAssignees: func(projectID string, ids []string) []string {
+			return discord.ResolveAssigneeDiscordIDsWithIdentity(projectID, ids, forumAssigneeIdentity)
+		},
+	}
+	users, _, err := recipients.ForTask("task-comp-1", outPayload)
+	if err != nil || len(users) != 1 || users[0] != "333333333333333333" {
+		t.Fatalf("ForTask users = %v err=%v, want [333333333333333333]", users, err)
+	}
+
+	// Morning digest reaches only person-other, not person-shared.
+	if _, err := sendForumMorningDigests(digestTestConfig(), db, time.Date(2026, 11, 17, 9, 0, 0, 0, jst), "2026-11-17"); err != nil {
+		t.Fatal(err)
+	}
+	if fixture.sendsFor("222222222222222222") != 0 || fixture.sendsFor("333333333333333333") != 1 {
+		t.Fatalf("digest sends: shared=%d other=%d, want 0 and 1", fixture.sendsFor("222222222222222222"), fixture.sendsFor("333333333333333333"))
+	}
+
+	// Only person-other is an expected responder for OK/reply.
+	var events []model.HandoffEvent
+	if err := db.Find(&events).Error; err != nil || len(events) != 1 {
+		t.Fatalf("events = %+v err=%v", events, err)
+	}
+	setPollPersonIdentities(map[string]kitsuPersonIdentity{
+		"person-shared": {name: "Shared"},
+		"person-other":  {name: "Other"},
+	})
+	t.Cleanup(func() { setPollPersonIdentities(nil) })
+	if _, _, refusal := handoffForInteraction(db, discordInteraction{User: &discordInteractionUser{ID: "222222222222222222"}}, events[0].ID); refusal == "" {
+		t.Fatalf("expected refusal for suppressed person-shared")
+	}
+	if _, _, refusal := handoffForInteraction(db, discordInteraction{User: &discordInteractionUser{ID: "333333333333333333"}}, events[0].ID); refusal != "" {
+		t.Fatalf("unexpected refusal for person-other: %q", refusal)
+	}
+}
+
+func TestHandoffSelfSuppressFullOverlapEndToEnd(t *testing.T) {
+	db := handoffNotifyDB(t, model.HandoffTimingMixed)
+	seedWatcherPoliciesAndRoute(t, db)
+	fixture := newDMFixture(t)
+	stubHandoffIdentity(t, map[string]string{
+		"person-shared": "222222222222222222",
+		"person-admin":  "111111111111111111",
+	})
+	old := resolveHandoffAdminKitsuPersonIDs
+	resolveHandoffAdminKitsuPersonIDs = func(db *gorm.DB, productionID string) []string {
+		return []string{"person-admin"}
+	}
+	t.Cleanup(func() { resolveHandoffAdminKitsuPersonIDs = old })
+	for _, u := range []model.UserMap{
+		{KitsuID: "person-shared", DiscordGuildID: "guild-1", DiscordID: "222222222222222222"},
+		{KitsuID: "person-admin", DiscordGuildID: "guild-1", DiscordID: "111111111111111111"},
+	} {
+		if err := db.Create(&u).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	seedHandoffForumTask(t, db, "thread-1")
+	if err := db.Create(&model.ForumTransition{TaskID: "task-lay-1", At: time.Now().UTC(), FromStatusID: "s-wip", ToStatusID: "s-done"}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	payloads := []kitsu.MessagePayload{
+		handoffSourcePayload("person-shared"),
+		handoffReceiverPayload("person-shared"),
+	}
+	res, err := (forum.HandoffWatcher{DB: db}).WatchHandoffs(payloads, 0)
+	if err != nil || res.Fired != 0 || res.Suppressed != 1 {
+		t.Fatalf("watch: res=%+v err=%v", res, err)
+	}
+	sent, err := sendImmediateHandoffs(db, handoffTestPoller(db), payloads)
+	if err != nil || sent != 0 {
+		t.Fatalf("sendImmediateHandoffs: sent=%d err=%v", sent, err)
+	}
+	if rows := handoffOutboxRows(t, db); len(rows) != 0 {
+		t.Fatalf("outbox = %+v, want empty", rows)
+	}
+	digestSent, err := sendForumMorningDigests(digestTestConfig(), db, time.Date(2026, 11, 17, 9, 0, 0, 0, jst), "2026-11-17")
+	if err != nil || digestSent != 0 {
+		t.Fatalf("digest sent=%d err=%v, want 0", digestSent, err)
+	}
+	if fixture.sendsFor("222222222222222222") != 0 || fixture.sendsFor("111111111111111111") != 0 {
+		t.Fatalf("digest sends: shared=%d admin=%d, want 0 and 0", fixture.sendsFor("222222222222222222"), fixture.sendsFor("111111111111111111"))
+	}
+	var events []model.HandoffEvent
+	if err := db.Find(&events).Error; err != nil || len(events) != 1 {
+		t.Fatalf("events = %+v err=%v", events, err)
+	}
+	if events[0].State != model.HandoffEventSuppressed {
+		t.Fatalf("event state = %q, want %q", events[0].State, model.HandoffEventSuppressed)
+	}
+}

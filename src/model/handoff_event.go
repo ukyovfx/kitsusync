@@ -13,12 +13,13 @@ import (
 // Handoff event states. K2 only records events; the sending side reads them,
 // and the receiver's reply moves a reported event to answered or retaken.
 const (
-	HandoffEventPending   = "pending"
-	HandoffEventNotified  = "notified"
-	HandoffEventNoTarget  = "no_target" // no receiving task, or nobody to notify
-	HandoffEventCancelled = "cancelled" // superseded before it was sent
-	HandoffEventAnswered  = "answered"  // the receiver accepted the delivery
-	HandoffEventRetaken   = "retaken"   // the receiver asked for a retake
+	HandoffEventPending    = "pending"
+	HandoffEventNotified   = "notified"
+	HandoffEventNoTarget   = "no_target"  // no receiving task, or nobody to notify
+	HandoffEventSuppressed = "suppressed" // all receiving assignees also own the source task
+	HandoffEventCancelled  = "cancelled"  // superseded before it was sent
+	HandoffEventAnswered   = "answered"   // the receiver accepted the delivery
+	HandoffEventRetaken    = "retaken"    // the receiver asked for a retake
 	// HandoffEventReplyUnknown is a press whose Kitsu comment write may or may
 	// not have landed (the request was sent but its outcome was lost). It is
 	// not final: a re-press first looks for the event's marker comment on the

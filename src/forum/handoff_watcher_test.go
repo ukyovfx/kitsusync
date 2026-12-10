@@ -443,3 +443,268 @@ func TestHandoffWatcherWatermarkPersistsAndRecoversFromFailure(t *testing.T) {
 		t.Fatalf("events after reprocess = %d, want 1", len(events))
 	}
 }
+
+func TestHandoffWatcherMixedOverlapSuppressesSharedAssignee(t *testing.T) {
+	db := newForumDB(t)
+	migrateWatcherTables(t, db)
+	seedWatcherSettings(t, db)
+	seedNoAssigneeConfig(t, db, model.HandoffFallbackAdmin)
+	for _, u := range []model.UserMap{
+		{KitsuID: "person-shared", DiscordID: "discord-shared"},
+		{KitsuID: "person-other", DiscordID: "discord-other"},
+	} {
+		if err := db.Create(&u).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	insertTransition(t, db, "task-lay-1", "s-wip", "s-done")
+
+	payloads := []kitsu.MessagePayload{
+		watcherPayload("task-lay-1", "tt-layout", "Layout", "s-done", "Done", "person-shared"),
+		watcherPayload("task-comp-1", "tt-comp", "Compositing", "s-wip", "Work In Progress", "person-shared", "person-other"),
+	}
+	watcher := HandoffWatcher{DB: db}
+	result, err := watcher.WatchHandoffs(payloads, 0)
+	if err != nil || result.Fired != 1 || result.Suppressed != 0 {
+		t.Fatalf("result = %+v err=%v", result, err)
+	}
+	events := episodeEvents(t, db)
+	if len(events) != 1 {
+		t.Fatalf("events = %+v", events)
+	}
+	if events[0].State != model.HandoffEventPending || events[0].FallbackUsed != model.HandoffFallbackNone || events[0].NotifyPersonIDs != "person-other" {
+		t.Fatalf("event = %+v, want pending with only person-other", events[0])
+	}
+}
+
+func TestHandoffWatcherMixedOverlapWithUnlinkedRemainingFallsBack(t *testing.T) {
+	db := newForumDB(t)
+	migrateWatcherTables(t, db)
+	seedWatcherSettings(t, db)
+	seedNoAssigneeConfig(t, db, model.HandoffFallbackAdmin)
+	if err := db.Create(&model.UserMap{KitsuID: "person-shared", DiscordID: "discord-shared"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	insertTransition(t, db, "task-lay-1", "s-wip", "s-done")
+
+	payloads := []kitsu.MessagePayload{
+		watcherPayload("task-lay-1", "tt-layout", "Layout", "s-done", "Done", "person-shared"),
+		watcherPayload("task-comp-1", "tt-comp", "Compositing", "s-wip", "Work In Progress", "person-shared", "person-unlinked"),
+	}
+	watcher := HandoffWatcher{DB: db}
+	result, err := watcher.WatchHandoffs(payloads, 0)
+	if err != nil || result.Fired != 1 {
+		t.Fatalf("result = %+v err=%v", result, err)
+	}
+	events := episodeEvents(t, db)
+	if len(events) != 1 {
+		t.Fatalf("events = %+v", events)
+	}
+	if events[0].FallbackUsed != model.HandoffFallbackAdmin || events[0].NotifyPersonIDs != "" {
+		t.Fatalf("event = %+v, want admin fallback when only unlinked recipient remains", events[0])
+	}
+}
+
+func TestHandoffWatcherFullOverlapSuppressesEvent(t *testing.T) {
+	db := newForumDB(t)
+	migrateWatcherTables(t, db)
+	seedWatcherSettings(t, db)
+	seedNoAssigneeConfig(t, db, model.HandoffFallbackAdmin)
+	if err := db.Create(&model.UserMap{KitsuID: "person-shared", DiscordID: "discord-shared"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	insertTransition(t, db, "task-lay-1", "s-wip", "s-done")
+
+	payloads := []kitsu.MessagePayload{
+		watcherPayload("task-lay-1", "tt-layout", "Layout", "s-done", "Done", "person-shared"),
+		watcherPayload("task-comp-1", "tt-comp", "Compositing", "s-wip", "Work In Progress", "person-shared"),
+	}
+	watcher := HandoffWatcher{DB: db}
+	result, err := watcher.WatchHandoffs(payloads, 0)
+	if err != nil || result.Fired != 0 || result.Suppressed != 1 {
+		t.Fatalf("result = %+v err=%v", result, err)
+	}
+	events := episodeEvents(t, db)
+	if len(events) != 1 {
+		t.Fatalf("events = %+v", events)
+	}
+	if events[0].State != model.HandoffEventSuppressed || events[0].FallbackUsed != model.HandoffFallbackNone || events[0].NotifyPersonIDs != "" {
+		t.Fatalf("event = %+v, want suppressed with no fallback and no notify IDs", events[0])
+	}
+	if pending, err := model.PendingHandoffEvents(db); err != nil || len(pending) != 0 {
+		t.Fatalf("pending = %+v err=%v, want empty", pending, err)
+	}
+	if unanswered, err := model.UnansweredHandoffEvents(db); err != nil || len(unanswered) != 0 {
+		t.Fatalf("unanswered = %+v err=%v, want empty", unanswered, err)
+	}
+	if fallbacks, err := model.FallbackHandoffEvents(db, 10); err != nil || len(fallbacks) != 0 {
+		t.Fatalf("fallbacks = %+v err=%v, want empty", fallbacks, err)
+	}
+	var decision model.NotificationDecision
+	if err := db.Where("signal_kind = ?", "handoff").First(&decision).Error; err != nil {
+		t.Fatal(err)
+	}
+	if decision.Outcome != model.DecisionOutcomeSuppressed || decision.SuppressReason != "assignee_overlap" {
+		t.Fatalf("decision = %+v", decision)
+	}
+}
+
+func seedFallbackUsersConfig(t *testing.T, db *gorm.DB, fallbackUsers string) {
+	t.Helper()
+	settings := model.ProductionHandoffSettings{
+		Config: model.ProductionHandoffConfig{
+			ProductionID:   "prod-1",
+			NotifyTiming:   model.HandoffTimingDigest,
+			NoAssignee:     model.HandoffFallbackUsers,
+			FallbackUserID: fallbackUsers,
+		},
+	}
+	if err := model.SaveProductionHandoffSettings(db, settings); err != nil {
+		t.Fatalf("seed fallback users config: %v", err)
+	}
+}
+
+func TestHandoffWatcherFallbackUsersFiltersSourceAssignees(t *testing.T) {
+	t.Run("partial fallback overlap keeps non-source fallback users", func(t *testing.T) {
+		db := newForumDB(t)
+		migrateWatcherTables(t, db)
+		seedWatcherSettings(t, db)
+		seedFallbackUsersConfig(t, db, "person-shared,person-fallback")
+		if err := db.Create(&model.UserMap{KitsuID: "person-shared", DiscordID: "discord-shared"}).Error; err != nil {
+			t.Fatal(err)
+		}
+		insertTransition(t, db, "task-lay-1", "s-wip", "s-done")
+
+		payloads := []kitsu.MessagePayload{
+			watcherPayload("task-lay-1", "tt-layout", "Layout", "s-done", "Done", "person-shared"),
+			watcherPayload("task-comp-1", "tt-comp", "Compositing", "s-wip", "Work In Progress", "person-shared", "person-unlinked"),
+		}
+		result, err := (HandoffWatcher{DB: db}).WatchHandoffs(payloads, 0)
+		if err != nil || result.Fired != 1 || result.Suppressed != 0 {
+			t.Fatalf("result = %+v err=%v", result, err)
+		}
+		events := episodeEvents(t, db)
+		if len(events) != 1 {
+			t.Fatalf("events = %+v", events)
+		}
+		if events[0].State != model.HandoffEventPending || events[0].FallbackUsed != model.HandoffFallbackUsers || events[0].NotifyPersonIDs != "person-fallback" {
+			t.Fatalf("event = %+v, want pending with fallback users and only person-fallback", events[0])
+		}
+	})
+
+	t.Run("all fallback users overlap suppresses event", func(t *testing.T) {
+		db := newForumDB(t)
+		migrateWatcherTables(t, db)
+		seedWatcherSettings(t, db)
+		seedFallbackUsersConfig(t, db, "person-shared")
+		if err := db.Create(&model.UserMap{KitsuID: "person-shared", DiscordID: "discord-shared"}).Error; err != nil {
+			t.Fatal(err)
+		}
+		insertTransition(t, db, "task-lay-1", "s-wip", "s-done")
+
+		payloads := []kitsu.MessagePayload{
+			watcherPayload("task-lay-1", "tt-layout", "Layout", "s-done", "Done", "person-shared"),
+			watcherPayload("task-comp-1", "tt-comp", "Compositing", "s-wip", "Work In Progress", "person-shared", "person-unlinked"),
+		}
+		result, err := (HandoffWatcher{DB: db}).WatchHandoffs(payloads, 0)
+		if err != nil || result.Fired != 0 || result.Suppressed != 1 {
+			t.Fatalf("result = %+v err=%v", result, err)
+		}
+		events := episodeEvents(t, db)
+		if len(events) != 1 {
+			t.Fatalf("events = %+v", events)
+		}
+		if events[0].State != model.HandoffEventSuppressed || events[0].FallbackUsed != model.HandoffFallbackNone || events[0].NotifyPersonIDs != "" {
+			t.Fatalf("event = %+v, want suppressed with no fallback and no notify IDs", events[0])
+		}
+		var decision model.NotificationDecision
+		if err := db.Where("signal_kind = ?", "handoff").First(&decision).Error; err != nil {
+			t.Fatal(err)
+		}
+		if decision.Outcome != model.DecisionOutcomeSuppressed || decision.SuppressReason != "assignee_overlap" {
+			t.Fatalf("decision = %+v", decision)
+		}
+	})
+}
+
+func TestHandoffWatcherFullOverlapRefireIsIdempotent(t *testing.T) {
+	db := newForumDB(t)
+	migrateWatcherTables(t, db)
+	seedWatcherSettings(t, db)
+	seedNoAssigneeConfig(t, db, model.HandoffFallbackAdmin)
+	if err := db.Create(&model.UserMap{KitsuID: "person-shared", DiscordID: "discord-shared"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	insertTransition(t, db, "task-lay-1", "s-wip", "s-done")
+
+	payloads := []kitsu.MessagePayload{
+		watcherPayload("task-lay-1", "tt-layout", "Layout", "s-done", "Done", "person-shared"),
+		watcherPayload("task-comp-1", "tt-comp", "Compositing", "s-wip", "Work In Progress", "person-shared"),
+	}
+	watcher := HandoffWatcher{DB: db}
+	res1, err := watcher.WatchHandoffs(payloads, 0)
+	if err != nil || res1.Fired != 0 || res1.Suppressed != 1 {
+		t.Fatalf("first watch = %+v err=%v", res1, err)
+	}
+	res2, err := watcher.WatchHandoffs(payloads, 0)
+	if err != nil || res2.Fired != 0 || res2.Suppressed != 0 {
+		t.Fatalf("second watch = %+v err=%v, want Fired=0 Suppressed=0", res2, err)
+	}
+	events := episodeEvents(t, db)
+	if len(events) != 1 || events[0].State != model.HandoffEventSuppressed {
+		t.Fatalf("events = %+v, want single suppressed event", events)
+	}
+}
+
+func TestHandoffWatcherEmptySourceAssigneesNoSuppression(t *testing.T) {
+	db := newForumDB(t)
+	migrateWatcherTables(t, db)
+	seedWatcherSettings(t, db)
+	seedNoAssigneeConfig(t, db, model.HandoffFallbackAdmin)
+	if err := db.Create(&model.UserMap{KitsuID: "person-comp", DiscordID: "discord-comp"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	insertTransition(t, db, "task-lay-1", "s-wip", "s-done")
+
+	payloads := []kitsu.MessagePayload{
+		watcherPayload("task-lay-1", "tt-layout", "Layout", "s-done", "Done"),
+		watcherPayload("task-comp-1", "tt-comp", "Compositing", "s-wip", "Work In Progress", "person-comp"),
+	}
+	result, err := (HandoffWatcher{DB: db}).WatchHandoffs(payloads, 0)
+	if err != nil || result.Fired != 1 || result.Suppressed != 0 {
+		t.Fatalf("result = %+v err=%v", result, err)
+	}
+	events := episodeEvents(t, db)
+	if len(events) != 1 {
+		t.Fatalf("events = %+v", events)
+	}
+	if events[0].State != model.HandoffEventPending || events[0].FallbackUsed != model.HandoffFallbackNone || events[0].NotifyPersonIDs != "person-comp" {
+		t.Fatalf("event = %+v, want legacy pending event for person-comp", events[0])
+	}
+}
+
+func TestHandoffWatcherBotOnlyReceiverUsesLegacyFallback(t *testing.T) {
+	db := newForumDB(t)
+	migrateWatcherTables(t, db)
+	seedWatcherSettings(t, db)
+	seedNoAssigneeConfig(t, db, model.HandoffFallbackAdmin)
+	insertTransition(t, db, "task-lay-1", "s-wip", "s-done")
+
+	receiver := watcherPayload("task-comp-1", "tt-comp", "Compositing", "s-wip", "Work In Progress")
+	receiver.Assignees = []kitsu.Person{{ID: "bot-1", IsBot: true}}
+	payloads := []kitsu.MessagePayload{
+		watcherPayload("task-lay-1", "tt-layout", "Layout", "s-done", "Done", "person-shared"),
+		receiver,
+	}
+	result, err := (HandoffWatcher{DB: db}).WatchHandoffs(payloads, 0)
+	if err != nil || result.Fired != 1 || result.Suppressed != 0 {
+		t.Fatalf("result = %+v err=%v", result, err)
+	}
+	events := episodeEvents(t, db)
+	if len(events) != 1 {
+		t.Fatalf("events = %+v", events)
+	}
+	if events[0].State != model.HandoffEventPending || events[0].FallbackUsed != model.HandoffFallbackAdmin || events[0].NotifyPersonIDs != "" {
+		t.Fatalf("event = %+v, want legacy admin fallback", events[0])
+	}
+}
