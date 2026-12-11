@@ -381,35 +381,38 @@ func renderForumDigestCard(productionName, productionID string, recipient forumD
 	retakeLabel := discord.NotificationText(lang, "notifications.digest_retakes", "- Retakes (RETAKE): %d", "・差し戻し (RETAKE): %d件")
 	handoffLabel := discord.NotificationText(lang, "notifications.digest_handoffs", "- Asset handoffs: %d", "・素材の受け渡し: %d件")
 	moreLabel := discord.NotificationText(lang, "notifications.digest_more", "%d more awaiting a reply", "他に未返事が %d 件あります")
-	var b strings.Builder
-	fmt.Fprintf(&b, waitingLabel, len(recipient.Waiting))
-	if items := forumDigestLines(recipient.Waiting, productionID, publicURL); len(items) > 0 {
-		b.WriteString("  " + strings.Join(items, ", "))
-	}
-	b.WriteString("\n")
-	fmt.Fprintf(&b, retakeLabel, len(recipient.Retakes))
-	if items := forumDigestLines(recipient.Retakes, productionID, publicURL); len(items) > 0 {
-		b.WriteString("  " + strings.Join(items, ", "))
-	}
-	b.WriteString("\n")
+	waitingSection := formatDigestSection(
+		fmt.Sprintf(waitingLabel, len(recipient.Waiting)),
+		forumDigestLines(recipient.Waiting, productionID, publicURL),
+	)
+	retakeSection := formatDigestSection(
+		fmt.Sprintf(retakeLabel, len(recipient.Retakes)),
+		forumDigestLines(recipient.Retakes, productionID, publicURL),
+	)
 	// Both lists are always rendered, so the person sees a real 0件 rather
 	// than a missing section.
-	fmt.Fprintf(&b, handoffLabel, len(recipient.Handoffs))
+	var handoffLines []string
 	if len(recipient.Handoffs) > 0 {
-		lines := make([]string, 0, len(recipient.Handoffs))
+		handoffLines = make([]string, 0, len(recipient.Handoffs)+1)
 		for _, event := range recipient.Handoffs {
-			lines = append(lines, handoffCardLine(event, publicURL, lang))
+			handoffLines = append(handoffLines, handoffCardLine(event, publicURL, lang))
 		}
-		b.WriteString("\n  " + strings.Join(lines, "\n  "))
 		if recipient.HandoffsMore > 0 {
-			fmt.Fprintf(&b, "\n  "+moreLabel, recipient.HandoffsMore)
+			handoffLines = append(handoffLines, fmt.Sprintf(moreLabel, recipient.HandoffsMore))
 		}
-	} else {
-		b.WriteString("\n")
 	}
-	card := discord.Embed{Title: fmt.Sprintf(digestTitle, productionName), Description: b.String()}
+	handoffSection := formatDigestSection(fmt.Sprintf(handoffLabel, len(recipient.Handoffs)), handoffLines)
+	description := strings.Join([]string{waitingSection, retakeSection, handoffSection}, "\n\n")
+	card := discord.Embed{Title: fmt.Sprintf(digestTitle, productionName), Description: description}
 	discord.FitEmbedTextLimits(&card)
 	return card
+}
+
+func formatDigestSection(header string, items []string) string {
+	if len(items) == 0 {
+		return header
+	}
+	return header + "\n  " + strings.Join(items, "\n  ")
 }
 
 func forumDigestLines(items []forumDigestItem, productionID, publicURL string) []string {

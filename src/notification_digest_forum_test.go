@@ -679,3 +679,76 @@ func TestForumDigestHandoffsExcludeSameDay(t *testing.T) {
 		t.Fatalf("handoff episode keys = %#v, want ep-today-pending and ep-yesterday only", gotKeys)
 	}
 }
+
+func TestRenderForumDigestCardLayout(t *testing.T) {
+	recipient := forumDigestRecipient{
+		Waiting: []forumDigestItem{
+			{TaskID: "w1", EntityKind: model.ForumEntityKindShot, Title: "FX sq01 sh005"},
+			{TaskID: "w2", EntityKind: model.ForumEntityKindShot, Title: "Rendering sq01 sh001"},
+			{TaskID: "w3", EntityKind: model.ForumEntityKindShot, Title: "Compositing sq01 sh002"},
+		},
+		Retakes: []forumDigestItem{
+			{TaskID: "r1", EntityKind: model.ForumEntityKindShot, Title: "Lighting sq01 sh004"},
+			{TaskID: "r2", EntityKind: model.ForumEntityKindAsset, Title: "Rigging charA"},
+		},
+		Handoffs: []model.HandoffEvent{
+			{
+				EntityName: "sq01_sh001", ProductName: "camera", SourceAuthorName: "田中",
+				SourceTaskTypeName: "Animation", ProductionID: "p1",
+				EntityKind: model.ForumEntityKindShot, NotifyTaskID: "h1",
+			},
+			{
+				EntityName: "sq01_sh002", ProductName: "rig", SourceAuthorName: "佐藤",
+				SourceTaskTypeName: "Rigging", ProductionID: "p1",
+				EntityKind: model.ForumEntityKindShot, NotifyTaskID: "h2",
+			},
+		},
+		HandoffsMore: 2,
+	}
+
+	jaCard := renderForumDigestCard("Muse", "p1", recipient, "https://kitsu.example.org", "ja")
+	wantJA := strings.Join([]string{
+		"・チェック待ち (WFA): 3件",
+		"  [FX sq01 sh005](https://kitsu.example.org/productions/p1/shots/tasks/w1)",
+		"  [Rendering sq01 sh001](https://kitsu.example.org/productions/p1/shots/tasks/w2)",
+		"  [Compositing sq01 sh002](https://kitsu.example.org/productions/p1/shots/tasks/w3)",
+		"",
+		"・差し戻し (RETAKE): 2件",
+		"  [Lighting sq01 sh004](https://kitsu.example.org/productions/p1/shots/tasks/r1)",
+		"  [Rigging charA](https://kitsu.example.org/productions/p1/assets/tasks/r2)",
+		"",
+		"・素材の受け渡し: 2件",
+		"  [sq01_sh001: camera ← 田中 の Animation](https://kitsu.example.org/productions/p1/shots/tasks/h1)",
+		"  [sq01_sh002: rig ← 佐藤 の Rigging](https://kitsu.example.org/productions/p1/shots/tasks/h2)",
+		"  他に未返事が 2 件あります",
+	}, "\n")
+	if jaCard.Description != wantJA {
+		t.Fatalf("ja layout mismatch:\ngot:\n%s\n\nwant:\n%s", jaCard.Description, wantJA)
+	}
+
+	enCard := renderForumDigestCard("Muse", "p1", recipient, "https://kitsu.example.org", "en")
+	wantEN := strings.Join([]string{
+		"- Awaiting review (WFA): 3",
+		"  [FX sq01 sh005](https://kitsu.example.org/productions/p1/shots/tasks/w1)",
+		"  [Rendering sq01 sh001](https://kitsu.example.org/productions/p1/shots/tasks/w2)",
+		"  [Compositing sq01 sh002](https://kitsu.example.org/productions/p1/shots/tasks/w3)",
+		"",
+		"- Retakes (RETAKE): 2",
+		"  [Lighting sq01 sh004](https://kitsu.example.org/productions/p1/shots/tasks/r1)",
+		"  [Rigging charA](https://kitsu.example.org/productions/p1/assets/tasks/r2)",
+		"",
+		"- Asset handoffs: 2",
+		"  [sq01_sh001: camera ← from 田中's Animation](https://kitsu.example.org/productions/p1/shots/tasks/h1)",
+		"  [sq01_sh002: rig ← from 佐藤's Rigging](https://kitsu.example.org/productions/p1/shots/tasks/h2)",
+		"  2 more awaiting a reply",
+	}, "\n")
+	if enCard.Description != wantEN {
+		t.Fatalf("en layout mismatch:\ngot:\n%s\n\nwant:\n%s", enCard.Description, wantEN)
+	}
+
+	zeroCard := renderForumDigestCard("Muse", "p1", forumDigestRecipient{}, "https://kitsu.example.org", "ja")
+	wantZero := "・チェック待ち (WFA): 0件\n\n・差し戻し (RETAKE): 0件\n\n・素材の受け渡し: 0件"
+	if zeroCard.Description != wantZero {
+		t.Fatalf("zero layout mismatch:\ngot:\n%q\n\nwant:\n%q", zeroCard.Description, wantZero)
+	}
+}
