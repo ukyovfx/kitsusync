@@ -36,3 +36,14 @@ Design (additive; channel and webhook routes unchanged):
 
 Out of scope: multiple DM recipients, removing the channel route,
 changing webhook behavior.
+
+## Part 2: remove the operation-pattern box (owner request 2026-12-11)
+
+The 「運用：外部運用」 box on the connections page is unnecessary.
+Remove its rendering: renderOperationPatternStatusLine and
+renderOperationPatternForm stop being emitted. Keep the underlying
+setting, save handler, and behavior branches untouched (an environment
+already set to external keeps working; fresh installs keep the current
+default). Delete now-unused locale keys only if parity tests allow
+(all 7 catalogs together); otherwise leave the keys. Update tests
+that assert the box's presence.

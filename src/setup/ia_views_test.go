@@ -2295,8 +2295,8 @@ func TestConnectionsPageUsesCardCompositionAndHorizontalReceiverBand(t *testing.
 	if strings.Contains(viewBody, `connections-page`) {
 		t.Fatal("connections view mode must not keep flat .connections-page override wrapper")
 	}
-	if !strings.Contains(viewBody, `class="section-card glass connections-card connections-pattern-band"`) {
-		t.Fatalf("connections view mode missing slim pattern band card: %s", viewBody)
+	if strings.Contains(viewBody, `connections-pattern-band`) {
+		t.Fatalf("connections view mode must not render the operation-pattern band: %s", viewBody)
 	}
 	if !strings.Contains(viewBody, `class="section-card glass connections-card connections-receiver-section" id="button-receiver-section"`) {
 		t.Fatalf("connections view mode missing full-width receiver card: %s", viewBody)
@@ -2305,14 +2305,13 @@ func TestConnectionsPageUsesCardCompositionAndHorizontalReceiverBand(t *testing.
 	if strings.Contains(editBody, `connections-page`) {
 		t.Fatal("connections edit mode must not keep flat .connections-page override class")
 	}
-	if !strings.Contains(editBody, `id="operation-pattern-form" class="section-card glass connections-card connections-pattern-band"`) {
-		t.Fatalf("connections edit mode missing slim pattern band card: %s", editBody)
+	if strings.Contains(editBody, `id="operation-pattern-form"`) {
+		t.Fatalf("connections edit mode must not render the operation-pattern form: %s", editBody)
 	}
 	if !strings.Contains(editBody, `<div class="connections-receiver-fields-grid">`) {
 		t.Fatalf("connections edit mode missing horizontal receiver fields grid: %s", editBody)
 	}
 	for _, want := range []string{
-		`.editorial-workbench .connections-pattern-band{border-radius:8px;padding:12px 16px;background:var(--surface-subtle);border-color:rgba(255,255,255,.14);box-shadow:inset 0 1px 0 rgba(255,255,255,.045);margin-bottom:16px}`,
 		`.editorial-workbench .connections-receiver-section{border-radius:8px;padding:14px;background:var(--surface-subtle);border-color:rgba(255,255,255,.14);box-shadow:inset 0 1px 0 rgba(255,255,255,.045);margin-top:16px}`,
 		`.editorial-workbench .connections-receiver-fields-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start;margin-bottom:10px}`,
 	} {

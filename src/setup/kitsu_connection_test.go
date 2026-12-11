@@ -223,8 +223,8 @@ func TestConnectionsEditFormSeparatesKitsuAndDiscordFields(t *testing.T) {
 	if !strings.Contains(body, `name="bot_token"`) {
 		t.Fatal("expected the Discord Bot token field")
 	}
-	if got := strings.Count(body, `<form method="POST"`); got != 5 {
-		t.Fatalf("expected five independent save forms, got %d", got)
+	if got := strings.Count(body, `<form method="POST"`); got != 4 {
+		t.Fatalf("expected four independent save forms, got %d", got)
 	}
 	if !strings.Contains(body, `id="kitsu-connection-form"`) || !strings.Contains(body, `form="kitsu-connection-form"`) {
 		t.Fatal("specialist Kitsu fields must remain associated with the Kitsu save form")
@@ -241,8 +241,8 @@ func TestConnectionsEditFormSeparatesKitsuAndDiscordFields(t *testing.T) {
 	if strings.Contains(body, `name="kitsu_bot_token" value=`) || strings.Contains(body, `name="bot_token" value=`) {
 		t.Fatal("did not expect stored secrets in rendered fields")
 	}
-	if strings.Count(body, `class="connection-save-form"`) != 3 || !strings.Contains(body, `id="external-kitsu-url-form"`) || !strings.Contains(body, `id="operation-pattern-form"`) || !strings.Contains(body, `id="discord-receiver-form"`) {
-		t.Fatal("expected five independent save-form boundaries")
+	if strings.Count(body, `class="connection-save-form"`) != 3 || !strings.Contains(body, `id="external-kitsu-url-form"`) || strings.Contains(body, `id="operation-pattern-form"`) || !strings.Contains(body, `id="discord-receiver-form"`) {
+		t.Fatal("expected four independent save-form boundaries and no operation-pattern form")
 	}
 	if strings.Contains(body, "Kitsu Runtime") || strings.Contains(body, "Runtime email") || strings.Contains(body, "Runtime password") || strings.Contains(body, "Legacy fallback") {
 		t.Fatal("did not expect internal Runtime terminology in the edit form")

@@ -321,35 +321,21 @@ func TestDiscordOperationPatternRoundTripAndInternalVisibility(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Undeclared view mode before receiver config (ja & en): shows unconfigured external-route line, never "active" or "未宣言"/"Undeclared".
+	// Undeclared view mode before receiver config (ja & en): no operation-pattern band, never "未宣言"/"Undeclared".
 	for _, tc := range []struct {
-		lang   string
-		want   string
-		active string
-		gone   string
+		lang string
+		band string
+		gone string
 	}{
-		{
-			lang:   "ja",
-			want:   "ボタンの受け口：外部連携ルート（未設定）",
-			active: "ボタンの受け口：有効（外部連携ルートを使用）",
-			gone:   "未宣言",
-		},
-		{
-			lang:   "en",
-			want:   "Button receiver: external route (not configured yet)",
-			active: "Button receiver: active (uses external route)",
-			gone:   "Undeclared",
-		},
+		{lang: "ja", band: "運用：", gone: "未宣言"},
+		{lang: "en", band: "Operation: ", gone: "Undeclared"},
 	} {
 		vReq := httptest.NewRequest(http.MethodGet, "/bot/admin/bot?lang="+tc.lang, nil)
 		vRec := httptest.NewRecorder()
 		BotHandlerWithRuntime(db, nil, func() bool { return true }).ServeHTTP(vRec, vReq)
 		body := vRec.Body.String()
-		if !strings.Contains(body, tc.want) {
-			t.Fatalf("undeclared unconfigured view mode (%s) missing %q: %s", tc.lang, tc.want, body)
-		}
-		if strings.Contains(body, tc.active) {
-			t.Fatalf("undeclared unconfigured view mode (%s) must not claim active %q: %s", tc.lang, tc.active, body)
+		if strings.Contains(body, tc.band) {
+			t.Fatalf("undeclared unconfigured view mode (%s) must not render the operation-pattern band %q: %s", tc.lang, tc.band, body)
 		}
 		if strings.Contains(body, tc.gone) {
 			t.Fatalf("undeclared unconfigured view mode (%s) must not render %q as state: %s", tc.lang, tc.gone, body)
@@ -382,39 +368,33 @@ func TestDiscordOperationPatternRoundTripAndInternalVisibility(t *testing.T) {
 		t.Fatalf("expected 303 redirect on seed receiver save, got %d (%s)", seedRecvRec.Code, seedRecvRec.Body.String())
 	}
 
-	// Undeclared view mode (ja & en): state line at page top shows effective receiver route, never "未宣言" / "Undeclared".
+	// Undeclared view mode (ja & en): no operation-pattern band, never "未宣言" / "Undeclared".
 	for _, tc := range []struct {
 		lang string
-		want string
+		band string
 		gone string
 	}{
-		{lang: "ja", want: "ボタンの受け口：有効（外部連携ルートを使用）", gone: "未宣言"},
-		{lang: "en", want: "Button receiver: active (uses external route)", gone: "Undeclared"},
+		{lang: "ja", band: "運用：", gone: "未宣言"},
+		{lang: "en", band: "Operation: ", gone: "Undeclared"},
 	} {
 		vReq := httptest.NewRequest(http.MethodGet, "/bot/admin/bot?lang="+tc.lang, nil)
 		vRec := httptest.NewRecorder()
 		BotHandlerWithRuntime(db, nil, func() bool { return true }).ServeHTTP(vRec, vReq)
 		body := vRec.Body.String()
-		if !strings.Contains(body, tc.want) {
-			t.Fatalf("undeclared view mode (%s) missing %q: %s", tc.lang, tc.want, body)
+		if strings.Contains(body, tc.band) {
+			t.Fatalf("undeclared view mode (%s) must not render the operation-pattern band %q: %s", tc.lang, tc.band, body)
 		}
 		if strings.Contains(body, tc.gone) {
 			t.Fatalf("undeclared view mode (%s) must not render %q as state: %s", tc.lang, tc.gone, body)
 		}
 	}
 
-	// Undeclared edit mode: page-top form has 未宣言 selected above both cards, plus key/URL/endpoint/guidance in Discord card.
+	// Undeclared edit mode: no operation-pattern form; key/URL/endpoint/guidance in Discord card.
 	undeclaredReq := httptest.NewRequest(http.MethodGet, "/bot/admin/bot?edit=1&lang=ja", nil)
 	undeclaredRec := httptest.NewRecorder()
 	BotHandlerWithRuntime(db, nil, func() bool { return true }).ServeHTTP(undeclaredRec, undeclaredReq)
 	undeclaredBody := undeclaredRec.Body.String()
 	for _, want := range []string{
-		`id="operation-pattern-form"`,
-		`name="action" value="save_operation_pattern"`,
-		`name="app_operation_pattern"`,
-		`<option value="" selected>未宣言</option>`,
-		`<option value="internal">内部運用</option>`,
-		`<option value="external">外部運用</option>`,
 		`name="application_public_key"`,
 		`name="app_external_url"`,
 		"Interactions Endpoint URL",
@@ -424,10 +404,8 @@ func TestDiscordOperationPatternRoundTripAndInternalVisibility(t *testing.T) {
 			t.Fatalf("undeclared edit mode missing %q: %s", want, undeclaredBody)
 		}
 	}
-	opFormIdx := strings.Index(undeclaredBody, `id="operation-pattern-form"`)
-	gridIdx := strings.Index(undeclaredBody, `class="connections-edit-grid"`)
-	if opFormIdx < 0 || gridIdx < 0 || opFormIdx > gridIdx {
-		t.Fatalf("expected operation-pattern-form above connections-edit-grid (opFormIdx=%d, gridIdx=%d)", opFormIdx, gridIdx)
+	if strings.Contains(undeclaredBody, `id="operation-pattern-form"`) || strings.Contains(undeclaredBody, `name="app_operation_pattern"`) {
+		t.Fatalf("undeclared edit mode must not render the operation-pattern form: %s", undeclaredBody)
 	}
 	discordFormIdx := strings.Index(undeclaredBody, `name="action" value="save_discord"`)
 	if discordFormIdx < 0 || strings.Contains(undeclaredBody[discordFormIdx:], `name="app_operation_pattern"`) {
@@ -459,15 +437,12 @@ func TestDiscordOperationPatternRoundTripAndInternalVisibility(t *testing.T) {
 		t.Fatalf("saving internal must not clear stored external URL, got %q", got)
 	}
 
-	// Internal edit mode: select stays rendered (without 未宣言), state row is internal line, key/URL/endpoint/guidance omitted.
+	// Internal edit mode: no operation-pattern form, state row is internal line, key/URL/endpoint/guidance omitted.
 	editInternalReq := httptest.NewRequest(http.MethodGet, "/bot/admin/bot?edit=1&lang=ja", nil)
 	editInternalRec := httptest.NewRecorder()
 	BotHandlerWithRuntime(db, nil, func() bool { return true }).ServeHTTP(editInternalRec, editInternalReq)
 	editInternalBody := editInternalRec.Body.String()
 	for _, want := range []string{
-		`name="app_operation_pattern"`,
-		`<option value="internal" selected>内部運用</option>`,
-		`<option value="external">外部運用</option>`,
 		"ボタンの受け口：内部運用のため無効",
 	} {
 		if !strings.Contains(editInternalBody, want) {
@@ -475,7 +450,8 @@ func TestDiscordOperationPatternRoundTripAndInternalVisibility(t *testing.T) {
 		}
 	}
 	for _, gone := range []string{
-		`<option value=""`,
+		`id="operation-pattern-form"`,
+		`name="app_operation_pattern"`,
 		"未宣言",
 		`id="discord-receiver-form"`,
 		`name="application_public_key"`,
@@ -488,13 +464,13 @@ func TestDiscordOperationPatternRoundTripAndInternalVisibility(t *testing.T) {
 		}
 	}
 
-	// Internal view mode (ja & en): page-top state line + internal receiver line, no select, no key/URL/endpoint/guidance.
+	// Internal view mode (ja & en): internal receiver line, no operation-pattern band, no key/URL/endpoint/guidance.
 	for _, tc := range []struct {
 		lang string
 		want []string
 	}{
-		{lang: "ja", want: []string{"運用：内部運用", "ボタンの受け口：内部運用のため無効"}},
-		{lang: "en", want: []string{"Operation: Internal operation", "Button receiver: disabled (internal operation)"}},
+		{lang: "ja", want: []string{"ボタンの受け口：内部運用のため無効"}},
+		{lang: "en", want: []string{"Button receiver: disabled (internal operation)"}},
 	} {
 		vReq := httptest.NewRequest(http.MethodGet, "/bot/admin/bot?lang="+tc.lang, nil)
 		vRec := httptest.NewRecorder()
@@ -505,7 +481,7 @@ func TestDiscordOperationPatternRoundTripAndInternalVisibility(t *testing.T) {
 				t.Fatalf("internal view mode (%s) missing %q: %s", tc.lang, w, vBody)
 			}
 		}
-		for _, gone := range []string{`name="app_operation_pattern"`, `name="application_public_key"`, `name="app_external_url"`, "Interactions Endpoint URL"} {
+		for _, gone := range []string{`name="app_operation_pattern"`, "運用：内部運用", "Operation: Internal operation", `name="application_public_key"`, `name="app_external_url"`, "Interactions Endpoint URL"} {
 			if strings.Contains(vBody, gone) {
 				t.Fatalf("internal view mode (%s) must omit %q: %s", tc.lang, gone, vBody)
 			}
@@ -543,7 +519,6 @@ func TestDiscordOperationPatternRoundTripAndInternalVisibility(t *testing.T) {
 	BotHandlerWithRuntime(db, nil, func() bool { return true }).ServeHTTP(editExtRec, editExtReq)
 	editExtBody := editExtRec.Body.String()
 	for _, want := range []string{
-		`<option value="external" selected>External operation</option>`,
 		`name="application_public_key"`,
 		`name="app_external_url"`,
 		"Interactions Endpoint URL",
@@ -553,8 +528,8 @@ func TestDiscordOperationPatternRoundTripAndInternalVisibility(t *testing.T) {
 			t.Fatalf("external edit mode missing %q: %s", want, editExtBody)
 		}
 	}
-	if strings.Contains(editExtBody, "Undeclared") {
-		t.Fatalf("external edit mode must not show Undeclared option: %s", editExtBody)
+	if strings.Contains(editExtBody, `id="operation-pattern-form"`) || strings.Contains(editExtBody, "Undeclared") {
+		t.Fatalf("external edit mode must not render the operation-pattern form: %s", editExtBody)
 	}
 	healthExtReq := httptest.NewRequest(http.MethodGet, "/bot/admin/health?lang=ja", nil)
 	healthExtRec := httptest.NewRecorder()
@@ -563,19 +538,19 @@ func TestDiscordOperationPatternRoundTripAndInternalVisibility(t *testing.T) {
 		t.Fatalf("health problem entry must appear when pattern=external and key unset: %s", healthExtRec.Body.String())
 	}
 
-	// External view mode (ja & en): page-top state line.
+	// External view mode (ja & en): no operation-pattern band.
 	for _, tc := range []struct {
 		lang string
-		want string
+		band string
 	}{
-		{lang: "ja", want: "運用：外部運用"},
-		{lang: "en", want: "Operation: External operation"},
+		{lang: "ja", band: "運用：外部運用"},
+		{lang: "en", band: "Operation: External operation"},
 	} {
 		vReq := httptest.NewRequest(http.MethodGet, "/bot/admin/bot?lang="+tc.lang, nil)
 		vRec := httptest.NewRecorder()
 		BotHandlerWithRuntime(db, nil, func() bool { return true }).ServeHTTP(vRec, vReq)
-		if !strings.Contains(vRec.Body.String(), tc.want) {
-			t.Fatalf("external view mode (%s) missing %q: %s", tc.lang, tc.want, vRec.Body.String())
+		if strings.Contains(vRec.Body.String(), tc.band) {
+			t.Fatalf("external view mode (%s) must not render the operation-pattern band %q: %s", tc.lang, tc.band, vRec.Body.String())
 		}
 	}
 

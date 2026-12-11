@@ -2326,57 +2326,6 @@ func renderConnectionsPageSafeWithRuntime(w http.ResponseWriter, r *http.Request
 	fmt.Fprint(w, adminPage(lang, tr(lang, "connections.title"), r, body))
 }
 
-func operationPatternLabel(lang, pattern string) string {
-	switch pattern {
-	case OperationPatternInternal:
-		return tr(lang, "admin.internal_operation")
-	case OperationPatternExternal:
-		return tr(lang, "admin.external_operation")
-	default:
-		return tr(lang, "admin.undeclared")
-	}
-}
-
-func renderOperationPatternStatusLine(lang string, db *gorm.DB) string {
-	pattern := AppOperationPattern(db)
-	var line string
-	if pattern == "" {
-		routeState := evaluatePublicRouteState(db)
-		if DiscordApplicationPublicKey(db) != "" && routeState.ConfiguredURL != "" {
-			line = tr(lang, "admin.operation_effective_external_receiver")
-		} else {
-			line = tr(lang, "admin.operation_effective_external_receiver_unconfigured")
-		}
-	} else {
-		label := operationPatternLabel(lang, pattern)
-		line = t(lang, "運用："+label, "Operation: "+label)
-	}
-	return `<section class="section-card glass connections-card connections-pattern-band"><p class="conn-note" style="margin:0;">` + esc(line) + `</p></section>`
-}
-
-func renderOperationPatternForm(lang string, db *gorm.DB) string {
-	pattern := AppOperationPattern(db)
-	var options strings.Builder
-	if pattern == "" {
-		options.WriteString(`<option value="" selected>` + esc(tr(lang, "admin.undeclared")) + `</option>`)
-	}
-	internalSelected := ""
-	if pattern == OperationPatternInternal {
-		internalSelected = " selected"
-	}
-	externalSelected := ""
-	if pattern == OperationPatternExternal {
-		externalSelected = " selected"
-	}
-	options.WriteString(`<option value="internal"` + internalSelected + `>` + esc(tr(lang, "admin.internal_operation")) + `</option>`)
-	options.WriteString(`<option value="external"` + externalSelected + `>` + esc(tr(lang, "admin.external_operation")) + `</option>`)
-	return `<form method="POST" id="operation-pattern-form" class="section-card glass connections-card connections-pattern-band" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 16px;">` +
-		`<input type="hidden" name="action" value="save_operation_pattern">` +
-		`<label class="conn-field-label" for="app-operation-pattern" style="margin:0;">` + esc(tr(lang, "admin.operation")) + `</label>` +
-		`<select id="app-operation-pattern" name="app_operation_pattern" style="width:auto;min-width:160px;" onchange="this.form.submit()">` + options.String() + `</select>` +
-		`</form>`
-}
-
 const discordBotInvitePermissions int64 = (1 << 4) | (1 << 10) | (1 << 11) | (1 << 14) | (1 << 16) | (1 << 34) | (1 << 38)
 
 var botGuildLister = ListBotGuilds
@@ -2835,8 +2784,7 @@ func renderConnectionsDisplayBodyWithBotIdentity(lang string, r *http.Request, d
 		}
 	}
 	backupUnitNote := `<p class="conn-note" data-backup-unit-note style="margin-top:12px;">` + esc(tr(lang, "connections.backup_unit_back_up_the_sqlite")) + `</p>`
-	return renderOperationPatternStatusLine(lang, db) +
-		`<div class="connections-summary-grid">` +
+	return `<div class="connections-summary-grid">` +
 		`<section class="section-card glass connections-card"><div class="page-heading connections-card-header"><h2>` + esc(tr(lang, "connections.kitsu")) + `</h2><span class="status-pill ` + esc(kitsuStatus.Class) + `" role="status">` + esc(kitsuStatus.Label) + `</span></div>` +
 		`<label class="conn-field-label">` + esc(tr(lang, "connections.kitsu_bot_api_token")) + `</label>` + kitsuTokenBox + commentsDegradedRow +
 		`<label class="conn-field-label">` + esc(tr(lang, "connections.kitsu_address_your_team_opens")) + `</label>` +
@@ -3012,7 +2960,6 @@ func renderConnectionsEditFormWithExternalURLStateAndBotID(lang string, r *http.
 		discordInviteBlock = renderDiscordInviteBlock(lang, discordBotID)
 	}
 	body := `<div class="section-stack connections-edit-stack" id="connections-edit">` + notice +
-		renderOperationPatternForm(lang, db) +
 		`<div class="connections-edit-grid">` +
 		`<section class="section-card glass connections-card"><div class="page-heading connections-card-header"><h2>` + esc(tr(lang, "connections.kitsu")) + `</h2><span class="status-pill ` + esc(kitsuStatus.Class) + `" role="status">` + esc(kitsuStatus.Label) + `</span></div>` +
 		`<form method="POST" class="connection-save-form" id="kitsu-connection-form"><input type="hidden" name="action" value="save_kitsu"><div class="connection-form-field"><label class="conn-field-label" for="kitsu-bot-token">` + esc(tr(lang, "connections.kitsu_bot_api_token")) + `</label>` + kitsuTokenInput + `</div>` + externalURLField + advancedDetails + `<div class="button-row connections-actions conn-card-actions"><button id="kitsu-recheck" type="submit" class="btn">` + esc(connectionSaveLabel(lang, kitsuConfigured)) + `</button></div></form>` +
