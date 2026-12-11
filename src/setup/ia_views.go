@@ -1927,10 +1927,11 @@ func getEffectiveRuntimeConfig() EffectiveRuntimeConfig {
 	return cfg
 }
 
-// HasOpsAlertDestination reports whether either the dedicated ops-alert Discord
-// channel (with a configured bot token) or the legacy ops webhook is configured.
+// HasOpsAlertDestination reports whether the dedicated ops-alert Discord
+// channel or DM recipient (with a configured bot token), or the legacy ops
+// webhook, is configured.
 func HasOpsAlertDestination(db *gorm.DB) bool {
-	if AppOpsAlertChannelID(db) != "" && RuntimeDiscordBotToken(db) != "" {
+	if (AppOpsAlertChannelID(db) != "" || AppOpsAlertDMUserID(db) != "") && RuntimeDiscordBotToken(db) != "" {
 		return true
 	}
 	if strings.TrimSpace(os.Getenv("DISCORD_WEBHOOK_URL")) != "" {

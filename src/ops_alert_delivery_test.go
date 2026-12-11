@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"strings"
 	"testing"
 
@@ -107,5 +108,121 @@ func TestOpsAlertDeliveryRouting(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), "production_stall_notify_failed") || !strings.Contains(logs.String(), "destination channel") {
 		t.Fatalf("expected channel failure log, got: %s", logs.String())
+	}
+}
+
+func TestOpsAlertDeliveryRoutingDM(t *testing.T) {
+	t.Setenv("DISCORD_WEBHOOK_URL", "")
+	db := opsAlertTestDB(t)
+	project := model.Project{KitsuProjectID: "p1", Name: "Test Prod", Language: "en"}
+
+	oldChannel := sendOpsChannelMessage
+	oldWebhook := sendOpsWebhookMessage
+	oldOpenDM := openOpsDMChannel
+	oldSendDM := sendOpsDMMessage
+	t.Cleanup(func() {
+		sendOpsChannelMessage = oldChannel
+		sendOpsWebhookMessage = oldWebhook
+		openOpsDMChannel = oldOpenDM
+		sendOpsDMMessage = oldSendDM
+	})
+
+	var dmOpenCalls, dmSendCalls int
+	var lastDMToken, lastDMUserID, lastDMChannelID string
+	sendOpsChannelMessage = func(botToken, channelID string, payload discord.Payload) discord.SendResult {
+		return discord.SendResult{MessageID: "chan-msg-1"}
+	}
+	sendOpsWebhookMessage = func(payload discord.Payload, webhookURL, threadID, threadName string) discord.SendResult {
+		return discord.SendResult{MessageID: "wh-msg-1"}
+	}
+	openOpsDMChannel = func(botToken, recipientID string) (string, error) {
+		dmOpenCalls++
+		lastDMToken = botToken
+		lastDMUserID = recipientID
+		return "dm-chan-1", nil
+	}
+	sendOpsDMMessage = func(botToken, dmChannelID string, payload discord.Payload) discord.SendResult {
+		dmSendCalls++
+		lastDMChannelID = dmChannelID
+		return discord.SendResult{MessageID: "dm-msg-1"}
+	}
+
+	var conf config.Config
+	conf.Discord.BotToken = "bot-tok-1"
+
+	// 1. No destination configured -> returns false, no DM calls.
+	var logs bytes.Buffer
+	prevOut := gookitslog.Std().Output
+	gookitslog.Std().Output = &logs
+	t.Cleanup(func() { gookitslog.Std().Output = prevOut })
+
+	spec := opsAlertSpec{
+		noDestErrClass: "ops_alert_destination_missing",
+		noDestMsg:      "ops_alert_no_dest",
+		failErrClass:   "ops_alert_send_failed",
+		failMsg:        "ops_alert_send_failed",
+		okErrClass:     "ops_alert_sent",
+		okMsg:          "ops_alert_sent",
+		extraKey:       "extra",
+		extraVal:       1,
+	}
+	if ok := sendOpsAlert(conf, db, project, func(lang string) discord.Payload { return discord.Payload{Content: "alert"} }, spec); ok {
+		t.Fatal("expected sendOpsAlert = false when no destination is configured")
+	}
+	if dmOpenCalls != 0 || dmSendCalls != 0 {
+		t.Fatalf("no-dest: dmOpenCalls=%d dmSendCalls=%d, want 0/0", dmOpenCalls, dmSendCalls)
+	}
+	if !strings.Contains(logs.String(), "ops_alert_no_dest") {
+		t.Fatalf("expected no-dest log, got: %s", logs.String())
+	}
+
+	// 2. DM user set, channel & webhook unset -> DM succeeds.
+	if err := model.SetSettingWithError(db, setup.AppOpsAlertDMUserIDSettingKey, "777888999000111222"); err != nil {
+		t.Fatal(err)
+	}
+	logs.Reset()
+	if ok := sendOpsAlert(conf, db, project, func(lang string) discord.Payload { return discord.Payload{Content: "alert"} }, spec); !ok {
+		t.Fatal("expected sendOpsAlert = true when DM succeeds")
+	}
+	if dmOpenCalls != 1 || dmSendCalls != 1 {
+		t.Fatalf("dm-only: dmOpenCalls=%d dmSendCalls=%d, want 1/1", dmOpenCalls, dmSendCalls)
+	}
+	if lastDMToken != "bot-tok-1" || lastDMUserID != "777888999000111222" || lastDMChannelID != "dm-chan-1" {
+		t.Fatalf("dm args = (%q, %q, %q)", lastDMToken, lastDMUserID, lastDMChannelID)
+	}
+
+	// 3. DM send fails with other destinations absent -> logs destination=dm and returns false.
+	sendOpsDMMessage = func(botToken, dmChannelID string, payload discord.Payload) discord.SendResult {
+		dmSendCalls++
+		return discord.SendResult{FailureCategory: "permission_denied"}
+	}
+	logs.Reset()
+	if ok := sendOpsAlert(conf, db, project, func(lang string) discord.Payload { return discord.Payload{Content: "alert"} }, spec); ok {
+		t.Fatal("expected sendOpsAlert = false when DM send fails and no other destination is set")
+	}
+	if !strings.Contains(logs.String(), "ops_alert_send_failed") || !strings.Contains(logs.String(), "destination dm") {
+		t.Fatalf("expected dm failure log, got: %s", logs.String())
+	}
+
+	// 4. Opening the DM channel fails -> logged as dm failure, returns false.
+	openOpsDMChannel = func(botToken, recipientID string) (string, error) {
+		dmOpenCalls++
+		return "", errors.New("dm_channel_unavailable")
+	}
+	logs.Reset()
+	if ok := sendOpsAlert(conf, db, project, func(lang string) discord.Payload { return discord.Payload{Content: "alert"} }, spec); ok {
+		t.Fatal("expected sendOpsAlert = false when opening the DM channel fails")
+	}
+	if !strings.Contains(logs.String(), "destination dm") {
+		t.Fatalf("expected dm failure log on open failure, got: %s", logs.String())
+	}
+
+	// 5. DM fails but the channel succeeds -> delivered.
+	if err := model.SetSettingWithError(db, setup.AppOpsAlertChannelIDSettingKey, "111222333444555666"); err != nil {
+		t.Fatal(err)
+	}
+	logs.Reset()
+	if ok := sendOpsAlert(conf, db, project, func(lang string) discord.Payload { return discord.Payload{Content: "alert"} }, spec); !ok {
+		t.Fatal("expected sendOpsAlert = true when the channel succeeds despite DM failure")
 	}
 }
