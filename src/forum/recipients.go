@@ -35,44 +35,80 @@ type Recipients struct {
 // ForTask returns the user and role IDs to mention. A resolution error is
 // returned so the executor can retry instead of posting without mentions.
 func (r Recipients) ForTask(taskID string, payload model.ForumPostMessagePayload) ([]string, []string, error) {
+	users, roles, _, err := r.ForTaskSignal(taskID, payload)
+	return users, roles, err
+}
+
+// ForTaskSignal resolves the user and role IDs to mention along with whether
+// mentions were suppressed because all WFA reviewers are also the task's own
+// assignees (so the executor posts the timeline record without mentions).
+func (r Recipients) ForTaskSignal(taskID string, payload model.ForumPostMessagePayload) ([]string, []string, bool, error) {
 	task, err := model.FindForumTaskWithError(r.DB, taskID)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, false, err
 	}
 	switch payload.Intent {
 	case model.ForumIntentStatusWFA:
 		users, roles, err := r.reviewers(task.ProjectID, task.TaskTypeID)
-		if err != nil || len(users)+len(roles) > 0 {
-			return users, roles, err
+		if err != nil {
+			return nil, nil, false, err
 		}
-		return r.adminFallback(task)
+		if len(users)+len(roles) == 0 {
+			admins, adminRoles, adminErr := r.adminFallback(task)
+			return admins, adminRoles, false, adminErr
+		}
+		assignees, _ := r.assignees(task)
+		users = excludeIDs(users, assignees)
+		if len(users)+len(roles) == 0 {
+			return nil, nil, true, nil
+		}
+		return users, roles, false, nil
 	case model.ForumIntentStatusRetake, model.ForumIntentStatusDone:
 		users, roles := r.assignees(task)
-		return users, roles, nil
+		return users, roles, false, nil
 	case model.ForumIntentAssign:
 		added := addedIDs(payload.BaseAssignees, model.ForumAssigneeIDs(task))
 		if len(added) == 0 {
-			return nil, nil, nil
+			return nil, nil, false, nil
 		}
-		return r.mapAssignees(task.ProjectID, added), nil, nil
+		return r.mapAssignees(task.ProjectID, added), nil, false, nil
 	case model.ForumIntentComment:
 		// Ruling B: mentions only, no assignee broadcast.
-		return uniqueIDs(r.mapAssignees(task.ProjectID, payload.Mentions)), nil, nil
+		return uniqueIDs(r.mapAssignees(task.ProjectID, payload.Mentions)), nil, false, nil
 	case model.ForumIntentHandoff:
 		// A handoff pings the people the dispatcher pinned (the receiving
 		// task's assignees at detection, or the fallback admins); without a
 		// pinned set it falls back to the task's current assignees.
 		if len(payload.Mentions) > 0 {
-			return r.mapAssignees(task.ProjectID, payload.Mentions), nil, nil
+			return r.mapAssignees(task.ProjectID, payload.Mentions), nil, false, nil
 		}
 		users, roles := r.assignees(task)
-		return users, roles, nil
+		return users, roles, false, nil
 	case model.ForumIntentPublish:
 		// The publish trace informs the thread; it pings nobody (spec).
-		return nil, nil, nil
+		return nil, nil, false, nil
 	default:
-		return nil, nil, nil
+		return nil, nil, false, nil
 	}
+}
+
+func excludeIDs(ids, excluded []string) []string {
+	if len(ids) == 0 || len(excluded) == 0 {
+		return ids
+	}
+	skip := make(map[string]struct{}, len(excluded))
+	for _, id := range excluded {
+		if id != "" {
+			skip[id] = struct{}{}
+		}
+	}
+	var out []string
+	for _, id := range ids {
+		if _, ok := skip[id]; !ok {
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 func uniqueIDs(ids []string) []string {

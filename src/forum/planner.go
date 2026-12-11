@@ -379,7 +379,10 @@ func (p Planner) applyStatusChange(input TaskInput, existing model.ForumTask, ro
 	result.Synced = true
 	// Flapping is a property of the transition, not of the role: a round trip
 	// that ends in WIP still flapped, so the check runs before the role gate.
-	if err := p.recordFlap(input, existing); err != nil {
+	// When flapping, we still record the flap decision and let the status
+	// signal flow through the 30s coalesce window so the final settled state
+	// is not swallowed.
+	if _, err := p.recordFlap(input, existing); err != nil {
 		return err
 	}
 	if !IsTriggerRole(input.StatusRole) {
@@ -449,21 +452,24 @@ func (p Planner) enqueueCommentPayload(input TaskInput, payload model.ForumPostM
 	return err
 }
 
-// recordFlap notes one detected flap episode in the decision log. The
-// visible warning message was abolished by the owner (2026-11-24): flap
-// detection stays, and the executor's round-trip and coalescing rules
-// still keep a flapping task from pinging repeatedly, but nothing is
-// posted to the thread for flapping alone — the record lives in the
-// decision log instead.
-func (p Planner) recordFlap(input TaskInput, existing model.ForumTask) error {
+// recordFlap notes each detected flap transition in the decision log and
+// reports whether the transition is flapping. The first transition in an
+// episode uses rule_id "status.flap" (and marks ForumFlapWarned); subsequent
+// transitions in the same episode use "status.flap.suppressed" so every
+// suppressed/coalesced transition has a decision record.
+func (p Planner) recordFlap(input TaskInput, existing model.ForumTask) (bool, error) {
 	episode, transitions, span, flapping, err := p.flapEpisode(input.TaskID, existing.StatusID, input.StatusID)
 	if err != nil || !flapping {
-		return err
+		return false, err
 	}
 	taskID := input.TaskID
 	warned, err := model.ForumFlapWarned(p.DB, taskID, episode)
-	if err != nil || warned {
-		return err
+	if err != nil {
+		return true, err
+	}
+	ruleID := "status.flap"
+	if warned {
+		ruleID = "status.flap.suppressed"
 	}
 	_ = model.RecordNotificationDecision(p.DB, model.NotificationDecision{
 		ProductionID:   p.Production,
@@ -471,13 +477,16 @@ func (p Planner) recordFlap(input TaskInput, existing model.ForumTask) error {
 		TaskTypeName:   input.TaskTypeName,
 		EntityName:     input.EntityName,
 		SignalKind:     "status",
-		RuleID:         "status.flap",
+		RuleID:         ruleID,
 		Facts:          model.DecisionFactsJSON(map[string]interface{}{"transitions": transitions, "span_seconds": int(span.Seconds())}),
 		Outcome:        model.DecisionOutcomeSuppressed,
 		SuppressReason: "flap_detected",
 		RefID:          input.StatusID,
 	})
-	return model.MarkForumFlapWarned(p.DB, taskID, episode)
+	if warned {
+		return true, nil
+	}
+	return true, model.MarkForumFlapWarned(p.DB, taskID, episode)
 }
 
 // flapEpisode reports whether the recent transitions look like flapping. R1 is
@@ -986,6 +995,9 @@ func (p Planner) PlanHandoff(input TaskInput, card func() (json.RawMessage, erro
 		HandoffProductVersion: event.ProductVersion,
 		HandoffSourceTaskType: event.SourceTaskTypeName,
 		HandoffSourceAuthor:   event.SourceAuthorName,
+		HandoffSourceTaskID:   event.SourceTaskID,
+		HandoffEpisodeKey:     event.EpisodeKey,
+		HandoffCommentID:      event.CommentID,
 		HandoffEpisodeLabel:   event.EpisodeLabel,
 		Components:            components,
 	})
@@ -1003,7 +1015,7 @@ func (p Planner) PlanHandoff(input TaskInput, card func() (json.RawMessage, erro
 		DedupeKey: dedupeKey,
 		Payload:   string(payload),
 		State:     model.ForumOutboxPending,
-		NotBefore: now,
+		NotBefore: now.Add(model.ForumMentionWindow),
 		CreatedAt: now,
 	})
 	if err != nil && !errors.Is(err, model.ErrForumOutboxDuplicate) {

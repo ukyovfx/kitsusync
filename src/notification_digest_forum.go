@@ -90,9 +90,9 @@ func sendForumMorningDigests(conf config.Config, db *gorm.DB, now time.Time, tod
 			}
 			continue
 		}
-		// Unanswered handoffs are listed every morning until they are
-		// answered, so they are merged into the per-person queue.
-		recipients = mergeHandoffDigestItems(db, project, recipients)
+		// Unanswered handoffs from previous days are listed every morning until
+		// they are answered, so they are merged into the per-person queue.
+		recipients = mergeHandoffDigestItems(db, project, recipients, now)
 		// Past the catch-up hour the day is done without sending: the digest
 		// is only useful in the morning (stage E spec). Record any unsent
 		// recipients so the missed delivery is visible on the health page.
@@ -256,7 +256,14 @@ func forumDigestRecipients(db *gorm.DB, project model.Project, settings model.Pr
 		}
 		item := forumDigestItem{TaskID: task.TaskID, Title: task.Title, EntityKind: task.EntityKind, Role: role, Since: task.StatusSince}
 		if role == model.ForumRoleWFA {
+			self := map[string]bool{}
+			for _, id := range discord.ResolveAssigneeDiscordIDsWithIdentity(project.KitsuProjectID, model.ForumAssigneeIDs(task), forumAssigneeIdentity) {
+				self[id] = true
+			}
 			for _, id := range reviewersFor(task.TaskTypeID) {
+				if self[id] {
+					continue
+				}
 				ensure(id).Waiting = append(ensure(id).Waiting, item)
 			}
 			continue
@@ -277,8 +284,8 @@ func forumDigestRecipients(db *gorm.DB, project model.Project, settings model.Pr
 
 // mergeHandoffDigestItems adds each person's unanswered handoffs to their digest
 // and creates the recipient when only a handoff concerns them.
-func mergeHandoffDigestItems(db *gorm.DB, project model.Project, recipients []forumDigestRecipient) []forumDigestRecipient {
-	items, moreHandoffs := handoffDigestItems(db, project)
+func mergeHandoffDigestItems(db *gorm.DB, project model.Project, recipients []forumDigestRecipient, now time.Time) []forumDigestRecipient {
+	items, moreHandoffs := handoffDigestItems(db, project, now)
 	if recipients == nil {
 		recipients = []forumDigestRecipient{}
 	}
@@ -305,15 +312,22 @@ func mergeHandoffDigestItems(db *gorm.DB, project model.Project, recipients []fo
 // they are answered. The cap is what keeps a digest card's reply rows inside
 // Discord's five-rows-per-message limit; it also returns, per person, how many
 // unanswered handoffs the cap left out.
-func handoffDigestItems(db *gorm.DB, project model.Project) (map[string][]model.HandoffEvent, map[string]int) {
+func handoffDigestItems(db *gorm.DB, project model.Project, now time.Time) (map[string][]model.HandoffEvent, map[string]int) {
 	unanswered, err := model.UnansweredHandoffEvents(db)
 	if err != nil {
 		return nil, nil
 	}
+	startOfToday := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, jst)
 	byPerson := map[string][]model.HandoffEvent{}
 	moreHandoffs := map[string]int{}
 	for _, event := range unanswered {
 		if event.ProductionID != project.KitsuProjectID {
+			continue
+		}
+		// N4: an immediate handoff already notified today should not reappear
+		// in that same morning's digest; pending (fallback) events have not
+		// been delivered yet because the digest IS their delivery channel.
+		if event.State == model.HandoffEventNotified && !event.DetectedAt.Before(startOfToday) {
 			continue
 		}
 		recipients := handoffRecipients(db, event)

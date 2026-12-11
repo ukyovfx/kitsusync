@@ -44,10 +44,10 @@ func testSettings() model.ProductionForumSettings {
 	return model.ProductionForumSettings{
 		Config: model.ProductionForumConfig{ProductionID: "prod-1", GuildID: "guild-1"},
 		Routes: []model.ProductionForumRoute{{
-			ProductionID:    "prod-1",
-			TaskTypeID:      "tt-comp",
-			TaskTypeName:    "Compositing",
-			ForumChannelID:  "forum-1",
+			ProductionID:     "prod-1",
+			TaskTypeID:       "tt-comp",
+			TaskTypeName:     "Compositing",
+			ForumChannelID:   "forum-1",
 			ForumChannelName: "Compositing",
 		}},
 		StatusRoles: []model.ProductionForumStatusRole{
@@ -477,16 +477,16 @@ func TestPlannerMergesWindowSignalsIntoOneFinalStateMessage(t *testing.T) {
 		t.Fatalf("store thread: %v", err)
 	}
 
-	// A retake and a return to WFA inside the same mention window must land
-	// in the one pending signal the window opened with: no second row, and
-	// the window start stays at the creation time.
-	planner.Now = now.Add(time.Minute)
+	// A retake and a progression to DONE inside the same mention window must
+	// land in the one pending signal the window opened with: no second row,
+	// and the window start stays at the creation time.
+	planner.Now = now.Add(10 * time.Second)
 	if _, err := planner.PlanTask(taskInput("s-retake", model.ForumRoleRetake), stubCard()); err != nil {
 		t.Fatalf("retake: %v", err)
 	}
-	planner.Now = now.Add(2 * time.Minute)
-	if _, err := planner.PlanTask(taskInput("s-wfa", model.ForumRoleWFA), stubCard()); err != nil {
-		t.Fatalf("wfa again: %v", err)
+	planner.Now = now.Add(20 * time.Second)
+	if _, err := planner.PlanTask(taskInput("s-done", model.ForumRoleDone), stubCard()); err != nil {
+		t.Fatalf("done: %v", err)
 	}
 
 	var signals []model.ForumOutbox
@@ -503,7 +503,7 @@ func TestPlannerMergesWindowSignalsIntoOneFinalStateMessage(t *testing.T) {
 	if err := json.Unmarshal([]byte(signals[0].Payload), &payload); err != nil {
 		t.Fatalf("decode payload: %v", err)
 	}
-	if payload.Intent != model.ForumIntentStatusWFA {
+	if payload.Intent != model.ForumIntentStatusDone {
 		t.Errorf("final intent = %q, want the window's last state", payload.Intent)
 	}
 	if payload.BaseStatusID != "s-wfa" {

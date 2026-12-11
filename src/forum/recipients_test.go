@@ -153,6 +153,13 @@ func TestRecipientsWFAUsesReviewersWithoutFallback(t *testing.T) {
 	seedRecipientTask(t, db, "person-1")
 	adminCalls := 0
 	recipients := wfaRecipients(db, []string{"d-admin-1"}, &adminCalls)
+	recipients.ResolveAssignees = func(projectID string, ids []string) []string {
+		out := make([]string, len(ids))
+		for i, id := range ids {
+			out[i] = "d-" + id
+		}
+		return out
+	}
 	recipients.ResolveReviewers = func(projectID, taskTypeID, taskTypeName string) ([]discord.ReviewerTarget, error) {
 		return []discord.ReviewerTarget{{Kind: model.ReviewerTargetUser, ID: "d-reviewer"}}, nil
 	}
@@ -182,5 +189,56 @@ func TestRecipientsWFAFallbackWithoutAdmins(t *testing.T) {
 	}
 	if len(users) != 0 || len(roles) != 0 {
 		t.Fatalf("users=%v roles=%v, want both empty", users, roles)
+	}
+}
+
+// N1: WFA reviewer targets must exclude the task's own assignees, and if no
+// reviewer remains the signal is recorded without mentions (no admin fallback).
+func TestRecipientsWFAExcludesTaskAssigneesWithoutAdminFallback(t *testing.T) {
+	db := newForumDB(t)
+	seedRecipientTask(t, db, "person-1")
+	adminCalls := 0
+	recipients := wfaRecipients(db, []string{"d-admin-1"}, &adminCalls)
+	recipients.ResolveAssignees = func(projectID string, ids []string) []string {
+		out := make([]string, len(ids))
+		for i, id := range ids {
+			out[i] = "d-" + id
+		}
+		return out
+	}
+
+	// 1. Mixed reviewers: assignee d-person-1 is excluded, d-reviewer stays.
+	recipients.ResolveReviewers = func(projectID, taskTypeID, taskTypeName string) ([]discord.ReviewerTarget, error) {
+		return []discord.ReviewerTarget{
+			{Kind: model.ReviewerTargetUser, ID: "d-person-1"},
+			{Kind: model.ReviewerTargetUser, ID: "d-reviewer"},
+		}, nil
+	}
+	users, roles, suppress, err := recipients.ForTaskSignal("task-1", model.ForumPostMessagePayload{Intent: model.ForumIntentStatusWFA})
+	if err != nil {
+		t.Fatalf("ForTaskSignal (mixed): %v", err)
+	}
+	if suppress || len(roles) != 0 || len(users) != 1 || users[0] != "d-reviewer" {
+		t.Fatalf("mixed: users=%v roles=%v suppress=%v, want [d-reviewer] false", users, roles, suppress)
+	}
+	if adminCalls != 0 {
+		t.Errorf("adminCalls = %d, want 0", adminCalls)
+	}
+
+	// 2. Sole reviewer is the task's assignee: no reviewer remains, suppress=true, no admin fallback.
+	recipients.ResolveReviewers = func(projectID, taskTypeID, taskTypeName string) ([]discord.ReviewerTarget, error) {
+		return []discord.ReviewerTarget{
+			{Kind: model.ReviewerTargetUser, ID: "d-person-1"},
+		}, nil
+	}
+	users, roles, suppress, err = recipients.ForTaskSignal("task-1", model.ForumPostMessagePayload{Intent: model.ForumIntentStatusWFA})
+	if err != nil {
+		t.Fatalf("ForTaskSignal (sole self): %v", err)
+	}
+	if !suppress || len(users) != 0 || len(roles) != 0 {
+		t.Fatalf("sole self: users=%v roles=%v suppress=%v, want empty + suppress=true", users, roles, suppress)
+	}
+	if adminCalls != 0 {
+		t.Errorf("adminCalls = %d, want 0 (no admin fallback substitution)", adminCalls)
 	}
 }

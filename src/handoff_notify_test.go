@@ -159,6 +159,7 @@ func handoffEvent(t *testing.T, db *gorm.DB, commentID, fallback string, personI
 		NotifyTaskTypeName: "Compositing",
 		NotifyPersonIDs:    model.JoinHandoffNotifyIDs(personIDs),
 		FallbackUsed:       fallback,
+		DetectedAt:         time.Date(2026, 11, 15, 15, 0, 0, 0, jst).UTC(),
 	}
 	if _, err := model.RecordHandoffEvent(db, event); err != nil {
 		t.Fatal(err)
@@ -572,6 +573,13 @@ func TestHandoffSelfSuppressMixedOverlapEndToEnd(t *testing.T) {
 	users, _, err := recipients.ForTask("task-comp-1", outPayload)
 	if err != nil || len(users) != 1 || users[0] != "333333333333333333" {
 		t.Fatalf("ForTask users = %v err=%v, want [333333333333333333]", users, err)
+	}
+
+	// Align the watcher-created event's DetectedAt with the simulated prior day
+	// so the N4 same-day exclusion matches the test's 2026-11-17 digest date.
+	if err := db.Model(&model.HandoffEvent{}).Where("1 = 1").
+		Update("detected_at", time.Date(2026, 11, 16, 10, 0, 0, 0, jst)).Error; err != nil {
+		t.Fatal(err)
 	}
 
 	// Morning digest reaches only person-other, not person-shared.

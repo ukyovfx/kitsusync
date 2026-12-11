@@ -6,6 +6,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"app/src/api/discord"
 	"app/src/model"
 	"app/src/setup"
 )
@@ -67,6 +68,51 @@ func TestForumDigestResolvesReviewersPerTaskType(t *testing.T) {
 	}
 	if len(byID["333333333333333333"].Waiting) != 1 || byID["333333333333333333"].Waiting[0].TaskID != "task-anim" {
 		t.Fatalf("animation reviewer queue = %#v", byID["333333333333333333"].Waiting)
+	}
+}
+
+// N1: morning digest WFA section excludes the task's own assignees.
+func TestForumDigestWFAExcludesTaskAssignees(t *testing.T) {
+	db := forumDigestDB(t)
+	defer closeForumDigestDB(t, db)
+	settings, ok, err := model.LoadProductionForumSettings(db, "p1")
+	if err != nil || !ok {
+		t.Fatalf("settings: ok=%v err=%v", ok, err)
+	}
+	original := forumDigestReviewerResolver
+	t.Cleanup(func() { forumDigestReviewerResolver = original })
+	forumDigestReviewerResolver = func(db *gorm.DB, kitsuBaseURL, kitsuToken, discordToken, kitsuProjectID, taskTypeID string) ([]model.ProjectReviewerTarget, error) {
+		return []model.ProjectReviewerTarget{
+			{TargetKind: model.ReviewerTargetUser, DiscordID: "111111111111111111"},
+			{TargetKind: model.ReviewerTargetUser, DiscordID: "222222222222222222"},
+		}, nil
+	}
+	oldResolver := discord.UserMapResolver
+	discord.UserMapResolver = func(projectID, kitsuPersonID, kitsuName, kitsuEmail string) string {
+		if kitsuPersonID == "kitsu-self" {
+			return "111111111111111111"
+		}
+		return ""
+	}
+	t.Cleanup(func() { discord.UserMapResolver = oldResolver })
+	now := time.Date(2026, 11, 16, 9, 0, 0, 0, jst)
+	yesterday := now.AddDate(0, 0, -1)
+	seedForumDigestTask(t, db, "task-self-wfa", "s-wfa", yesterday, "kitsu-self")
+
+	project := model.ListProjects(db)[0]
+	recipients, err := forumDigestRecipients(db, project, settings, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string]forumDigestRecipient{}
+	for _, recipient := range recipients {
+		byID[recipient.DiscordID] = recipient
+	}
+	if len(byID["111111111111111111"].Waiting) != 0 {
+		t.Fatalf("self-assigned reviewer got WFA item in digest: %#v", byID["111111111111111111"].Waiting)
+	}
+	if len(byID["222222222222222222"].Waiting) != 1 || byID["222222222222222222"].Waiting[0].TaskID != "task-self-wfa" {
+		t.Fatalf("other reviewer queue = %#v, want task-self-wfa", byID["222222222222222222"].Waiting)
 	}
 }
 
