@@ -50,6 +50,18 @@ func TestCurrentProblemCardAuditWarnings(t *testing.T) {
 		t.Fatalf("expected empty problem card on clean DB with ops alert channel and bot token set, got: %s", got)
 	}
 
+	// Clearing channel and setting ops-alert DM user with a bot token also clears the problem.
+	model.DeleteSetting(db, AppOpsAlertChannelIDSettingKey)
+	model.SetSetting(db, AppOpsAlertDMUserIDSettingKey, "223456789012345678")
+	t.Setenv("DISCORD_BOT_TOKEN", "")
+	if got := currentProblemCard("ja", req, db, okItems); !strings.Contains(got, "運用アラート送信先が未設定です") {
+		t.Fatalf("expected ops-alert destination problem when DM user is set without bot token, got: %s", got)
+	}
+	t.Setenv("DISCORD_BOT_TOKEN", "test-bot-token")
+	if got := currentProblemCard("ja", req, db, okItems); got != "" {
+		t.Fatalf("expected empty problem card on clean DB with ops alert DM user and bot token set, got: %s", got)
+	}
+
 	// M1: ambiguous status warning
 	if err := db.Create(&model.StudioStatusPolicy{
 		StatusID:   "st-custom",

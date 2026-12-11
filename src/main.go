@@ -1077,6 +1077,16 @@ var sendOpsWebhookMessage = discord.SendMessage
 // It is a variable so tests can observe deliveries without hitting Discord.
 var sendOpsChannelMessage = discord.SendChannelMessage
 
+// openOpsDMChannel opens (or reuses) the DM channel for an operations-alert
+// recipient. It is a variable so tests can observe deliveries without hitting
+// Discord.
+var openOpsDMChannel = discord.OpenDMChannel
+
+// sendOpsDMMessage sends an operations-alert message to an open DM channel via
+// the bot token. It is a variable so tests can observe deliveries without
+// hitting Discord.
+var sendOpsDMMessage = discord.SendDirectMessage
+
 type opsAlertSpec struct {
 	noDestErrClass string
 	noDestMsg      string
@@ -1094,7 +1104,8 @@ type opsAlertSpec struct {
 func sendOpsAlert(conf config.Config, db *gorm.DB, project model.Project, buildPayload func(lang string) discord.Payload, spec opsAlertSpec) bool {
 	botToken, _, opsWebhookURL := getDiscordSettings(db, conf)
 	opsChannelID := setup.AppOpsAlertChannelID(db)
-	if opsChannelID == "" && opsWebhookURL == "" {
+	opsDMUserID := setup.AppOpsAlertDMUserID(db)
+	if opsChannelID == "" && opsDMUserID == "" && opsWebhookURL == "" {
 		slog.Warn(spec.noDestMsg,
 			"error_class", spec.noDestErrClass,
 			"productionID", project.KitsuProjectID,
@@ -1113,6 +1124,25 @@ func sendOpsAlert(conf config.Config, db *gorm.DB, project model.Project, buildP
 			slog.Warn(spec.failMsg,
 				"error_class", spec.failErrClass,
 				"destination", "channel",
+				"productionID", project.KitsuProjectID,
+				"category", res.FailureCategory)
+		} else {
+			delivered = true
+		}
+	}
+	if opsDMUserID != "" {
+		dmChannelID, err := openOpsDMChannel(botToken, opsDMUserID)
+		if err != nil {
+			slog.Warn(spec.failMsg,
+				"error_class", spec.failErrClass,
+				"destination", "dm",
+				"productionID", project.KitsuProjectID,
+				"category", "dm_channel_unavailable",
+				"err", err)
+		} else if res := sendOpsDMMessage(botToken, dmChannelID, payload); res.MessageID == "" {
+			slog.Warn(spec.failMsg,
+				"error_class", spec.failErrClass,
+				"destination", "dm",
 				"productionID", project.KitsuProjectID,
 				"category", res.FailureCategory)
 		} else {

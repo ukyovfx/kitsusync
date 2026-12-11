@@ -59,8 +59,11 @@ const (
 	// operations alerts (stall, fetch failure, missing production) are posted
 	// via the bot token. Empty means unset.
 	AppOpsAlertChannelIDSettingKey = "app.ops_alert_channel_id"
-	RuntimeSecretKeyFileEnv        = "KITSUSYNC_SECRET_KEY_FILE"
-	defaultRuntimeSecretKeyFile       = "data/runtime-secret.key"
+	// AppOpsAlertDMUserIDSettingKey holds the Discord user ID (snowflake)
+	// where operations alerts are sent via DM using the bot token. Empty means unset.
+	AppOpsAlertDMUserIDSettingKey = "app.ops_alert_dm_user_id"
+	RuntimeSecretKeyFileEnv       = "KITSUSYNC_SECRET_KEY_FILE"
+	defaultRuntimeSecretKeyFile   = "data/runtime-secret.key"
 )
 
 // AppOperationPattern returns the declared operation pattern ("internal" or
@@ -110,6 +113,15 @@ func AppOpsAlertChannelID(db *gorm.DB) string {
 		return ""
 	}
 	return strings.TrimSpace(model.GetSetting(db, AppOpsAlertChannelIDSettingKey))
+}
+
+// AppOpsAlertDMUserID returns the configured ops-alert Discord DM recipient
+// user ID, or "" when unset.
+func AppOpsAlertDMUserID(db *gorm.DB) string {
+	if db == nil {
+		return ""
+	}
+	return strings.TrimSpace(model.GetSetting(db, AppOpsAlertDMUserIDSettingKey))
 }
 
 // AppTrustedProxyCIDRs parses the operator-set trusted proxy CIDRs. Entries
