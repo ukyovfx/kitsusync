@@ -2,6 +2,22 @@
 
 All notable changes to this project should be recorded here.
 
+## 1.5.2
+
+### Changed
+
+- The morning digest now lists one item per line under each section header (WFA, Retake, handoff), with a blank line between sections, instead of joining items with commas on one wrapped line. Zero-count sections stay a single header line.
+- A handoff no longer notifies a receiving assignee who is also an assignee of the source task: handing work to yourself sends no forum mention, no immediate DM, and no morning-digest entry. Other receiving assignees are still notified, and a receiver with no assignees still follows the configured no-assignee fallback.
+- WFA signals no longer mention the task's own assignees, in the forum post or the morning digest. If no reviewer remains, the post goes out without mentions instead of falling back to administrators.
+- A comment that mentions a reviewer in the same detection window as a WFA status change no longer re-mentions people the WFA signal already mentioned.
+- Rapid status flapping is coalesced: intermediate transitions of a flap episode no longer each send a signal, and the settled final status is delivered exactly once. Every coalesced transition is recorded with its reason.
+- A handoff that was already delivered immediately no longer reappears in the same morning's digest. Handoffs still waiting for the digest as their delivery channel are always listed.
+- Handoffs now wait through the same 30-second aggregation window as status signals, and a queued handoff is cancelled if the source task leaves its done status inside the window, so undoing a Done no longer delivers a stale "materials ready" notice.
+
+### Fixed
+
+- Built with Go 1.26.12, fixing the standard-library vulnerabilities GO-2026-7051 (excessive CPU in net/http IDNA processing) and GO-2026-7052 (excessive CPU in net/http/httputil ReverseProxy trailer forwarding).
+
 ## 1.5.1
 
 ### Added
