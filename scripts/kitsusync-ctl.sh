@@ -25,6 +25,7 @@ ASSUME_YES=0
 PURGE_DATA=0
 DRY_RUN=0
 ANSWER=""
+KITSU_HOSTNAME_SET=0
 
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
   C_OK=$'\033[32m'; C_WARN=$'\033[33m'; C_FAIL=$'\033[31m'; C_OFF=$'\033[0m'
@@ -183,15 +184,77 @@ wait_health() {
   done
 }
 
+# is_kitsu_placeholder VALUE: 0 if empty or the .env.example placeholder.
+is_kitsu_placeholder() {
+  case "$1" in
+    ""|"http://YOUR_KITSU_HOST"|"http://YOUR_KITSU_HOST/"|"https://YOUR_KITSU_HOST"|"https://YOUR_KITSU_HOST/")
+      return 0 ;;
+    *)
+      return 1 ;;
+  esac
+}
+
+# set_env_var FILE KEY VALUE: replaces KEY=... in FILE, or appends it if absent.
+set_env_var() {
+  local file="$1" key="$2" val="$3" tmp
+  tmp="$(mktemp "${file}.XXXXXX")"
+  if grep -q "^${key}=" "$file" 2>/dev/null; then
+    KITSUSYNC_ENV_KEY="$key" KITSUSYNC_ENV_VAL="$val" awk '
+      !done && index($0, ENVIRON["KITSUSYNC_ENV_KEY"] "=") == 1 {
+        print ENVIRON["KITSUSYNC_ENV_KEY"] "=" ENVIRON["KITSUSYNC_ENV_VAL"]
+        done = 1
+        next
+      }
+      { print }
+    ' "$file" > "$tmp"
+  else
+    cat "$file" > "$tmp"
+    printf '%s=%s\n' "$key" "$val" >> "$tmp"
+  fi
+  cp "$tmp" "$file"
+  rm -f "$tmp"
+}
+
 # prepare_config DIR: creates config files and the data directory, never overwrites.
 prepare_config() {
-  local d="$1" owner
+  local d="$1" owner env_created=0 current_kitsu=""
   if [ -e "$d/.env.local" ]; then
     ok "kept existing .env.local"
   else
     run cp "$d/.env.example" "$d/.env.local"
     outcome "created .env.local from .env.example"
+    env_created=1
   fi
+
+  if [ -r "$d/.env.local" ]; then
+    current_kitsu="$(sed -n 's/^KITSU_HOSTNAME=//p' "$d/.env.local" | head -n 1 | tr -d '\r')"
+  fi
+  if [ "$env_created" = 1 ] || is_kitsu_placeholder "$current_kitsu"; then
+    KITSU_HOSTNAME_SET=0
+    while :; do
+      ask "Kitsu URL (http://... or https://..., Enter to skip)" ""
+      [ -n "$ANSWER" ] || break
+      case "$ANSWER" in
+        http://?*|https://?*)
+          ANSWER="${ANSWER%/}/"
+          if [ "$DRY_RUN" = 1 ]; then
+            outcome "set KITSU_HOSTNAME=$ANSWER in $d/.env.local"
+          else
+            set_env_var "$d/.env.local" "KITSU_HOSTNAME" "$ANSWER"
+            ok "set KITSU_HOSTNAME=$ANSWER in .env.local"
+          fi
+          KITSU_HOSTNAME_SET=1
+          break
+          ;;
+        *)
+          warn "Kitsu URL must start with http:// or https://"
+          ;;
+      esac
+    done
+  else
+    KITSU_HOSTNAME_SET=1
+  fi
+
   if [ -e "$d/conf.toml" ]; then
     ok "kept existing conf.toml"
   else
@@ -199,9 +262,19 @@ prepare_config() {
     outcome "created conf.toml from conf.toml.example"
   fi
   run mkdir -p "$d/data"
-  if [ "$DRY_RUN" = 0 ]; then
+  if [ -d "$d/data" ]; then
     owner="$(ls -dn "$d/data" | awk '{print $3}')"
-    if [ "$owner" != "$DATA_UID" ]; then
+  else
+    owner="$(id -u)"
+  fi
+  if [ "$owner" != "$DATA_UID" ]; then
+    if [ "$DRY_RUN" = 1 ]; then
+      run sudo chown "$DATA_UID:$DATA_UID" "$d/data"
+    elif command -v sudo >/dev/null 2>&1 \
+      && confirm "Set owner of $d/data from uid $owner to $DATA_UID:$DATA_UID with sudo?" \
+      && sudo chown "$DATA_UID:$DATA_UID" "$d/data"; then
+      ok "set owner of $d/data to $DATA_UID:$DATA_UID"
+    else
       warn "data directory is owned by uid $owner; the app runs as uid $DATA_UID and cannot write its database"
       note "fix it with: sudo chown $DATA_UID:$DATA_UID $d/data"
     fi
@@ -282,9 +355,11 @@ cmd_install() {
   printf '\nNext step\n'
   note "open http://127.0.0.1:8090/bot/login in a browser on this host and sign in"
   note "with your Kitsu manager or admin account."
-  note "If the login page says no Kitsu host is configured, set KITSU_HOSTNAME in"
-  note "$DIR/.env.local, then apply it with:"
-  note "  KITSUSYNC_APP_VERSION=\"\$(tr -d '\\r\\n' < $DIR/VERSION)\" docker compose --project-directory $DIR -f $DIR/docker-compose.yml up -d"
+  if [ "$KITSU_HOSTNAME_SET" = 0 ]; then
+    note "If the login page says no Kitsu host is configured, set KITSU_HOSTNAME in"
+    note "$DIR/.env.local, then apply it with:"
+    note "  KITSUSYNC_APP_VERSION=\"\$(tr -d '\\r\\n' < $DIR/VERSION)\" docker compose --project-directory $DIR -f $DIR/docker-compose.yml up -d"
+  fi
 }
 
 cmd_update() {

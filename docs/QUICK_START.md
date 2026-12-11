@@ -34,7 +34,7 @@ bash kitsusync-ctl.sh uninstall    # removes containers and image; keeps data un
 
 - Add `--dry-run` to any command to print what it would run without changing anything.
 - `--yes` skips the prompts; `--dir DIR` picks the checkout (default `~/kitsusync`); `--tag vX.Y.Z` picks a release (default: the newest one).
-- The script creates `.env.local` and `conf.toml` only when they are missing, and it never overwrites them. Set `KITSU_HOSTNAME` in `.env.local` before the first sign-in (see the note in Route B, Step 1).
+- The script creates `.env.local` and `conf.toml` only when they are missing (never overwrites them), and asks for your Kitsu URL (`KITSU_HOSTNAME`) if `.env.local` has none yet. If skipped (or with `--yes`), set `KITSU_HOSTNAME` in `.env.local` before the first sign-in (see Route B, Step 1).
 - After install, continue at Step 3 below.
 
 ## Route B — manual steps
