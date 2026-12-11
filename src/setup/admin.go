@@ -3376,6 +3376,24 @@ func BotHandlerWithRuntime(db *gorm.DB, kitsuReconnect func(), runtimeHealthy fu
 					fmt.Fprint(w, renderKitsuConnectionError(lang, tr(lang, "connections.discord_bot_connection_failed_check_the")))
 					return
 				}
+				// Validate every ID field before persisting anything, so one
+				// invalid field cannot leave a partially applied save behind.
+				for _, field := range []struct {
+					formKey string
+					errKey  string
+				}{
+					{"discord_guild_id", "connections.the_discord_server_id_format_is"},
+					{"app_ops_alert_channel_id", "connections.ops_alert_channel_invalid"},
+					{"app_ops_alert_dm_user_id", "connections.ops_alert_dm_user_invalid"},
+				} {
+					if values, present := r.PostForm[field.formKey]; present && len(values) > 0 {
+						if v := strings.TrimSpace(values[0]); v != "" && !isDiscordSnowflake(v) {
+							w.WriteHeader(http.StatusBadRequest)
+							fmt.Fprint(w, renderKitsuConnectionError(lang, tr(lang, field.errKey)))
+							return
+						}
+					}
+				}
 				if err := setRuntimeDiscordBotToken(db, token); err != nil {
 					slog.Warn("Discord save token persistence failed", "error_class", "credential_persistence_failed")
 					w.WriteHeader(http.StatusInternalServerError)

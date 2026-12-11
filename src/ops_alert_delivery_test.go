@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"strings"
 	"testing"
 
@@ -201,5 +202,27 @@ func TestOpsAlertDeliveryRoutingDM(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), "ops_alert_send_failed") || !strings.Contains(logs.String(), "destination dm") {
 		t.Fatalf("expected dm failure log, got: %s", logs.String())
+	}
+
+	// 4. Opening the DM channel fails -> logged as dm failure, returns false.
+	openOpsDMChannel = func(botToken, recipientID string) (string, error) {
+		dmOpenCalls++
+		return "", errors.New("dm_channel_unavailable")
+	}
+	logs.Reset()
+	if ok := sendOpsAlert(conf, db, project, func(lang string) discord.Payload { return discord.Payload{Content: "alert"} }, spec); ok {
+		t.Fatal("expected sendOpsAlert = false when opening the DM channel fails")
+	}
+	if !strings.Contains(logs.String(), "destination dm") {
+		t.Fatalf("expected dm failure log on open failure, got: %s", logs.String())
+	}
+
+	// 5. DM fails but the channel succeeds -> delivered.
+	if err := model.SetSettingWithError(db, setup.AppOpsAlertChannelIDSettingKey, "111222333444555666"); err != nil {
+		t.Fatal(err)
+	}
+	logs.Reset()
+	if ok := sendOpsAlert(conf, db, project, func(lang string) discord.Payload { return discord.Payload{Content: "alert"} }, spec); !ok {
+		t.Fatal("expected sendOpsAlert = true when the channel succeeds despite DM failure")
 	}
 }

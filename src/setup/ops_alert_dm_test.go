@@ -99,3 +99,85 @@ func TestOpsAlertDMUserSettingRoundTripAndUI(t *testing.T) {
 		t.Fatalf("AppOpsAlertDMUserID after clear = %q, want empty", got)
 	}
 }
+
+// The connections edit form submits save_discord with the token, channel,
+// and DM fields together; that real path must save/clear the DM recipient
+// and must not partially apply when one ID field is invalid.
+func TestOpsAlertDMUserSaveDiscordPath(t *testing.T) {
+	db := newSetupStateTestDB(t)
+	oldValidate := validateDiscordBotTokenForSave
+	validateDiscordBotTokenForSave = func(string) error { return nil }
+	t.Cleanup(func() { validateDiscordBotTokenForSave = oldValidate })
+	handler := BotHandlerWithRuntime(db, func() {}, func() bool { return true })
+
+	post := func(form url.Values) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/bot/admin/bot?lang=en", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		addRecentBotEditSession(t, req)
+		rec := httptest.NewRecorder()
+		handler(rec, req)
+		return rec
+	}
+
+	// Valid channel + DM together.
+	rec := post(url.Values{
+		"action":                   {"save_discord"},
+		"bot_token":                {"valid-discord-token"},
+		"app_ops_alert_channel_id": {"111222333444555666"},
+		"app_ops_alert_dm_user_id": {"223456789012345678"},
+	})
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("save_discord = %d (%s)", rec.Code, rec.Body.String())
+	}
+	if got := AppOpsAlertChannelID(db); got != "111222333444555666" {
+		t.Fatalf("channel = %q", got)
+	}
+	if got := AppOpsAlertDMUserID(db); got != "223456789012345678" {
+		t.Fatalf("dm user = %q", got)
+	}
+
+	// Invalid DM: 400 and nothing else changes (no partial apply).
+	rec = post(url.Values{
+		"action":                   {"save_discord"},
+		"bot_token":                {"valid-discord-token"},
+		"app_ops_alert_channel_id": {"999888777666555444"},
+		"app_ops_alert_dm_user_id": {"not-a-snowflake"},
+	})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid DM save_discord = %d, want 400", rec.Code)
+	}
+	if got := AppOpsAlertChannelID(db); got != "111222333444555666" {
+		t.Fatalf("channel changed on invalid DM save: %q", got)
+	}
+	if got := AppOpsAlertDMUserID(db); got != "223456789012345678" {
+		t.Fatalf("dm user changed on invalid DM save: %q", got)
+	}
+
+	// Invalid channel: 400 and the DM recipient is untouched.
+	rec = post(url.Values{
+		"action":                   {"save_discord"},
+		"bot_token":                {"valid-discord-token"},
+		"app_ops_alert_channel_id": {"bogus"},
+		"app_ops_alert_dm_user_id": {"999888777666555444"},
+	})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid channel save_discord = %d, want 400", rec.Code)
+	}
+	if got := AppOpsAlertDMUserID(db); got != "223456789012345678" {
+		t.Fatalf("dm user changed on invalid channel save: %q", got)
+	}
+
+	// Clearing the DM field through save_discord removes the setting.
+	rec = post(url.Values{
+		"action":                   {"save_discord"},
+		"bot_token":                {"valid-discord-token"},
+		"app_ops_alert_channel_id": {"111222333444555666"},
+		"app_ops_alert_dm_user_id": {""},
+	})
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("clear DM save_discord = %d (%s)", rec.Code, rec.Body.String())
+	}
+	if got := AppOpsAlertDMUserID(db); got != "" {
+		t.Fatalf("dm user after clear = %q, want empty", got)
+	}
+}
