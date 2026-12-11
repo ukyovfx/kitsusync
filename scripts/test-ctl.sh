@@ -76,7 +76,14 @@ printf 'tar %s\n' "\$*" >> "\$STUB_LOG"
 exec "$real_tar" "\$@"
 EOF
 
-chmod +x "$bin/docker" "$bin/git" "$bin/curl" "$bin/tar"
+cat > "$bin/sudo" <<'EOF'
+#!/usr/bin/env bash
+printf 'sudo %s\n' "$*" >> "$STUB_LOG"
+[ -z "${STUB_SUDO_FAIL:-}" ] || exit 1
+exit 0
+EOF
+
+chmod +x "$bin/docker" "$bin/git" "$bin/curl" "$bin/tar" "$bin/sudo"
 # A PATH with git and curl but no docker, for the missing-prerequisite check.
 ln -s "$(command -v git)" "$nodocker/git"
 ln -s "$(command -v curl)" "$nodocker/curl"
@@ -129,9 +136,10 @@ ctl_run '' --dry-run install --dir "$tmp/dry-install" --tag v1.2.0
 check "dry-run install exits 0" test "$rc" -eq 0
 check "dry-run install prints the compose up command" outputs "up -d --build"
 check "dry-run install prints the clone command" outputs "git clone --branch v1.2.0"
+check "dry-run install prints sudo chown for data dir" outputs "sudo chown 10001:10001"
 check "dry-run install does not create the directory" not_exists "$tmp/dry-install"
-check "dry-run install issues no clone, compose up or checkout" bash -c \
-  "! grep -Eq 'clone|compose .*up|checkout' '$log'"
+check "dry-run install issues no clone, compose up, checkout or sudo" bash -c \
+  "! grep -Eq 'clone|compose .*up|checkout|sudo' '$log'"
 
 # A real install to build on for the following cases.
 stub_install "$install_dir" v1.2.0
@@ -141,7 +149,62 @@ check "install issues docker compose up -d --build" logged "up -d --build"
 check "install health-checks 127.0.0.1:8090" logged "curl -fsS --max-time 5 http://127.0.0.1:8090/health"
 check "install creates .env.local" exists "$install_dir/.env.local"
 check "install creates conf.toml" exists "$install_dir/conf.toml"
+check "install with --yes runs sudo chown on data dir" logged "sudo chown 10001:10001 $install_dir/data"
 check "install prints the login next step" outputs "http://127.0.0.1:8090/bot/login"
+check "install with --yes keeps KITSU_HOSTNAME next-step guidance" outputs "set KITSU_HOSTNAME in"
+
+# ---- data dir ownership handling ---------------------------------------------
+
+: > "$log"
+rc=0
+printf '' | env PATH="$bin:$PATH" STUB_LOG="$log" STUB_FIXTURE="$fixture" STUB_SUDO_FAIL=1 \
+  KITSUSYNC_CTL_HEALTH_TIMEOUT=1 "$bash_bin" "$ctl" install --dir "$tmp/sudo-fail" --tag v1.2.0 --yes > "$out" 2>&1 || rc=$?
+check "install continues when sudo chown fails" test "$rc" -eq 0
+check "failed sudo chown warns and prints manual command" outputs "sudo chown 10001:10001 $tmp/sudo-fail/data"
+
+nosudo="$tmp/nosudo"
+mkdir -p "$nosudo"
+ln -s "$bin/docker" "$nosudo/docker"
+ln -s "$bin/git" "$nosudo/git"
+ln -s "$bin/curl" "$nosudo/curl"
+: > "$log"
+rc=0
+printf '' | env PATH="$nosudo:/bin:/usr/bin" STUB_LOG="$log" STUB_FIXTURE="$fixture" \
+  KITSUSYNC_CTL_HEALTH_TIMEOUT=1 "$bash_bin" "$ctl" install --dir "$tmp/no-sudo" --tag v1.2.0 --yes > "$out" 2>&1 || rc=$?
+# Only test the no-sudo path if sudo is not in /bin or /usr/bin on this host.
+if ! PATH="$nosudo:/bin:/usr/bin" command -v sudo >/dev/null 2>&1; then
+  check "install continues when sudo is unavailable" test "$rc" -eq 0
+  check "unavailable sudo warns and prints manual command" outputs "sudo chown 10001:10001 $tmp/no-sudo/data"
+fi
+
+ctl_run '\nn\n' install --dir "$tmp/chown-decline" --tag v1.2.0
+check "declining chown skips sudo" not_logged "sudo chown"
+check "declining chown warns and prints manual command" outputs "sudo chown 10001:10001 $tmp/chown-decline/data"
+
+ctl_run '\ny\n' install --dir "$tmp/chown-accept" --tag v1.2.0
+check "accepting chown runs sudo chown" logged "sudo chown 10001:10001 $tmp/chown-accept/data"
+
+# ---- KITSU_HOSTNAME interactive prompt ---------------------------------------
+
+kitsu_dir="$tmp/kitsu-prompt"
+ctl_run 'https://kitsu.example.com\ny\n' install --dir "$kitsu_dir" --tag v1.2.0
+check "interactive install normalizes trailing slash in KITSU_HOSTNAME" \
+  grep -Fxq "KITSU_HOSTNAME=https://kitsu.example.com/" "$kitsu_dir/.env.local"
+check "interactive install sets KITSU_HOSTNAME before compose up" bash -c \
+  "! grep -Fq 'set KITSU_HOSTNAME in' '$out'"
+
+kitsu_invalid="$tmp/kitsu-invalid"
+ctl_run 'kitsu.local\nhttp://kitsu.local/\ny\n' install --dir "$kitsu_invalid" --tag v1.2.0
+check "invalid Kitsu URL warns and re-prompts" outputs "must start with http:// or https://"
+check "valid follow-up URL is written to .env.local" \
+  grep -Fxq "KITSU_HOSTNAME=http://kitsu.local/" "$kitsu_invalid/.env.local"
+
+kitsu_placeholder="$tmp/kitsu-placeholder"
+stub_install "$kitsu_placeholder" v1.2.0
+printf 'KITSU_HOSTNAME=http://YOUR_KITSU_HOST/\n' > "$kitsu_placeholder/.env.local"
+ctl_run 'http://kitsu.internal\ny\n' install --dir "$kitsu_placeholder" --tag v1.2.0
+check "re-running install prompts when KITSU_HOSTNAME is still placeholder" \
+  grep -Fxq "KITSU_HOSTNAME=http://kitsu.internal/" "$kitsu_placeholder/.env.local"
 
 # ---- an existing conf.toml is never overwritten ----------------------------
 
