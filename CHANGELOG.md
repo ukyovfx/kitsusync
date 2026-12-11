@@ -2,6 +2,20 @@
 
 All notable changes to this project should be recorded here.
 
+## 1.5.3
+
+### Added
+
+- Operations alerts can now be delivered to an administrator's Discord DM instead of only a channel. The connections page gains an ops-alert DM recipient select (linked Discord users, with a free-text fallback); the channel and webhook routes keep working as before, and any one destination accepting the alert counts as delivered.
+
+### Changed
+
+- The operation-pattern box (the "Operation: external/internal" band in view mode and its select form in edit mode) is removed from the connections page. The underlying setting and behavior are unchanged, so an environment already set to external operation keeps working.
+
+### Fixed
+
+- Saving Discord connection settings now validates every ID field before persisting, so one invalid field can no longer leave a partially applied save behind.
+
 ## 1.5.2
 
 ### Changed
