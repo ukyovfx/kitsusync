@@ -593,7 +593,11 @@ func runForumPoll(data []kitsu.MessagePayload, taskStatuses []kitsu.TaskStatus, 
 		slog.Info("Handoff notification summary", "event", "handoff_notify_summary", "sent", sent)
 	}
 	if result.Productions > 0 {
-		slog.Info("Forum poll summary",
+		logSummary := slog.Info
+		if result.Failed > 0 {
+			logSummary = slog.Error
+		}
+		logSummary("Forum poll summary",
 			"event", "forum_poll_summary",
 			"productions", result.Productions,
 			"baselined", result.Baselined,
@@ -1099,6 +1103,14 @@ type opsAlertSpec struct {
 	extraVal       any
 }
 
+// opsAlertDestinationConfigured reports whether any ops alert destination is
+// set. Callers use it to tell "nowhere to send" (never retry) apart from a
+// send that failed (re-arm, bounded by setup.MaxOpsAlertRetries).
+func opsAlertDestinationConfigured(conf config.Config, db *gorm.DB) bool {
+	_, _, opsWebhookURL := getDiscordSettings(db, conf)
+	return setup.AppOpsAlertChannelID(db) != "" || setup.AppOpsAlertDMUserID(db) != "" || opsWebhookURL != ""
+}
+
 // sendOpsAlert delivers an operations alert to the configured destinations
 // and reports whether at least one destination accepted it. Callers that do
 // not need the delivery result may ignore the return value.
@@ -1384,10 +1396,12 @@ func runOnePollContext(ctx context.Context, conf config.Config, db *gorm.DB) {
 			visible := lastPollProductionTaskCounts[project.KitsuProjectID]
 			setup.Stats.RecordProductionPoll(project.KitsuProjectID, visible)
 			if setup.Stats.TakeStallNotification(project.KitsuProjectID) {
-				if !notifyProductionStall(conf, db, project, pollStallThreshold) {
+				if !notifyProductionStall(conf, db, project, pollStallThreshold) && opsAlertDestinationConfigured(conf, db) {
 					// The flag is taken before the send, so a failed delivery
 					// must re-arm it: otherwise the alert of this stall
 					// episode is lost until the production reports tasks.
+					// With no destination configured there is nothing to
+					// retry, so the flag stays taken (one warning per episode).
 					setup.Stats.ReleaseStallNotification(project.KitsuProjectID)
 				}
 			}
@@ -1405,7 +1419,7 @@ func recordProductionFetchFailureIfFailed(conf config.Config, db *gorm.DB, proje
 	}
 	setup.Stats.RecordProductionFetchFailure(project.KitsuProjectID)
 	if setup.Stats.TakeFetchFailureNotification(project.KitsuProjectID) {
-		if !notifyProductionFetchFailure(conf, db, project, pollStallThreshold) {
+		if !notifyProductionFetchFailure(conf, db, project, pollStallThreshold) && opsAlertDestinationConfigured(conf, db) {
 			// Re-arm the flag after a failed delivery so the next poll retries
 			// (same reason as the stall notice above).
 			setup.Stats.ReleaseFetchFailureNotification(project.KitsuProjectID)

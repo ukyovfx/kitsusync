@@ -354,7 +354,7 @@ func (p Planner) applyStatusChange(input TaskInput, existing model.ForumTask, ro
 	// decision instead of vanishing without a trace.
 	if existing.StatusID != input.StatusID {
 		if nature := p.NatureForStatus(input.StatusID); nature == "" || nature == model.StatusNatureAmbiguous {
-			_ = model.RecordNotificationDecision(p.DB, model.NotificationDecision{
+			if err := model.RecordNotificationDecision(p.DB, model.NotificationDecision{
 				ProductionID:   p.Production,
 				TaskID:         input.TaskID,
 				TaskTypeName:   input.TaskTypeName,
@@ -365,7 +365,9 @@ func (p Planner) applyStatusChange(input TaskInput, existing model.ForumTask, ro
 				Outcome:        model.DecisionOutcomeSuppressed,
 				SuppressReason: "unclassified_status",
 				RefID:          input.StatusID,
-			})
+			}); err != nil {
+				slog.Warn("forum: could not record unclassified-status decision", "error_class", "forum_decision_record_failed", "task_id", input.TaskID, "err", err)
+			}
 		}
 	}
 	if !hasPost {

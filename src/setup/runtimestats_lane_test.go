@@ -41,6 +41,31 @@ func TestTakeStallNotificationUnknownProductionIsQuiet(t *testing.T) {
 	}
 }
 
+func TestReleaseNotificationStopsAfterMaxRetries(t *testing.T) {
+	stats := &RuntimeStats{}
+	for i := 0; i < 3; i++ {
+		stats.RecordProductionPoll("p1", 0)
+	}
+	taken := 0
+	for i := 0; i < MaxOpsAlertRetries+5; i++ {
+		if stats.TakeStallNotification("p1") {
+			taken++
+			stats.ReleaseStallNotification("p1")
+		}
+	}
+	if taken != MaxOpsAlertRetries {
+		t.Fatalf("stall alert attempted %d times, want %d", taken, MaxOpsAlertRetries)
+	}
+	// A poll with tasks ends the episode and resets the budget.
+	stats.RecordProductionPoll("p1", 2)
+	for i := 0; i < 3; i++ {
+		stats.RecordProductionPoll("p1", 0)
+	}
+	if !stats.TakeStallNotification("p1") {
+		t.Fatal("stall alert did not re-arm for a new episode")
+	}
+}
+
 func TestRecordProductionFetchFailureStreakAndReset(t *testing.T) {
 	stats := &RuntimeStats{}
 	stats.RecordProductionFetchFailure("p1")
