@@ -11,6 +11,7 @@ import (
 	"gorm.io/gorm"
 	"log/slog"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -28,7 +29,33 @@ const (
 	// a Production so a poll after 09:00 neither recomputes the recipients
 	// (external reads) nor writes an audit row.
 	forumDigestDoneSettingKey = "digest.forum.done."
+	// digest.forum.failed.<project>.<discord id> = "<date>:<count>" counts the
+	// failed DM attempts of one recipient on one day. A destination that
+	// always refuses DMs would otherwise be retried on every poll until the
+	// catch-up hour, reopening the DM and recomputing the whole recipient list
+	// each time; the recipient is skipped after forumDigestMaxFailures and a
+	// new date resets the count.
+	forumDigestFailuresSettingKey = "digest.forum.failed."
+	forumDigestMaxFailures        = 3
 )
+
+// forumDigestFailuresToday returns how often a recipient's DM failed today. A
+// counter from an earlier day reads as zero so the morning starts fresh.
+func forumDigestFailuresToday(db *gorm.DB, key, today string) int {
+	date, count, ok := strings.Cut(model.GetSetting(db, key), ":")
+	if !ok || date != today {
+		return 0
+	}
+	failures, err := strconv.Atoi(count)
+	if err != nil || failures < 0 {
+		return 0
+	}
+	return failures
+}
+
+func setForumDigestFailures(db *gorm.DB, key, today string, failures int) {
+	model.SetSetting(db, key, fmt.Sprintf("%s:%d", today, failures))
+}
 
 // forumDigestItem is one unresolved item for one person.
 type forumDigestItem struct {
@@ -55,8 +82,9 @@ type forumDigestRecipient struct {
 
 // sendForumMorningDigests sends the per-person forum digest for forum-mode
 // Productions and returns the number of DMs sent. A failed destination keeps
-// its marker unset and retries on the next poll; after the catch-up deadline
-// the day is marked done so a stuck DM never repeats forever.
+// its marker unset and retries on the next poll; a recipient whose DM failed
+// forumDigestMaxFailures times that day is skipped, and after the catch-up
+// deadline the day is marked done so a stuck DM never repeats forever.
 func sendForumMorningDigests(conf config.Config, db *gorm.DB, now time.Time, today string) (int, error) {
 	if db == nil {
 		return 0, nil
@@ -128,10 +156,27 @@ func sendForumMorningDigests(conf config.Config, db *gorm.DB, now time.Time, tod
 			if model.GetSetting(db, marker) == today {
 				continue
 			}
+			// A destination that keeps refusing DMs stops here for the day, so
+			// later polls neither reopen the DM nor count as failures.
+			failureKey := forumDigestFailuresSettingKey + project.KitsuProjectID + "." + recipient.DiscordID
+			failures := forumDigestFailuresToday(db, failureKey, today)
+			if failures >= forumDigestMaxFailures {
+				continue
+			}
 			card := renderForumDigestCard(project.Name, project.KitsuProjectID, recipient, publicURL, language)
 			if err := sendDigestDirectMessage(botToken, recipient.DiscordID, discord.Payload{Embeds: []discord.Embed{card}, Components: handoffReplyRows(db, recipient.Handoffs, language)}); err != nil {
 				projectErrs++
 				digestErrs = append(digestErrs, fmt.Sprintf("%s/%s: %v", project.KitsuProjectID, recipient.DiscordID, err))
+				failures++
+				setForumDigestFailures(db, failureKey, today, failures)
+				if failures == forumDigestMaxFailures {
+					slog.Warn("Forum digest recipient skipped for the day after repeated DM failures",
+						"error_class", "digest_dm_failures_exhausted",
+						"production_id", project.KitsuProjectID,
+						"production_name", project.Name,
+						"date", today,
+						"failures", failures)
+				}
 				continue
 			}
 			model.SetSetting(db, marker, today)
