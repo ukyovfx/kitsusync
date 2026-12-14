@@ -41,17 +41,6 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Install SQLite build dependencies
-        run: |
-          # The hosted runner's optional Chrome source can be temporarily
-          # inconsistent. It is unrelated to this Go/SQLite build and must not
-          # prevent the authoritative CGO validation from starting.
-          sudo find /etc/apt/sources.list.d -maxdepth 1 -type f -print0 \
-            | sudo xargs -0 -r grep -lZ 'dl.google.com/linux/chrome-stable/deb' \
-            | sudo xargs -0 -r rm -f
-          sudo apt-get update
-          sudo apt-get install -y gcc libsqlite3-dev
-
       - name: Mojibake regression check
         shell: bash
         run: |
@@ -312,10 +301,15 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Install SQLite build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y gcc libsqlite3-dev
+      - name: Cache pinned Playwright browsers and node modules
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          # PLAYWRIGHT_BROWSERS_PATH and the npm --prefix both point inside
+          # RUNNER_TEMP, so those are the directories worth carrying over.
+          path: |
+            ${{ runner.temp }}/playwright-browsers
+            ${{ runner.temp }}/reviewer-browser-deps/node_modules
+          key: playwright-${{ runner.os }}-1.55.1-chromium
 
       - name: Install pinned Playwright Chromium dependency
         env:
@@ -333,7 +327,7 @@ jobs:
         env:
           KITSUSYNC_REVIEWER_BROWSER_OUTPUT: ${{ runner.temp }}/reviewer-browser-evidence
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright-browsers
-        run: go test ./src/setup -run '^TestReviewerBrowserAcceptance$' -count=1 -timeout=420s -v
+        run: go test ./src/setup -run '^Test(Reviewer|Handoff)BrowserAcceptance$' -count=1 -timeout=420s -v
 
       - name: Upload synthetic browser screenshots and result summary
         if: always()

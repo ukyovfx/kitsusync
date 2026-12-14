@@ -3,8 +3,11 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/naoina/toml"
 )
 
 func TestReadFromPathRejectsDirectoryWithSafeDiagnostic(t *testing.T) {
@@ -38,6 +41,29 @@ func TestReadFromPathIgnoresUnknownKeys(t *testing.T) {
 	}
 	if loaded.Discord.EmbedsPerRequests != 10 {
 		t.Fatalf("known keys should still decode, got embedsPerRequests %d", loaded.Discord.EmbedsPerRequests)
+	}
+}
+
+// ReadFromPath ignores unknown keys, so a typo or a key removed from Config
+// would silently rot in conf.toml.example. Decode the shipped example strictly
+// (MissingField collects instead of ignoring) and require zero unknown keys.
+func TestConfExampleHasNoUnknownKeys(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "conf.toml.example"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var unknown []string
+	tomlCfg := toml.DefaultConfig
+	tomlCfg.MissingField = func(typ reflect.Type, key string) error {
+		unknown = append(unknown, typ.String()+"."+key)
+		return nil
+	}
+	var config Config
+	if err := tomlCfg.NewDecoder(strings.NewReader(expandEnvBraces(string(raw)))).Decode(&config); err != nil {
+		t.Fatalf("conf.toml.example does not parse: %v", err)
+	}
+	if len(unknown) > 0 {
+		t.Fatalf("conf.toml.example has keys that Config does not define: %v", unknown)
 	}
 }
 

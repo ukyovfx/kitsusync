@@ -90,10 +90,12 @@ func digestTestConfig() config.Config {
 }
 
 // dmFixture serves the Discord Bot API for digest DMs and counts sends per
-// recipient. Recipients in failingIDs get a 403 on the DM open.
+// recipient. Recipients in failingIDs get a 403 on the DM open; opens counts
+// every DM-open attempt so a retried recipient is visible even when it fails.
 type dmFixture struct {
 	server     *httptest.Server
 	sends      map[string]*atomic.Int64
+	opens      map[string]*atomic.Int64
 	failingIDs map[string]bool
 	mu         atomic.Int64
 	lastMu     sync.Mutex
@@ -103,7 +105,7 @@ type dmFixture struct {
 
 func newDMFixture(t *testing.T, failingIDs ...string) *dmFixture {
 	t.Helper()
-	fixture := &dmFixture{sends: map[string]*atomic.Int64{}, failingIDs: map[string]bool{}}
+	fixture := &dmFixture{sends: map[string]*atomic.Int64{}, opens: map[string]*atomic.Int64{}, failingIDs: map[string]bool{}}
 	for _, id := range failingIDs {
 		fixture.failingIDs[id] = true
 	}
@@ -113,6 +115,10 @@ func newDMFixture(t *testing.T, failingIDs ...string) *dmFixture {
 			RecipientID string `json:"recipient_id"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
+		if fixture.opens[body.RecipientID] == nil {
+			fixture.opens[body.RecipientID] = &atomic.Int64{}
+		}
+		fixture.opens[body.RecipientID].Add(1)
 		if fixture.failingIDs[body.RecipientID] {
 			http.Error(w, `{"message":"DMs closed"}`, http.StatusForbidden)
 			return
@@ -162,6 +168,13 @@ func (f *dmFixture) body() (discord.Payload, bool) {
 
 func (f *dmFixture) sendsFor(recipient string) int64 {
 	if counter := f.sends[recipient]; counter != nil {
+		return counter.Load()
+	}
+	return 0
+}
+
+func (f *dmFixture) opensFor(recipient string) int64 {
+	if counter := f.opens[recipient]; counter != nil {
 		return counter.Load()
 	}
 	return 0
@@ -294,6 +307,57 @@ func TestForumDigestSendsOncePerDayAndDropsAfterCatchup(t *testing.T) {
 	undelivered := setup.LoadTodayDigestUndelivered(db, nextToday)
 	if len(undelivered) != 1 || undelivered[0].ProductionID != "p1" || undelivered[0].UnsentCount != 1 {
 		t.Fatalf("expected 1 undelivered digest record for p1, got %+v", undelivered)
+	}
+}
+
+// A destination that always refuses DMs is retried a fixed number of times,
+// not on every poll until 12:00: the old behaviour reopened the DM and rebuilt
+// every recipient on each poll of the morning. A new day restores the budget.
+func TestForumDigestStopsRetryingAfterFailures(t *testing.T) {
+	db := forumDigestDB(t)
+	defer closeForumDigestDB(t, db)
+	seedForumDigestTask(t, db, "task-wfa", "s-wfa", time.Date(2026, 11, 15, 9, 0, 0, 0, jst))
+
+	fixture := newDMFixture(t)
+	const recipient = "111111111111111111"
+	fixture.failingIDs[recipient] = true
+	discord.ResetDMChannelCache()
+
+	morning := time.Date(2026, 11, 16, 9, 0, 0, 0, jst)
+	today := morning.Format("2006-01-02")
+
+	for attempt := 1; attempt <= forumDigestMaxFailures; attempt++ {
+		if _, err := sendForumDigestsForTest(db, morning.Add(time.Duration(attempt)*time.Minute), today); err == nil {
+			t.Fatalf("attempt %d: expected a send error", attempt)
+		}
+		if got := fixture.opensFor(recipient); got != int64(attempt) {
+			t.Fatalf("DM opens after attempt %d = %d", attempt, got)
+		}
+	}
+
+	// The budget is spent: the next poll neither reopens the DM nor reports the
+	// day as failed, so the Production is marked done for today.
+	if sent, err := sendForumDigestsForTest(db, morning.Add(4*time.Minute), today); err != nil || sent != 0 {
+		t.Fatalf("capped poll sent=%d err=%v", sent, err)
+	}
+	if got := fixture.opensFor(recipient); got != int64(forumDigestMaxFailures) {
+		t.Fatalf("DM opens after the cap = %d", got)
+	}
+	if model.GetSetting(db, forumDigestFailuresSettingKey+"p1."+recipient) != fmt.Sprintf("%s:%d", today, forumDigestMaxFailures) {
+		t.Fatal("failure counter not kept for the day")
+	}
+	if model.GetSetting(db, forumDigestDoneSettingKey+"p1") != today {
+		t.Fatal("project not marked done after the cap")
+	}
+
+	// A new day starts with a fresh budget.
+	nextMorning := morning.AddDate(0, 0, 1)
+	nextToday := nextMorning.Format("2006-01-02")
+	if _, err := sendForumDigestsForTest(db, nextMorning, nextToday); err == nil {
+		t.Fatal("expected a send error on the next day")
+	}
+	if got := fixture.opensFor(recipient); got != int64(forumDigestMaxFailures+1) {
+		t.Fatalf("DM opens on the next day = %d", got)
 	}
 }
 
