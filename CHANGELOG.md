@@ -2,6 +2,19 @@
 
 All notable changes to this project should be recorded here.
 
+## 1.5.4
+
+### Fixed
+
+- One task's planning failure no longer stops the whole poll: the remaining tasks, the row flush, and the outbox drain still run, and the failure is counted and logged.
+- Operations alerts re-arm after a failed delivery (with a retry cap) instead of being lost for the episode; with no destination configured they stay one-shot as before.
+- A status transition into a status the studio policies cannot classify now leaves a suppressed decision record instead of vanishing silently, and policy load errors are logged.
+- A digest recipient whose DM keeps failing is skipped after 3 attempts that day instead of being retried on every poll until noon.
+
+### Changed
+
+- The example configuration now polls every 30 seconds (`pollIntervalSeconds = 30`) instead of every minute, halving the typical status-change-to-notification delay. Existing configurations keep their current cadence.
+
 ## 1.5.3
 
 ### Added
