@@ -657,3 +657,52 @@ func TestPlannerManualStatusRoleOverridesDictionaryAndIgnoresProductionRows(t *t
 		t.Fatalf("RoleForStatus(s-only-prod) = %q, want empty (per-production rows must be ignored)", got)
 	}
 }
+
+// A transition into a status the studio policies cannot classify must leave
+// a suppressed decision instead of vanishing without a trace: the
+// determination model logs every decision, and this is the one transition
+// that otherwise signals nothing (audit report 3, finding 3). Both an
+// ambiguous nature and a missing policy row (e.g. after a policies load
+// failure) count as unclassified.
+func TestPlannerRecordsSuppressedDecisionForUnclassifiedStatus(t *testing.T) {
+	cases := []struct {
+		name     string
+		policies map[string]model.StudioStatusPolicy
+	}{
+		{"ambiguous nature", map[string]model.StudioStatusPolicy{
+			"s-mystery": {StatusID: "s-mystery", StatusName: "Pending Review", Nature: model.StatusNatureAmbiguous},
+		}},
+		{"no policy loaded", nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			db := newForumDB(t)
+			now := time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)
+			planner := Planner{DB: db, Production: "prod-1", Settings: testSettings(), Policies: tc.policies, Now: now}
+			if _, err := planner.PlanTask(taskInput("s-wip", model.ForumRoleWIP), stubCard()); err != nil {
+				t.Fatalf("baseline: %v", err)
+			}
+			result, err := planner.PlanTask(taskInput("s-mystery", ""), stubCard())
+			if err != nil {
+				t.Fatalf("PlanTask: %v", err)
+			}
+			if result.Signalled != "" || result.Created || result.Synced {
+				t.Fatalf("an unclassified status must not signal, got %+v", result)
+			}
+			if rows := outboxRows(t, db); len(rows) != 0 {
+				t.Fatalf("an unclassified status must not queue anything, got %d rows", len(rows))
+			}
+			var decision model.NotificationDecision
+			if err := db.Where("task_id = ? AND outcome = ? AND suppress_reason = ?",
+				"task-1", model.DecisionOutcomeSuppressed, "unclassified_status").First(&decision).Error; err != nil {
+				t.Fatalf("no suppressed decision for the unclassified transition: %v", err)
+			}
+			if decision.RuleID != "status.unclassified" || decision.SignalKind != "status" {
+				t.Fatalf("decision rule/signal = %q/%q, want status.unclassified/status", decision.RuleID, decision.SignalKind)
+			}
+			if decision.RefID != "s-mystery" {
+				t.Fatalf("decision ref = %q, want s-mystery", decision.RefID)
+			}
+		})
+	}
+}

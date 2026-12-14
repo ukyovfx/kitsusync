@@ -347,6 +347,27 @@ func (p Planner) createTask(input TaskInput, route model.ProductionForumRoute, c
 }
 
 func (p Planner) applyStatusChange(input TaskInput, existing model.ForumTask, route model.ProductionForumRoute, hasPost bool, card func() (json.RawMessage, error), result *PlanResult) error {
+	// A transition into a status the studio policies cannot classify — an
+	// ambiguous nature, or no policy row at all (a policies load failure
+	// leaves every status unclassified) — signals nothing, but the
+	// determination model logs every decision, so it leaves a suppressed
+	// decision instead of vanishing without a trace.
+	if existing.StatusID != input.StatusID {
+		if nature := p.NatureForStatus(input.StatusID); nature == "" || nature == model.StatusNatureAmbiguous {
+			_ = model.RecordNotificationDecision(p.DB, model.NotificationDecision{
+				ProductionID:   p.Production,
+				TaskID:         input.TaskID,
+				TaskTypeName:   input.TaskTypeName,
+				EntityName:     input.EntityName,
+				SignalKind:     "status",
+				RuleID:         "status.unclassified",
+				Facts:          model.DecisionFactsJSON(map[string]interface{}{"status_id": input.StatusID, "status_name": input.StatusName, "nature": nature}),
+				Outcome:        model.DecisionOutcomeSuppressed,
+				SuppressReason: "unclassified_status",
+				RefID:          input.StatusID,
+			})
+		}
+	}
 	if !hasPost {
 		if IsTriggerRole(input.StatusRole) {
 			// A create that already failed permanently must not be re-queued

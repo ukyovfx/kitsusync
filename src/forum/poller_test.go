@@ -2,6 +2,7 @@ package forum
 
 import (
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
@@ -109,6 +110,57 @@ func TestPollProjectsDoesNotBaselineUnroutedTaskTypes(t *testing.T) {
 	}
 	if rows := outboxRows(t, db); len(rows) != 0 {
 		t.Fatalf("expected no outbox rows, got %d", len(rows))
+	}
+}
+
+// A task whose planning fails must not stop the poll: the other task is still
+// queued and the failure is counted instead of returned, so one bad task
+// cannot silence every Production (audit report 3, finding 2).
+func TestPollProjectsKeepsPollingAfterTaskPlanError(t *testing.T) {
+	db := newForumDB(t)
+	if err := model.SaveProductionForumSettings(db, testSettings()); err != nil {
+		t.Fatalf("seed settings: %v", err)
+	}
+	if err := model.RecordForumBaselineTasks(db, "prod-1", "tt-comp", nil); err != nil {
+		t.Fatalf("baseline: %v", err)
+	}
+	now := time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)
+	renderCard := func(item kitsu.MessagePayload) (json.RawMessage, error) {
+		if item.Task.ID == "task-broken" {
+			return nil, errors.New("card render exploded")
+		}
+		return stubCard()()
+	}
+	poller := Poller{
+		DB:         db,
+		Now:        func() time.Time { return now },
+		RenderCard: renderCard,
+		Policies:   testPolicies(),
+	}
+	broken := payload("task-broken", "tt-comp")
+	broken.TaskStatus.ID = "s-wfa"
+	healthy := payload("task-healthy", "tt-comp")
+	healthy.TaskStatus.ID = "s-wfa"
+
+	result, err := poller.PollProjects([]kitsu.MessagePayload{broken, healthy})
+	if err != nil {
+		t.Fatalf("one task's failure must not fail the poll: %v", err)
+	}
+	if result.Failed != 1 {
+		t.Fatalf("failed = %d, want 1", result.Failed)
+	}
+	if result.Created != 1 {
+		t.Fatalf("created = %d, want 1 (the healthy task)", result.Created)
+	}
+	queued := map[string]bool{}
+	for _, row := range outboxRows(t, db) {
+		queued[row.TaskID+"/"+row.Kind] = true
+	}
+	if !queued["task-healthy/"+model.ForumOutboxCreateThread] {
+		t.Fatalf("the healthy task's thread was not queued: %+v", queued)
+	}
+	if queued["task-broken/"+model.ForumOutboxCreateThread] {
+		t.Fatalf("the failing task must not queue a thread: %+v", queued)
 	}
 }
 

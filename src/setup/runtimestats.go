@@ -157,6 +157,18 @@ func (s *RuntimeStats) TakeStallNotification(productionID string) bool {
 	return false
 }
 
+// ReleaseStallNotification re-arms the one-shot stall alert after its delivery
+// failed, so the next poll tries again. TakeStallNotification already consumed
+// the flag; leaving it set would mean a failed delivery is never retried until
+// the production reports tasks again.
+func (s *RuntimeStats) ReleaseStallNotification(productionID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if stat, ok := s.productionPolls[productionID]; ok {
+		stat.StallNotified = false
+	}
+}
+
 // TakeFetchFailureNotification reports — exactly once per failure episode —
 // whether a production has failed to fetch three consecutive times (the same
 // threshold as TakeStallNotification). The flag clears only after a successful
@@ -173,6 +185,17 @@ func (s *RuntimeStats) TakeFetchFailureNotification(productionID string) bool {
 		return true
 	}
 	return false
+}
+
+// ReleaseFetchFailureNotification re-arms the one-shot fetch-failure alert
+// after its delivery failed, so the next poll tries again (see
+// ReleaseStallNotification).
+func (s *RuntimeStats) ReleaseFetchFailureNotification(productionID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if stat, ok := s.productionPolls[productionID]; ok {
+		stat.FetchFailureNotified = false
+	}
 }
 
 // ProductionPollStats returns a copy of the per-production polling snapshot.

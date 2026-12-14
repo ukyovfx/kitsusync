@@ -3,6 +3,7 @@ package forum
 import (
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -23,6 +24,9 @@ type PollResult struct {
 	Synced      int
 	Signalled   int
 	Skipped     int
+	// Failed counts the tasks whose planning returned an error. Such a task is
+	// logged and skipped; the rest of the poll still runs.
+	Failed int
 }
 
 // Poller holds the poll dependencies.
@@ -42,13 +46,18 @@ type Poller struct {
 	FetchedProductions map[string]struct{}
 }
 
-// policies returns the studio status policies, loading them once.
+// policies returns the studio status policies, loading them once. A load error
+// leaves every status unclassified for this poll, so it is logged instead of
+// slipping past as a silent "no policies": without the log the only symptom is
+// status changes that never signal.
 func (p *Poller) policies() map[string]model.StudioStatusPolicy {
 	if p.Policies != nil {
 		return p.Policies
 	}
 	loaded, err := model.LoadStudioStatusPolicies(p.DB)
 	if err != nil {
+		slog.Warn("forum: could not load studio status policies; status changes stay unclassified",
+			"error_class", "forum_status_policies_load_failed", "err", err)
 		return nil
 	}
 	p.Policies = loaded
@@ -138,7 +147,18 @@ func (p Poller) PollProjects(payloads []kitsu.MessagePayload) (PollResult, error
 				}
 				plan, err := planner.PlanTask(input, card)
 				if err != nil {
-					return result, err
+					// One task's failure must not stop the poll: returning
+					// here would skip the task row flush and the whole outbox
+					// drain, so every other task of every Production goes
+					// unnotified for as long as the bad task keeps failing.
+					result.Failed++
+					slog.Error("forum: task planning failed; the rest of the poll continues",
+						"error_class", "forum_plan_task_failed",
+						"production_id", productionID,
+						"task_id", input.TaskID,
+						"task_type_id", taskTypeID,
+						"err", err)
+					continue
 				}
 				switch {
 				case plan.Skipped:
