@@ -111,6 +111,71 @@ func TestOpsAlertDeliveryRouting(t *testing.T) {
 	}
 }
 
+func TestOpsAlertNoDestinationDoesNotRearmAcrossPolls(t *testing.T) {
+	t.Setenv("DISCORD_WEBHOOK_URL", "")
+	db := opsAlertTestDB(t)
+	project := model.Project{KitsuProjectID: "p1", Name: "Test Prod", Language: "en"}
+
+	oldFailed := lastPollFailedProjects
+	t.Cleanup(func() { lastPollFailedProjects = oldFailed })
+	lastPollFailedProjects = map[string]struct{}{"p1": {}}
+
+	stats := &setup.RuntimeStats{}
+	oldStats := setup.Stats
+	setup.Stats = stats
+	t.Cleanup(func() { setup.Stats = oldStats })
+
+	var logs bytes.Buffer
+	prevOut := gookitslog.Std().Output
+	gookitslog.Std().Output = &logs
+	t.Cleanup(func() { gookitslog.Std().Output = prevOut })
+
+	var conf config.Config
+	for i := 0; i < 8; i++ {
+		recordProductionFetchFailureIfFailed(conf, db, project)
+	}
+	if n := strings.Count(logs.String(), "production_fetch_failure_no_ops_channel"); n != 1 {
+		t.Fatalf("no-destination warning logged %d times over 8 polls, want 1; logs: %s", n, logs.String())
+	}
+	if !stats.ProductionPollStats()["p1"].FetchFailureNotified {
+		t.Fatal("fetch-failure flag was re-armed although no destination is configured")
+	}
+}
+
+func TestOpsAlertFailedSendRetriesAreBounded(t *testing.T) {
+	t.Setenv("DISCORD_WEBHOOK_URL", "")
+	db := opsAlertTestDB(t)
+	project := model.Project{KitsuProjectID: "p1", Name: "Test Prod", Language: "en"}
+	if err := model.SetSettingWithError(db, setup.AppOpsAlertChannelIDSettingKey, "111222333444555666"); err != nil {
+		t.Fatal(err)
+	}
+
+	oldChannel := sendOpsChannelMessage
+	t.Cleanup(func() { sendOpsChannelMessage = oldChannel })
+	calls := 0
+	sendOpsChannelMessage = func(botToken, channelID string, payload discord.Payload) discord.SendResult {
+		calls++
+		return discord.SendResult{FailureCategory: "permission_denied"}
+	}
+
+	oldFailed := lastPollFailedProjects
+	t.Cleanup(func() { lastPollFailedProjects = oldFailed })
+	lastPollFailedProjects = map[string]struct{}{"p1": {}}
+
+	stats := &setup.RuntimeStats{}
+	oldStats := setup.Stats
+	setup.Stats = stats
+	t.Cleanup(func() { setup.Stats = oldStats })
+
+	var conf config.Config
+	for i := 0; i < setup.MaxOpsAlertRetries+10; i++ {
+		recordProductionFetchFailureIfFailed(conf, db, project)
+	}
+	if calls != setup.MaxOpsAlertRetries {
+		t.Fatalf("send attempts = %d, want %d", calls, setup.MaxOpsAlertRetries)
+	}
+}
+
 func TestOpsAlertDeliveryRoutingDM(t *testing.T) {
 	t.Setenv("DISCORD_WEBHOOK_URL", "")
 	db := opsAlertTestDB(t)

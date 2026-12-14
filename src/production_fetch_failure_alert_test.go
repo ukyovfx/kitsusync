@@ -133,6 +133,97 @@ func TestProductionFetchFailureAlertThresholdNoSpamAndReset(t *testing.T) {
 	}
 }
 
+// A failed alert delivery must not consume the one-shot flag: the next poll
+// retries the same alert instead of staying silent until the episode resets
+// (audit report 3, finding 4).
+func TestProductionFetchFailureAlertRetriesAfterFailedDelivery(t *testing.T) {
+	t.Setenv("KITSUSYNC_DISABLE_POLL", "")
+	t.Setenv("DISCORD_WEBHOOK_URL", "")
+
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	if err := db.AutoMigrate(&model.Project{}, &model.Setting{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.CreateProject(db, "p1", "Broken Prod", "", "guild-1", "", "ja"); err != nil {
+		t.Fatal(err)
+	}
+
+	oldStats := setup.Stats
+	setup.Stats = &setup.RuntimeStats{}
+	t.Cleanup(func() { setup.Stats = oldStats })
+
+	oldMake := makeKitsuResponse
+	oldFailed := lastPollFailedProjects
+	oldCounts := lastPollProductionTaskCounts
+	oldStatuses := lastPollTaskStatuses
+	oldSend := sendOpsWebhookMessage
+	t.Cleanup(func() {
+		makeKitsuResponse = oldMake
+		lastPollFailedProjects = oldFailed
+		lastPollProductionTaskCounts = oldCounts
+		lastPollTaskStatuses = oldStatuses
+		sendOpsWebhookMessage = oldSend
+	})
+
+	makeKitsuResponse = func(ctx context.Context, conf config.Config) ([]kitsu.MessagePayload, []kitsu.MessagePayload, error) {
+		lastPollTaskStatuses = []kitsu.TaskStatus{}
+		lastPollProductionTaskCounts = map[string]int{}
+		lastPollFailedProjects = map[string]struct{}{"p1": {}}
+		return nil, nil, nil
+	}
+
+	delivered := false
+	var attempts, successes int
+	sendOpsWebhookMessage = func(payload discord.Payload, webhookURL, threadID, threadName string) discord.SendResult {
+		attempts++
+		if !delivered {
+			return discord.SendResult{FailureCategory: "permission_denied"}
+		}
+		successes++
+		return discord.SendResult{MessageID: "msg-1"}
+	}
+
+	var conf config.Config
+	conf.SilentUpdateDB = true
+	conf.Discord.WebhookURL = "https://discord.com/api/webhooks/123456789/ops-token"
+
+	// Polls 1-2: below the threshold, no alert.
+	runOnePollContext(context.Background(), conf, db)
+	runOnePollContext(context.Background(), conf, db)
+	// Poll 3: threshold reached, delivery fails.
+	runOnePollContext(context.Background(), conf, db)
+	if attempts != 1 || successes != 0 {
+		t.Fatalf("attempts=%d successes=%d, want 1/0 at the threshold", attempts, successes)
+	}
+	if setup.Stats.ProductionPollStats()["p1"].FetchFailureNotified {
+		t.Fatal("a failed delivery must re-arm the one-shot alert")
+	}
+
+	// Poll 4: the operations destination works again, the alert is resent.
+	delivered = true
+	runOnePollContext(context.Background(), conf, db)
+	if attempts != 2 || successes != 1 {
+		t.Fatalf("attempts=%d successes=%d, want 2/1 after the delivery recovered", attempts, successes)
+	}
+	if !setup.Stats.ProductionPollStats()["p1"].FetchFailureNotified {
+		t.Fatal("a delivered alert must stay consumed for the rest of the episode")
+	}
+
+	// Poll 5: delivered already, no duplicate.
+	runOnePollContext(context.Background(), conf, db)
+	if attempts != 2 {
+		t.Fatalf("attempts=%d, want 2 (no duplicate alert once delivered)", attempts)
+	}
+}
+
 func TestProductionFetchFailureAlertFiresWhenAllProductionsFail(t *testing.T) {
 	cases := []struct {
 		name           string

@@ -1,7 +1,13 @@
 package setup
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"net/http/httptest"
+	"os"
+	"sort"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -20,6 +26,62 @@ func TestSharedUICatalogHasJapaneseAndEnglishEntryForEveryKey(t *testing.T) {
 		if _, ok := uiText["en"][key]; !ok {
 			t.Fatalf("English catalog is missing %q", key)
 		}
+	}
+}
+
+// Every literal key passed to tr / trf in this package must exist in
+// uiText["ja"]; otherwise the page renders "[missing translation: key]" at
+// runtime. Keys built dynamically (non-literal second argument) are not covered.
+func TestTrLiteralKeysExistInJapaneseCatalog(t *testing.T) {
+	entries, err := os.ReadDir(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fset := token.NewFileSet()
+	used := map[string][]string{}
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(fset, name, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ast.Inspect(file, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok || len(call.Args) < 2 {
+				return true
+			}
+			fn, ok := call.Fun.(*ast.Ident)
+			if !ok || (fn.Name != "tr" && fn.Name != "trf") {
+				return true
+			}
+			lit, ok := call.Args[1].(*ast.BasicLit)
+			if !ok || lit.Kind != token.STRING {
+				return true
+			}
+			key, err := strconv.Unquote(lit.Value)
+			if err != nil {
+				t.Errorf("%s: cannot unquote %s: %v", fset.Position(lit.Pos()), lit.Value, err)
+				return true
+			}
+			used[key] = append(used[key], fset.Position(lit.Pos()).String())
+			return true
+		})
+	}
+	if len(used) == 0 {
+		t.Fatal("found no tr/trf calls with literal keys; the scan is broken")
+	}
+	var missing []string
+	for key, positions := range used {
+		if _, ok := uiText["ja"][key]; !ok {
+			missing = append(missing, key+" ("+positions[0]+")")
+		}
+	}
+	sort.Strings(missing)
+	if len(missing) > 0 {
+		t.Fatalf("%d tr/trf keys are missing from uiText[\"ja\"]:\n%s", len(missing), strings.Join(missing, "\n"))
 	}
 }
 

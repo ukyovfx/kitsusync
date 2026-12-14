@@ -49,7 +49,7 @@ Repository, Git, CI, tests, configuration, and verified live runtime evidence ov
 - Production still runs the pre-renovation v0.7.1 lane model. The forum model reaches Production only through the release path: VERSION bump, release tag, release bundle, and the fixed-path deployment contract. Direct Compose changes are prohibited.
 - Blocking gates before the forum-model production release:
   - Staging smoke completion (user mapping, baseline observation, a full WIP → WFA → RETAKE → WFA → DONE cycle, card/thumbnail/submitter-marker checks).
-  - Poll-interval decision: `kitsu_fetch_timing` measurements from staging decide between the current 10-second default (`defaultPollIntervalSeconds` in `src/utils/config/config.go`; legacy `requestInterval` is minutes, so the shipped example equals 60 s) and the designed 60 s.
+  - Poll-interval decision: `kitsu_fetch_timing` measurements from staging decide between the current 10-second default (`defaultPollIntervalSeconds` in `src/utils/config/config.go`; the shipped example and fresh-install seed set `kitsu.pollIntervalSeconds = 30`; legacy `requestInterval` is minutes) and the designed 60 s.
   - Gate A remainder: comment-fetch verification against the production Kitsu with the production account (team-membership check) is still open.
 - Known production behaviour of v0.7.1 that the renovation removes: the comments list endpoint returns 403 for the service account, so comment/mention detection is ineffective in v0.7.1; lane settings are abolished by the forum model.
 

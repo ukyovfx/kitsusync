@@ -13,7 +13,10 @@ log = true
     email = ""
     password = ""
     skipComments = false
-    requestInterval = 1
+    # Polling cadence in seconds (allowed 5-60, default 10). Kitsu changes are
+    # noticed on the next poll, so this value goes straight into the delay
+    # between a status change and its Discord notification.
+    pollIntervalSeconds = 30
 
 [discord]
     embedsPerRequests = 10
