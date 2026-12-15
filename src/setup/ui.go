@@ -459,6 +459,11 @@ code{background:rgba(255,255,255,.06);padding:4px 8px;border-radius:10px;color:#
 .forum-map-table{table-layout:fixed}
 .forum-map-table th,.forum-map-table td{vertical-align:middle}
 .forum-map-table tr>*:first-child{width:40%}
+.forum-result-new{margin:12px 0 6px}
+.forum-result-created{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px;padding:0;list-style:none}
+.forum-result-created li{padding:4px 10px;border:1px solid var(--border-default);border-radius:var(--status-radius);background:var(--surface-control);color:var(--color-content-muted);font-size:12px}
+.forum-result-existing{margin-top:12px}
+.forum-list-status{max-width:70ch}
 @media(max-width:760px){.forum-map-table,.forum-map-table tbody{display:block;width:100%;min-width:0}.forum-map-table tr{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;padding:10px 0;border-top:1px solid var(--line)}.forum-map-table tr:first-child{padding-top:0;border-top:0}.forum-map-table tr>*{display:block;width:auto;min-width:0;padding:0;border:0}}
 .delete-title{margin:0 0 10px;font-size:18px;letter-spacing:-.03em;}
 .delete-text{color:var(--muted);line-height:1.7;margin-bottom:14px;}
