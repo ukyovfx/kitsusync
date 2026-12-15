@@ -1311,7 +1311,7 @@ func TestUserLinkingSaveStartsDisabledAndTracksChangedSelection(t *testing.T) {
 		SelectedGuild: DiscordGuild{ID: "123456789012345677", Name: "Studio"},
 		Options:       []globalDiscordUserOption{{ID: "123456789012345678", Name: "Discord One"}},
 	}
-	body := renderGlobalUserLinkingTable(db, "en", directory, []KitsuPerson{{ID: "user-1", FullName: "User One", Active: true}})
+	body := renderGlobalUserLinkingTable(db, "en", directory, []KitsuPerson{{ID: "user-1", FullName: "User One", Active: true}}, nil)
 	if !strings.Contains(body, `id="user-linking-save" disabled`) {
 		t.Fatal("User Linking Save was not disabled initially")
 	}

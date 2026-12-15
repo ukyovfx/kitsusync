@@ -4,6 +4,7 @@ import (
 	"app/src/model"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"gorm.io/gorm"
@@ -82,11 +83,28 @@ func renderGlobalUserLinking(w http.ResponseWriter, r *http.Request, db *gorm.DB
 		return
 	}
 
+	humans, serviceAccounts := splitUserLinkingPeople(db, people)
 	body := userLinkingPage(lang, `<section class="section-card glass user-linking-directory">`+
 		renderUserLinkingGuildSelector(lang, directory)+
 		`</section>`+
-		renderGlobalUserLinkingTable(db, lang, directory, people))
+		renderGlobalUserLinkingTable(db, lang, directory, humans, serviceAccounts))
 	fmt.Fprint(w, adminPage(lang, "", r, body))
+}
+
+// splitUserLinkingPeople separates the linkable humans from the Bot and
+// service accounts the same judgement keeps out of the current-problems
+// banner, so the mapping list only offers people a link is meaningful for.
+func splitUserLinkingPeople(db *gorm.DB, people []KitsuPerson) (humans, serviceAccounts []KitsuPerson) {
+	filter := newServiceAccountFilter(db)
+	humans = make([]KitsuPerson, 0, len(people))
+	for _, person := range people {
+		if filter.excludesPerson(person) {
+			serviceAccounts = append(serviceAccounts, person)
+			continue
+		}
+		humans = append(humans, person)
+	}
+	return humans, serviceAccounts
 }
 
 func userLinkingPage(lang, content string) string {
@@ -98,7 +116,10 @@ func userLinkingEmptyState(lang, title, detail string) string {
 		esc(title) + `</strong><span class="field-help">` + esc(detail) + `</span></div></section>`
 }
 
-func renderGlobalUserLinkingTable(db *gorm.DB, lang string, directory globalDiscordDirectory, people []KitsuPerson) string {
+// renderGlobalUserLinkingTable renders the human mapping table and, folded
+// below it, the Bot and service accounts that keep an existing link visible
+// without offering them as normal link targets.
+func renderGlobalUserLinkingTable(db *gorm.DB, lang string, directory globalDiscordDirectory, people, serviceAccounts []KitsuPerson) string {
 	localMaps := model.ListUserMap(db)
 	liveDiscordUsers := make(map[string]globalDiscordUserOption, len(directory.Options))
 	for _, option := range directory.Options {
@@ -140,11 +161,7 @@ func renderGlobalUserLinkingTable(db *gorm.DB, lang string, directory globalDisc
 		return b.String()
 	}
 
-	var rows strings.Builder
-	for _, person := range people {
-		if strings.TrimSpace(person.FullName) == "" {
-			continue
-		}
+	rowFor := func(person KitsuPerson) string {
 		mapped := findMap(person)
 		identity, state, class := tr(lang, "common.not_set"), tr(lang, "common.not_set"), "blocked"
 		currentDiscordID := ""
@@ -194,18 +211,39 @@ func renderGlobalUserLinkingTable(db *gorm.DB, lang string, directory globalDisc
 				esc(t(lang, "Kitsuユーザー「"+person.FullName+"」とDiscordユーザー「"+identity+"」の紐づけを解除します。", "Unlink the Kitsu user \""+person.FullName+"\" from Discord user \""+identity+"\".")) +
 				`">` + esc(tr(lang, "user_linking.unlink")) + `</button></span>`
 		}
-		rows.WriteString(`<tr class="user-link-grid-row"><td data-label="` + esc(tr(lang, "user_linking.kitsu_user")) + `">` +
+		return `<tr class="user-link-grid-row"><td data-label="` + esc(tr(lang, "user_linking.kitsu_user")) + `">` +
 			esc(person.FullName) + `</td><td data-label="` + esc(tr(lang, "user_linking.discord_user")) + `"><span class="user-link-discord-identity" title="` + esc(identity) + `">` +
 			esc(identity) + `</span></td><td data-label="` + esc(tr(lang, "admin.actions")) + `"><div class="user-link-actions">` + form + `</div></td><td data-label="` + esc(tr(lang, "production_routing.status")) +
-			`">` + statusCell + `</td></tr>`)
+			`">` + statusCell + `</td></tr>`
+	}
+	rowsFor := func(rows []KitsuPerson) string {
+		var b strings.Builder
+		for _, person := range rows {
+			if strings.TrimSpace(person.FullName) == "" {
+				continue
+			}
+			b.WriteString(rowFor(person))
+		}
+		return b.String()
+	}
+	tableFor := func(rows string) string {
+		return `<div class="table-wrap user-linking-table"><table><thead><tr><th>` +
+			esc(tr(lang, "user_linking.kitsu_user")) + `</th><th>` +
+			esc(tr(lang, "user_linking.discord_user")) + `</th><th>` +
+			esc(tr(lang, "channel_plan.action")) + `</th><th>` +
+			esc(tr(lang, "production_routing.status")) + `</th></tr></thead><tbody>` +
+			rows + `</tbody></table></div>`
+	}
+	// Bot and service accounts stay visible for an existing link, but folded
+	// below the human list so the mapping list only offers linkable people.
+	serviceSection := ""
+	if len(serviceAccounts) > 0 {
+		serviceSection = `<details class="advanced-details user-linking-service-accounts"><summary>` +
+			esc(tr(lang, "user_linking.service_accounts")) + ` (` + strconv.Itoa(len(serviceAccounts)) + `)</summary>` +
+			tableFor(rowsFor(serviceAccounts)) + `</details>`
 	}
 	return `<form method="POST" class="user-linking-bulk" data-bulk-link-form><input type="hidden" name="action" value="save_global_links"><input type="hidden" name="discord_guild_id" value="` +
-		esc(directory.SelectedGuild.ID) + `"><div class="table-wrap user-linking-table"><table><thead><tr><th>` +
-		esc(tr(lang, "user_linking.kitsu_user")) + `</th><th>` +
-		esc(tr(lang, "user_linking.discord_user")) + `</th><th>` +
-		esc(tr(lang, "channel_plan.action")) + `</th><th>` +
-		esc(tr(lang, "production_routing.status")) + `</th></tr></thead><tbody>` +
-		rows.String() + `</tbody></table></div><div class="button-row user-linking-actions"><button class="btn" type="submit" id="user-linking-save" disabled>` +
+		esc(directory.SelectedGuild.ID) + `">` + tableFor(rowsFor(people)) + serviceSection + `<div class="button-row user-linking-actions"><button class="btn" type="submit" id="user-linking-save" disabled>` +
 		esc(tr(lang, "connections.save_changes")) + `</button></div></form>` +
 		`<script>(function(){var form=document.querySelector('[data-bulk-link-form]');if(!form)return;var button=document.getElementById('user-linking-save');var sync=function(){button.disabled=true;Array.prototype.forEach.call(form.querySelectorAll('select[data-initial-index]'),function(select){if(select.value!==''&&select.selectedIndex!==Number(select.dataset.initialIndex))button.disabled=false;});};Array.prototype.forEach.call(form.querySelectorAll('select[data-initial-index]'),function(select){select.addEventListener('change',sync);});Array.prototype.forEach.call(form.querySelectorAll('button[name=unlink_user_id]'),function(unlink){unlink.addEventListener('click',function(event){event.preventDefault();window.kitsusyncConfirm(unlink.dataset.confirm,function(){var field=document.createElement('input');field.type='hidden';field.name='unlink_user_id';field.value=unlink.value;form.appendChild(field);form.submit();},unlink);});});form.addEventListener('submit',function(){Array.prototype.forEach.call(form.querySelectorAll('select[data-initial-index]'),function(select){if(select.selectedIndex===Number(select.dataset.initialIndex)){var row=select.closest('tr');Array.prototype.forEach.call(row.querySelectorAll('input[name^="bulk_"]'),function(input){input.disabled=true;});select.disabled=true;}});});sync();})();</script>`
 }

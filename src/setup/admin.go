@@ -2274,19 +2274,47 @@ func discordChannelStateText(db *gorm.DB, channelID string) string {
 	return channelID
 }
 
-// discordUserStateText resolves a saved Discord user ID to the linked display
-// name, falling back to the ID itself.
-func discordUserStateText(db *gorm.DB, userID string) string {
+// discordAccountUsername resolves a saved Discord user ID to the Discord
+// account username (the handle). It reads the cached member directory and never
+// waits on the network; the server display name is deliberately not used.
+func discordAccountUsername(db *gorm.DB, userID string) string {
 	userID = strings.TrimSpace(userID)
 	if userID == "" || db == nil {
 		return ""
 	}
+	guildID := strings.TrimSpace(model.GetSetting(db, "discord.guildID"))
+	botToken := storedRuntimeDiscordBotToken(db)
+	if guildID == "" || botToken == "" {
+		return ""
+	}
+	members, status, err := cachedGuildMembers(guildID, botToken)
+	if err != nil || status != guildDirectoryReady {
+		return ""
+	}
+	for _, member := range members {
+		if strings.TrimSpace(member.User.ID) != userID {
+			continue
+		}
+		return strings.TrimSpace(member.User.Username)
+	}
+	return ""
+}
+
+// opsAlertDMUserLabel is the one visible name of a saved DM recipient: the
+// Discord username of the linked account, else the linked Kitsu user name, else
+// the saved ID so an unresolved recipient is still identifiable. The Discord
+// server display name is never shown.
+func opsAlertDMUserLabel(db *gorm.DB, userID string) string {
+	userID = strings.TrimSpace(userID)
+	if userID == "" || db == nil {
+		return ""
+	}
+	if username := discordAccountUsername(db, userID); username != "" {
+		return "@" + username
+	}
 	for _, linked := range model.ListUserMap(db) {
 		if strings.TrimSpace(linked.DiscordID) != userID {
 			continue
-		}
-		if name := strings.TrimSpace(linked.DiscordDisplayName); name != "" {
-			return name
 		}
 		if name := strings.TrimSpace(linked.KitsuName); name != "" {
 			return name
@@ -2294,6 +2322,12 @@ func discordUserStateText(db *gorm.DB, userID string) string {
 		break
 	}
 	return userID
+}
+
+// discordUserStateText resolves a saved Discord user ID to its visible user
+// name, falling back to the ID itself.
+func discordUserStateText(db *gorm.DB, userID string) string {
+	return opsAlertDMUserLabel(db, userID)
 }
 
 func connectionHealthStatus(lang string, configured, healthy bool) connectionStatus {
@@ -2445,50 +2479,74 @@ func renderOpsAlertChannelDisplayRow(lang string, db *gorm.DB) string {
 	return connectionValueRow(tr(lang, "connections.ops_alert_channel"), value, false)
 }
 
-func renderOpsAlertChannelField(lang string, db *gorm.DB, discordConfigured, discordHealthy bool) string {
-	savedChannelID := AppOpsAlertChannelID(db)
-	botToken := storedRuntimeDiscordBotToken(db)
-	savedGuildID := ""
-	if db != nil {
-		savedGuildID = strings.TrimSpace(model.GetSetting(db, "discord.guildID"))
+// opsAlertChannelChoices returns the channels an operator can pick as the ops
+// alert destination. The live guild channel list is preferred; when Discord
+// cannot be read, the last snapshot the channel cache holds still fills the
+// control, so the field is always a selection instead of free text.
+func opsAlertChannelChoices(db *gorm.DB, discordConfigured, discordHealthy bool) []DiscordGuildChannel {
+	if db == nil {
+		return nil
 	}
-	if discordConfigured && discordHealthy && botToken != "" && savedGuildID != "" {
+	savedGuildID := strings.TrimSpace(model.GetSetting(db, "discord.guildID"))
+	botToken := storedRuntimeDiscordBotToken(db)
+	if savedGuildID == "" || botToken == "" {
+		return nil
+	}
+	if discordConfigured && discordHealthy {
 		channels, err := botGuildChannelLister(savedGuildID, botToken)
 		if err == nil {
-			var options strings.Builder
-			options.WriteString(`<option value="">` + esc(tr(lang, "wizard.not_configured")) + `</option>`)
-			foundSelected := false
-			for _, ch := range channels {
-				if ch.Type != 0 && ch.Type != 5 {
-					continue
-				}
-				cid := strings.TrimSpace(ch.ID)
-				if cid == "" {
-					continue
-				}
-				sel := ""
-				if cid == savedChannelID {
-					sel = " selected"
-					foundSelected = true
-				}
-				label := strings.TrimSpace(ch.Name)
-				if label == "" {
-					label = cid
-				} else {
-					label = "#" + label + " (" + cid + ")"
-				}
-				options.WriteString(`<option value="` + esc(cid) + `"` + sel + `>` + esc(label) + `</option>`)
-			}
-			if savedChannelID != "" && !foundSelected {
-				options.WriteString(`<option value="` + esc(savedChannelID) + `" selected>` + esc(savedChannelID) + `</option>`)
-			}
-			return `<div class="connection-form-field">` + opsAlertChannelHead(lang, db, savedChannelID) +
-				`<select id="ops-alert-channel-id" name="app_ops_alert_channel_id" onchange="this.form.submit()">` + options.String() + `</select></div>`
+			return channels
 		}
 		slog.Warn("Discord ops alert channel list fetch failed", "error_class", connectionErrorClass(err), "err", err)
 	}
+	if view := guildChannelListCache.view(savedGuildID, botToken); view.hasData() {
+		if channels, err := decodeGuildChannelsBody(view.body); err == nil {
+			return channels
+		}
+	}
+	return nil
+}
+
+// renderOpsAlertChannelField renders the ops alert channel as a selection of
+// the guild's text channels, matching the DM recipient control: choosing a
+// channel saves it, and clearing it saves "not configured".
+func renderOpsAlertChannelField(lang string, db *gorm.DB, discordConfigured, discordHealthy bool) string {
+	savedChannelID := AppOpsAlertChannelID(db)
+	var options strings.Builder
+	options.WriteString(`<option value="">` + esc(tr(lang, "wizard.not_configured")) + `</option>`)
+	foundSelected := false
+	selectable := 0
+	for _, ch := range opsAlertChannelChoices(db, discordConfigured, discordHealthy) {
+		if ch.Type != 0 && ch.Type != 5 {
+			continue
+		}
+		cid := strings.TrimSpace(ch.ID)
+		if cid == "" {
+			continue
+		}
+		selectable++
+		sel := ""
+		if cid == savedChannelID {
+			sel = " selected"
+			foundSelected = true
+		}
+		label := strings.TrimSpace(ch.Name)
+		if label == "" {
+			label = cid
+		} else {
+			label = "#" + label + " (" + cid + ")"
+		}
+		options.WriteString(`<option value="` + esc(cid) + `"` + sel + `>` + esc(label) + `</option>`)
+	}
+	if savedChannelID != "" && !foundSelected {
+		options.WriteString(`<option value="` + esc(savedChannelID) + `" selected>` + esc(savedChannelID) + `</option>`)
+	}
+	note := ""
+	if selectable == 0 && savedChannelID == "" {
+		note = `<p class="conn-note" role="status">` + esc(tr(lang, "connections.ops_alert_channel_unavailable")) + `</p>`
+	}
 	return `<div class="connection-form-field">` + opsAlertChannelHead(lang, db, savedChannelID) +
-		`<input id="ops-alert-channel-id" type="text" name="app_ops_alert_channel_id" value="` + esc(savedChannelID) + `" autocomplete="off" spellcheck="false"></div>`
+		`<select id="ops-alert-channel-id" name="app_ops_alert_channel_id" onchange="this.form.submit()">` + options.String() + `</select>` + note + `</div>`
 }
 
 // opsAlertChannelHead states the saved ops-alert channel above its control.
@@ -2553,14 +2611,7 @@ func renderOpsAlertDMUserField(lang string, db *gorm.DB) string {
 				continue
 			}
 			seen[did] = true
-			name := strings.TrimSpace(u.DiscordDisplayName)
-			if name == "" {
-				name = strings.TrimSpace(u.KitsuName)
-			}
-			label := did
-			if name != "" {
-				label = name + " (" + did + ")"
-			}
+			label := opsAlertDMUserLabel(db, did)
 			opts = append(opts, dmUserOption{id: did, label: label})
 		}
 		if len(opts) > 0 {
@@ -2751,7 +2802,8 @@ func renderDiscordButtonReceiverSection(lang string, r *http.Request, db *gorm.D
 		`<div class="connection-form-field"><label class="conn-field-label" for="discord-app-external-url">` + esc(tr(lang, "admin.kitsusync_public_url")) + `</label><input id="discord-app-external-url" type="text" name="app_external_url" value="` + esc(appExternalURLValue) + `" autocomplete="off" spellcheck="false"></div>` +
 		`</div>` +
 		`<div class="connection-form-field"><label class="conn-field-label">Interactions Endpoint URL</label><div class="hostrow"><code class="hostval">` + esc(discordInteractionsEndpointURL(db, r)) + `</code></div></div>` +
-		`<p class="conn-note">` + esc(tr(lang, "admin.the_public_key_is_in_discord")) + `</p>` +
+		`<details class="connection-advanced-details"><summary><span>` + esc(tr(lang, "admin.how_to_configure")) + `</span><span class="chev">▸</span></summary>` +
+		`<p class="conn-note">` + esc(tr(lang, "admin.the_public_key_is_in_discord")) + `</p></details>` +
 		`<div class="button-row connections-actions conn-card-actions"><button id="discord-receiver-save" type="submit" class="btn">` + esc(tr(lang, "admin.save_receiver")) + `</button></div>` +
 		`</form></section>`
 }

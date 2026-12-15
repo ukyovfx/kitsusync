@@ -64,8 +64,10 @@ func TestConnectionsDisplayStatesAlertTargetsAsReadableRows(t *testing.T) {
 	if !strings.Contains(body, connectionsValueRow(tr("ja", "connections.ops_alert_channel"), "#kitsusync-alerts")) {
 		t.Fatalf("normal view did not state the alert channel as #kitsusync-alerts:\n%s", body)
 	}
-	if !strings.Contains(body, connectionsValueRow(tr("ja", "connections.ops_alert_dm_user"), "admin-handle")) {
-		t.Fatalf("normal view did not state the alert DM recipient as admin-handle:\n%s", body)
+	// The recipient is named by the Kitsu user name, never by the stored
+	// Discord server display name.
+	if !strings.Contains(body, connectionsValueRow(tr("ja", "connections.ops_alert_dm_user"), "Admin User")) {
+		t.Fatalf("normal view did not state the alert DM recipient by user name:\n%s", body)
 	}
 	if strings.Contains(body, `id="ops-alert-channel-id"`) || strings.Contains(body, `id="ops-alert-dm-user-id"`) {
 		t.Fatal("normal view must not render the alert target controls")
