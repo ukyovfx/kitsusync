@@ -49,14 +49,19 @@ func stubTaskTypeLister(t *testing.T, taskTypes ...kitsu.TaskType) {
 
 func saveForumRoute(t *testing.T, db *gorm.DB, taskTypeID, taskTypeName, channelID string) {
 	t.Helper()
+	saveForumRouteFor(t, db, "p1", taskTypeID, taskTypeName, channelID)
+}
+
+func saveForumRouteFor(t *testing.T, db *gorm.DB, productionID, taskTypeID, taskTypeName, channelID string) {
+	t.Helper()
 	var config model.ProductionForumConfig
-	if err := db.Where("production_id = ?", "p1").First(&config).Error; err != nil {
-		if err := db.Create(&model.ProductionForumConfig{ProductionID: "p1", GuildID: bannerTestGuildID}).Error; err != nil {
+	if err := db.Where("production_id = ?", productionID).First(&config).Error; err != nil {
+		if err := db.Create(&model.ProductionForumConfig{ProductionID: productionID, GuildID: bannerTestGuildID}).Error; err != nil {
 			t.Fatalf("create forum config: %v", err)
 		}
 	}
 	if err := db.Create(&model.ProductionForumRoute{
-		ProductionID: "p1", TaskTypeID: taskTypeID, TaskTypeName: taskTypeName, ForumChannelID: channelID,
+		ProductionID: productionID, TaskTypeID: taskTypeID, TaskTypeName: taskTypeName, ForumChannelID: channelID,
 	}).Error; err != nil {
 		t.Fatalf("create forum route: %v", err)
 	}
@@ -90,6 +95,37 @@ func TestCurrentProblemCardUnroutedTaskTypes(t *testing.T) {
 	saveForumRoute(t, db, "tt-bgm", "BGM", "999000111222333446")
 	if card := bannerTestProblemCard(t, db); strings.Contains(card, "フォーラム未割当") {
 		t.Fatalf("expected no unrouted warning once every Task Type is routed, got: %s", card)
+	}
+}
+
+// TestCurrentProblemCardUnroutedTaskTypesPerProduction covers two rules the
+// banner shares with the poller: the same Task Type name in two Productions is
+// two unrouted routings, not one, and a route row counts as routed even while
+// its forum is still empty.
+func TestCurrentProblemCardUnroutedTaskTypesPerProduction(t *testing.T) {
+	db := newRoutingGapDB(t)
+	t.Setenv("DISCORD_BOT_TOKEN", "")
+	if err := model.CreateProject(db, "p2", "Production Two", "", bannerTestGuildID, "", "ja"); err != nil {
+		t.Fatalf("create second project: %v", err)
+	}
+	stubTaskTypeLister(t,
+		kitsu.TaskType{ID: "tt-anim", Name: "Animation"},
+		kitsu.TaskType{ID: "tt-concept", Name: "Concept"},
+	)
+	saveForumRoute(t, db, "tt-anim", "Animation", "999000111222333444")
+	saveForumRouteFor(t, db, "p2", "tt-anim", "Animation", "999000111222333445")
+
+	card := bannerTestProblemCard(t, db)
+	if !strings.Contains(card, "フォーラム未割当のタスクタイプが 2 件あります（Concept (Production One)、Concept (Production Two)）") {
+		t.Fatalf("expected the same Task Type counted once per Production, got: %s", card)
+	}
+
+	// The poller treats a route row as routed whatever its forum holds, so the
+	// banner must drop the row it would otherwise name.
+	saveForumRoute(t, db, "tt-concept", "Concept", "")
+	card = bannerTestProblemCard(t, db)
+	if !strings.Contains(card, "フォーラム未割当のタスクタイプが 1 件あります（Concept）") {
+		t.Fatalf("expected the route row with no forum to count as routed, got: %s", card)
 	}
 }
 

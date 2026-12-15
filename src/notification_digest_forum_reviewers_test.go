@@ -1,6 +1,10 @@
 package main
 
 import (
+	"bytes"
+	"errors"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -142,6 +146,97 @@ func TestForumDigestWFAExcludesTaskAssignees(t *testing.T) {
 	}
 	if len(byID["222222222222222222"].Waiting) != 1 || byID["222222222222222222"].Waiting[0].TaskID != "task-self-wfa" {
 		t.Fatalf("other reviewer queue = %#v, want task-self-wfa", byID["222222222222222222"].Waiting)
+	}
+}
+
+// A Task Type reviewed only by a Discord role has no user to DM. The digest
+// must take the tier-3 fallback (Guild administrators) instead of reaching
+// nobody, the way the WFA post does.
+func TestForumDigestRoleOnlyReviewersFallBackToGuildAdmins(t *testing.T) {
+	db := forumDigestDB(t)
+	defer closeForumDigestDB(t, db)
+	settings, ok, err := model.LoadProductionForumSettings(db, "p1")
+	if err != nil || !ok {
+		t.Fatalf("settings: ok=%v err=%v", ok, err)
+	}
+	original := forumDigestReviewerResolver
+	t.Cleanup(func() { forumDigestReviewerResolver = original })
+	forumDigestReviewerResolver = func(*gorm.DB, string, string, string, string, string) ([]model.ProjectReviewerTarget, error) {
+		return []model.ProjectReviewerTarget{{TargetKind: model.ReviewerTargetRole, DiscordID: "444444444444444444"}}, nil
+	}
+	originalAdmins := forumDigestAdminResolver
+	t.Cleanup(func() { forumDigestAdminResolver = originalAdmins })
+	adminLookups := 0
+	forumDigestAdminResolver = func(*gorm.DB, string, string) ([]string, error) {
+		adminLookups++
+		return []string{"555555555555555555"}, nil
+	}
+
+	now := time.Date(2026, 11, 16, 9, 0, 0, 0, jst)
+	seedForumDigestTask(t, db, "task-comp", "s-wfa", now.AddDate(0, 0, -1))
+	project := model.ListProjects(db)[0]
+	recipients, err := forumDigestRecipients(db, project, settings, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if adminLookups != 1 {
+		t.Fatalf("Guild administrator lookups = %d, want 1 for a role-only Task Type", adminLookups)
+	}
+	byID := map[string]forumDigestRecipient{}
+	for _, recipient := range recipients {
+		byID[recipient.DiscordID] = recipient
+	}
+	if len(byID["555555555555555555"].Waiting) != 1 || byID["555555555555555555"].Waiting[0].TaskID != "task-comp" {
+		t.Fatalf("Guild administrator queue = %#v, want task-comp", byID["555555555555555555"].Waiting)
+	}
+	// The role is not a person: it must not become a recipient of its own, and
+	// the project-wide explicit user list stays unused after a successful lookup.
+	if waiting := byID["444444444444444444"].Waiting; len(waiting) != 0 {
+		t.Fatalf("role target became a digest recipient: %#v", waiting)
+	}
+	if waiting := byID["111111111111111111"].Waiting; len(waiting) != 0 {
+		t.Fatalf("project-wide explicit user received the item after a role-only resolution: %#v", waiting)
+	}
+}
+
+// A failed administrator lookup is the only tier left, so the digest says so
+// instead of silently dropping the WFA items.
+func TestForumDigestLogsGuildAdminLookupFailure(t *testing.T) {
+	db := forumDigestDB(t)
+	defer closeForumDigestDB(t, db)
+	settings, ok, err := model.LoadProductionForumSettings(db, "p1")
+	if err != nil || !ok {
+		t.Fatalf("settings: ok=%v err=%v", ok, err)
+	}
+	original := forumDigestReviewerResolver
+	t.Cleanup(func() { forumDigestReviewerResolver = original })
+	forumDigestReviewerResolver = func(*gorm.DB, string, string, string, string, string) ([]model.ProjectReviewerTarget, error) {
+		return []model.ProjectReviewerTarget{{TargetKind: model.ReviewerTargetRole, DiscordID: "444444444444444444"}}, nil
+	}
+	originalAdmins := forumDigestAdminResolver
+	t.Cleanup(func() { forumDigestAdminResolver = originalAdmins })
+	forumDigestAdminResolver = func(*gorm.DB, string, string) ([]string, error) {
+		return nil, errors.New("guild directory unavailable")
+	}
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	now := time.Date(2026, 11, 16, 9, 0, 0, 0, jst)
+	seedForumDigestTask(t, db, "task-comp", "s-wfa", now.AddDate(0, 0, -1))
+	project := model.ListProjects(db)[0]
+	if _, err := forumDigestRecipients(db, project, settings, now); err != nil {
+		t.Fatal(err)
+	}
+	out := logs.String()
+	if !strings.Contains(out, "forum_digest_admin_lookup_failed") {
+		t.Fatalf("expected the administrator lookup failure in the log, got:\n%s", out)
+	}
+	for _, want := range []string{"taskTypeID=tt-comp", "productionID=p1"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("log line missing %q:\n%s", want, out)
+		}
 	}
 }
 

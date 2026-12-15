@@ -233,6 +233,10 @@ func recordForumDigestUndelivered(db *gorm.DB, project model.Project, today stri
 // a variable so tests can answer without Kitsu and Discord.
 var forumDigestReviewerResolver = resolveForumDigestReviewers
 
+// forumDigestAdminResolver returns the Guild administrators the third tier
+// falls back to. It is a variable so tests can answer without Discord.
+var forumDigestAdminResolver = forumAdminDiscordIDs
+
 // resolveForumDigestReviewers resolves the forum WFA reviewers of a Task Type
 // with the same rules as the runtime signal path: explicit targets plus the
 // automatic supervisors, with role targets proven against the Bot's forum
@@ -273,17 +277,26 @@ func forumDigestRecipients(db *gorm.DB, project model.Project, settings model.Pr
 		botToken := setup.RuntimeDiscordBotToken(db)
 		resolved, err := forumDigestReviewerResolver(db, baseURL, setup.StoredRuntimeKitsuToken(db), botToken, project.KitsuProjectID, taskTypeID)
 		if err == nil {
-			// Same three tiers as the WFA post: resolved reviewers, else (nothing
-			// resolved) the Guild administrators. The project-wide explicit
-			// list above is only the fallback for a failed lookup.
+			// Same three tiers as the WFA post: resolved user reviewers, else the
+			// Guild administrators. The project-wide explicit list above is only
+			// the fallback for a failed lookup. A Task Type reviewed only by roles
+			// leaves no user to DM, so it takes the same fallback instead of a
+			// digest that reaches nobody.
 			ids = nil
 			for _, target := range resolved {
 				if target.TargetKind == model.ReviewerTargetUser && target.DiscordID != "" {
 					ids = append(ids, target.DiscordID)
 				}
 			}
-			if len(resolved) == 0 {
-				if admins, adminErr := forumAdminDiscordIDs(db, botToken, project.KitsuProjectID); adminErr == nil {
+			if len(ids) == 0 {
+				admins, adminErr := forumDigestAdminResolver(db, botToken, project.KitsuProjectID)
+				if adminErr != nil {
+					slog.Warn("Forum digest could not read the Guild administrators; the reviewers of this Task Type get no digest",
+						"error_class", "forum_digest_admin_lookup_failed",
+						"productionID", project.KitsuProjectID,
+						"taskTypeID", taskTypeID,
+						"err", adminErr)
+				} else {
 					ids = admins
 				}
 			}

@@ -1963,8 +1963,18 @@ func renderSystemStatusRuntimeConfig(lang string) string {
 // Kitsu list is the same cached read the forum settings page renders, so a
 // Task Type that has no tasks yet is still visible. A Production with no route
 // at all is already reported as incomplete and is not repeated here.
+//
+// A route row counts as routed whether or not its forum is filled, which is
+// the rule the poller uses, so the banner never names a Task Type the poller
+// already notifies. Each Production is counted on its own: the same Task Type
+// name in two Productions is two routings to set, and it is named with its
+// Production when the name alone would be ambiguous.
 func unroutedTaskTypeNames(db *gorm.DB) []string {
-	var names []string
+	type unroutedType struct {
+		production string
+		name       string
+	}
+	var found []unroutedType
 	seen := map[string]struct{}{}
 	for _, project := range model.ListProjects(db) {
 		productionID := strings.TrimSpace(project.KitsuProjectID)
@@ -1977,24 +1987,36 @@ func unroutedTaskTypeNames(db *gorm.DB) []string {
 		}
 		routed := map[string]struct{}{}
 		for _, route := range settings.Routes {
-			if strings.TrimSpace(route.ForumChannelID) != "" {
-				routed[strings.TrimSpace(route.TaskTypeID)] = struct{}{}
-			}
+			routed[strings.TrimSpace(route.TaskTypeID)] = struct{}{}
 		}
 		for _, taskType := range forumTaskTypeLister(db, productionID) {
 			name := strings.TrimSpace(taskType.Name)
 			if name == "" {
 				continue
 			}
-			if _, ok := routed[strings.TrimSpace(taskType.ID)]; ok {
+			taskTypeID := strings.TrimSpace(taskType.ID)
+			if _, ok := routed[taskTypeID]; ok {
 				continue
 			}
-			if _, dup := seen[name]; dup {
+			key := productionID + "\x00" + taskTypeID
+			if _, dup := seen[key]; dup {
 				continue
 			}
-			seen[name] = struct{}{}
-			names = append(names, name)
+			seen[key] = struct{}{}
+			found = append(found, unroutedType{production: strings.TrimSpace(project.Name), name: name})
 		}
+	}
+	sameName := map[string]int{}
+	for _, entry := range found {
+		sameName[entry.name]++
+	}
+	names := make([]string, 0, len(found))
+	for _, entry := range found {
+		name := entry.name
+		if entry.production != "" && sameName[entry.name] > 1 {
+			name += " (" + entry.production + ")"
+		}
+		names = append(names, name)
 	}
 	return names
 }

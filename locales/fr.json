@@ -750,6 +750,7 @@
   "forum.task_type": "Type de tâche",
   "forum.task_type_forum": "Type de tâche → forum",
   "forum.task_types_with_a_forum_not": "Types de tâches avec forum : %d, non créés : %d",
+  "forum.tick_the_task_types": "Cochez les types de tâches qui doivent recevoir un forum, puis cliquez sur « Créer les forums et les tags avec le Bot ». Seules les lignes cochées sont créées ; une ligne non cochée reste non attribuée.",
   "forum.text": "\".",
   "forum.text_2": "\".",
   "forum.text_3": ").",

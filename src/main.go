@@ -571,9 +571,7 @@ func runForumPoll(data []kitsu.MessagePayload, taskStatuses []kitsu.TaskStatus, 
 	}
 	// A Task Type with tasks but no forum route is dropped in silence. Tell the
 	// owner once per Task Type that it is not added as a forum.
-	for _, sighting := range result.UnroutedTaskTypes {
-		notifyUnroutedTaskType(conf, db, sighting)
-	}
+	notifyUnroutedTaskTypes(conf, db, result.UnroutedTaskTypes)
 	// Handoffs fire from the status transitions the planner just wrote
 	// (ruling H): entering a done-nature status tells the wired downstream
 	// tasks. Publishes themselves no longer notify anyone.
@@ -1266,16 +1264,69 @@ func notifyProductionMissing(conf config.Config, db *gorm.DB, project model.Proj
 	})
 }
 
+// forumUnroutedAlertsPerPoll bounds the unrouted Task Type notices one poll
+// sends. An environment that has several Task Types in use hears about them
+// over a few polls instead of in one burst.
+const forumUnroutedAlertsPerPoll = 3
+
+// notifyUnroutedTaskTypes reports the unrouted Task Types one poll found and
+// returns how many notices were sent. The first poll after this notice shipped
+// only records a baseline: the Task Types already in use are existing state, not
+// news, so the owner is not told about all of them at once on upgrade. Later
+// polls tell the owner about the types they see — a type that appeared, or
+// started carrying real tasks, after the baseline included — at most
+// forumUnroutedAlertsPerPoll per poll; the rest stay unmarked for the next poll.
+func notifyUnroutedTaskTypes(conf config.Config, db *gorm.DB, sightings []forum.UnroutedTaskType) int {
+	if db == nil {
+		return 0
+	}
+	if !model.UnroutedTaskTypeBaselineRecorded(db) {
+		if err := recordUnroutedTaskTypeBaseline(db, sightings); err != nil {
+			// Nothing is sent until the baseline is durable: a notice now could
+			// be the first of the burst this baseline exists to prevent.
+			slog.Warn("Unrouted Task Type baseline could not be recorded; the notices stay silent until it is",
+				"error_class", "forum_unrouted_baseline_failed",
+				"err", err)
+		}
+		return 0
+	}
+	sent := 0
+	for _, sighting := range sightings {
+		if sent >= forumUnroutedAlertsPerPoll {
+			break
+		}
+		if notifyUnroutedTaskType(conf, db, sighting) {
+			sent++
+		}
+	}
+	return sent
+}
+
+// recordUnroutedTaskTypeBaseline writes the "already reported" marker for every
+// sighting the baseline poll found, then records that the baseline ran — also
+// when the poll found none, so a later first sighting is news. A failed write
+// returns the error and leaves the baseline unrecorded.
+func recordUnroutedTaskTypeBaseline(db *gorm.DB, sightings []forum.UnroutedTaskType) error {
+	at := time.Now().UTC().Format(time.RFC3339)
+	for _, sighting := range sightings {
+		key := model.UnroutedTaskTypeAlertKey(sighting.ProductionID, sighting.TaskTypeID)
+		if err := model.SetSettingWithError(db, key, at); err != nil {
+			return err
+		}
+	}
+	return model.SetSettingWithError(db, model.SettingUnroutedTaskTypeBaseline, at)
+}
+
 // notifyUnroutedTaskType tells the operations destination — once per Task Type
 // — that a Task Type with real tasks has no forum route, asks the owner what to
 // do, and points at the admin forum settings where the forum can be created.
 // The persistent marker is written only after a destination accepted the
 // message, so a failed delivery is retried on the next poll, while
 // SaveProductionForumSettings clears the marker once the Task Type is routed.
-func notifyUnroutedTaskType(conf config.Config, db *gorm.DB, sighting forum.UnroutedTaskType) {
+func notifyUnroutedTaskType(conf config.Config, db *gorm.DB, sighting forum.UnroutedTaskType) bool {
 	key := model.UnroutedTaskTypeAlertKey(sighting.ProductionID, sighting.TaskTypeID)
 	if strings.TrimSpace(model.GetSetting(db, key)) != "" {
-		return
+		return false
 	}
 	project := model.Project{KitsuProjectID: sighting.ProductionID, Name: sighting.ProductionName}
 	if registered := model.FindProjectByKitsuID(db, sighting.ProductionID); registered != nil {
@@ -1286,12 +1337,12 @@ func notifyUnroutedTaskType(conf config.Config, db *gorm.DB, sighting forum.Unro
 		// A destination that kept refusing is given up, like a dead one for the
 		// other one-shot ops alerts.
 		if !setup.Stats.AllowUnroutedTaskTypeAttempt(key) {
-			return
+			return false
 		}
 	} else if !setup.Stats.TakeUnroutedTaskTypeNoDestinationWarning(key) {
 		// Nothing to send to and nothing to retry: warn once per Task Type
 		// instead of once per poll, exactly like the stall alert.
-		return
+		return false
 	}
 	delivered := sendOpsAlert(conf, db, project, func(lang string) discord.Payload {
 		title := setup.OpsAlertText(lang, "ops_alert.unrouted_task_type_title")
@@ -1308,15 +1359,30 @@ func notifyUnroutedTaskType(conf config.Config, db *gorm.DB, sighting forum.Unro
 		extraVal:       sighting.TaskTypeName,
 	})
 	if delivered {
-		model.SetSetting(db, key, time.Now().UTC().Format(time.RFC3339))
+		if err := model.SetSettingWithError(db, key, time.Now().UTC().Format(time.RFC3339)); err != nil {
+			// The notice went out but could not be recorded. The failure count
+			// is deliberately not cleared and counts this attempt, so a write
+			// that keeps failing cannot re-send the notice on every poll for
+			// ever; the retry stays bounded like a failed delivery.
+			slog.Warn("Unrouted Task Type notice was delivered but its marker could not be stored; it may be sent again",
+				"error_class", "forum_unrouted_task_type_marker_failed",
+				"productionID", sighting.ProductionID,
+				"taskTypeID", sighting.TaskTypeID,
+				"err", err)
+			if destinationSet {
+				setup.Stats.RecordUnroutedTaskTypeDeliveryFailure(key)
+			}
+			return true
+		}
 		setup.Stats.ClearUnroutedTaskTypeDeliveryFailures(key)
-		return
+		return true
 	}
 	// The send failed: no marker is written, so the next poll retries it while
 	// the failure count keeps the retries bounded.
 	if destinationSet {
 		setup.Stats.RecordUnroutedTaskTypeDeliveryFailure(key)
 	}
+	return false
 }
 
 // productionMissingRetryInterval bounds how often a failed missing-production

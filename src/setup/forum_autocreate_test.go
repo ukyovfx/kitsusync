@@ -45,6 +45,7 @@ func TestForumAutoCreateMakesForumAndTagsPerTaskType(t *testing.T) {
 
 	form := url.Values{"project": {"p1"}, "mode": {"forum"}, "guild_id": {"g1"}, "action": {"create_forums"}}
 	form["tt_id"], form["tt_name"], form["tt_forum"] = []string{"tt-anim", "tt-comp"}, []string{"Animation", "Compositing"}, []string{"", ""}
+	form["tt_create"] = []string{"tt-anim", "tt-comp"}
 	form["st_id"], form["st_name"], form["st_role"] = []string{"s-wfa", "s-retake", "s-done"}, []string{"WFA", "Retake", "Done"}, []string{"wfa", "retake", "done"}
 	w := forumPost(t, db, form)
 	if w.Code != http.StatusSeeOther {
@@ -81,6 +82,7 @@ func TestForumAutoCreateDoesNotDuplicateExistingForums(t *testing.T) {
 	}
 	form := url.Values{"project": {"p1"}, "mode": {"forum"}, "guild_id": {"g1"}, "action": {"create_forums"}}
 	form["tt_id"], form["tt_name"], form["tt_forum"] = []string{"tt-anim", "tt-comp"}, []string{"Animation", "Compositing"}, []string{"f-anim", "f-comp"}
+	form["tt_create"] = []string{"tt-anim", "tt-comp"}
 	if w := forumPost(t, db, form); w.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d", w.Code)
 	}
@@ -124,8 +126,9 @@ func TestForumAutoCreateWithoutStatusRolesAppliesTemplateRoles(t *testing.T) {
 }
 
 func TestForumAutoCreateFromBrowserFormShape(t *testing.T) {
-	// The zero-touch browser POST carries the whole rendered form: Task Type
-	// rows with no forum chosen yet, and the template status roles pre-filled.
+	// The browser POST carries the whole rendered form: Task Type rows with no
+	// forum chosen yet and their create boxes ticked, and the template status
+	// roles pre-filled.
 	stubForumLookups(t, nil)
 	stubNoExistingForums(t)
 	var created []string
@@ -133,15 +136,16 @@ func TestForumAutoCreateFromBrowserFormShape(t *testing.T) {
 	db := newForumPageDB(t)
 
 	form := url.Values{
-		"project":  {"p1"},
-		"guild_id": {""},
-		"action":   {"create_forums"},
-		"tt_id":    {"tt-anim", "tt-comp"},
-		"tt_name":  {"Animation", "Compositing"},
-		"tt_forum": {"", ""},
-		"st_id":    {"s-wfa", "s-retake", "s-done", "s-wip"},
-		"st_name":  {"Waiting For Approval", "Retake", "Done", "WIP"},
-		"st_role":  {"wfa", "retake", "done", ""},
+		"project":   {"p1"},
+		"guild_id":  {""},
+		"action":    {"create_forums"},
+		"tt_id":     {"tt-anim", "tt-comp"},
+		"tt_name":   {"Animation", "Compositing"},
+		"tt_forum":  {"", ""},
+		"tt_create": {"tt-anim", "tt-comp"},
+		"st_id":     {"s-wfa", "s-retake", "s-done", "s-wip"},
+		"st_name":   {"Waiting For Approval", "Retake", "Done", "WIP"},
+		"st_role":   {"wfa", "retake", "done", ""},
 	}
 	w := forumPost(t, db, form)
 	if w.Code != http.StatusSeeOther {
@@ -156,6 +160,64 @@ func TestForumAutoCreateFromBrowserFormShape(t *testing.T) {
 	}
 	if len(loaded.Routes) != 2 || len(loaded.Tags) != 8 {
 		t.Fatalf("routes = %+v tags = %+v", loaded.Routes, loaded.Tags)
+	}
+}
+
+// The create button acts on the rows the operator ticked. A row with an empty
+// forum select that nobody ticked is a Task Type the operator keeps unrouted,
+// so pressing the button for one new type no longer creates a forum for it.
+func TestForumAutoCreateActsOnTickedRowsOnly(t *testing.T) {
+	stubForumLookups(t, nil)
+	stubNoExistingForums(t)
+	var created []string
+	stubForumCreate(t, &created)
+	db := newForumPageDB(t)
+
+	form := url.Values{"project": {"p1"}, "mode": {"forum"}, "guild_id": {"g1"}, "action": {"create_forums"}}
+	form["tt_id"], form["tt_name"], form["tt_forum"] = []string{"tt-anim", "tt-comp"}, []string{"Animation", "Compositing"}, []string{"", ""}
+	form["tt_create"] = []string{"tt-anim"}
+	form["st_id"], form["st_name"], form["st_role"] = []string{"s-wfa", "s-retake", "s-done"}, []string{"WFA", "Retake", "Done"}, []string{"wfa", "retake", "done"}
+	w := forumPost(t, db, form)
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d, body: %s", w.Code, w.Body.String())
+	}
+	if strings.Join(created, ",") != "Animation" {
+		t.Fatalf("created forums = %v, want only the ticked row", created)
+	}
+	loaded, ok, err := model.LoadProductionForumSettings(db, "p1")
+	if err != nil || !ok {
+		t.Fatalf("load: ok=%v err=%v", ok, err)
+	}
+	if len(loaded.Routes) != 1 || loaded.Routes[0].TaskTypeID != "tt-anim" || loaded.Routes[0].ForumChannelID != "new-Animation" {
+		t.Fatalf("routes = %+v, want only the ticked Task Type created", loaded.Routes)
+	}
+}
+
+// A page that listed Task Type rows and came back with none of them ticked
+// creates nothing and says so, instead of taking the Kitsu list and creating a
+// forum for every Task Type, the deliberately unrouted ones included.
+func TestForumAutoCreateWithNoTickedRowsCreatesNothing(t *testing.T) {
+	stubForumLookups(t, nil)
+	stubNoExistingForums(t)
+	var created []string
+	stubForumCreate(t, &created)
+	db := newForumPageDB(t)
+
+	form := url.Values{"project": {"p1"}, "mode": {"forum"}, "guild_id": {"g1"}, "action": {"create_forums"}}
+	form["tt_id"], form["tt_name"], form["tt_forum"] = []string{"tt-anim", "tt-comp"}, []string{"Animation", "Compositing"}, []string{"", ""}
+	form["st_id"], form["st_name"], form["st_role"] = []string{"s-wfa", "s-retake", "s-done"}, []string{"WFA", "Retake", "Done"}, []string{"wfa", "retake", "done"}
+	w := forumPost(t, db, form)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400 when no row is ticked: %s", w.Code, w.Body.String())
+	}
+	if len(created) != 0 {
+		t.Fatalf("created forums = %v, want none", created)
+	}
+	if !strings.Contains(w.Body.String(), "Tick the Task Types that should get a forum") {
+		t.Fatalf("the page does not say what to do: %s", w.Body.String())
+	}
+	if loaded, ok, _ := model.LoadProductionForumSettings(db, "p1"); ok && len(loaded.Routes) != 0 {
+		t.Fatalf("routes = %+v, want none saved", loaded.Routes)
 	}
 }
 
@@ -374,6 +436,7 @@ func TestForumAutoCreateKeepsCreatedForumsWhenALaterCreateFails(t *testing.T) {
 
 	form := url.Values{"project": {"p1"}, "mode": {"forum"}, "guild_id": {"g1"}, "action": {"create_forums"}}
 	form["tt_id"], form["tt_name"], form["tt_forum"] = []string{"tt-anim", "tt-comp"}, []string{"Animation", "Compositing"}, []string{"", ""}
+	form["tt_create"] = []string{"tt-anim", "tt-comp"}
 	form["st_id"], form["st_name"], form["st_role"] = []string{"s-wfa"}, []string{"WFA"}, []string{"wfa"}
 	w := forumPost(t, db, form)
 	if w.Code != http.StatusBadRequest {
@@ -427,6 +490,7 @@ func TestForumAutoCreateCreatesForumUnderProductionCategory(t *testing.T) {
 
 	form := url.Values{"project": {"p1"}, "mode": {"forum"}, "guild_id": {"g1"}, "action": {"create_forums"}}
 	form["tt_id"], form["tt_name"], form["tt_forum"] = []string{"tt-anim"}, []string{"Animation"}, []string{""}
+	form["tt_create"] = []string{"tt-anim"}
 	form["st_id"], form["st_name"], form["st_role"] = []string{"s-wfa", "s-retake", "s-done"}, []string{"WFA", "Retake", "Done"}, []string{"wfa", "retake", "done"}
 	w := forumPost(t, db, form)
 	if w.Code != http.StatusSeeOther {
@@ -685,6 +749,7 @@ func TestForumAutoCreateFillsTaskTypeAddedAfterTheSettingsWereSaved(t *testing.T
 
 	form := url.Values{"project": {"p1"}, "guild_id": {"g1"}, "action": {"create_forums"}}
 	form["tt_id"] = []string{"tt-anim", "tt-comp", "tt-sim"}
+	form["tt_create"] = []string{"tt-sim"}
 	form["tt_name"] = []string{"Animation", "Compositing", "Simulation"}
 	form["tt_forum"] = []string{"f-anim", "f-comp", ""}
 	w := forumPost(t, db, form)
@@ -721,6 +786,7 @@ func TestForumAutoCreateReportsTaskTypeTheSubmittedPageDidNotCarry(t *testing.T)
 
 	form := url.Values{"project": {"p1"}, "guild_id": {"g1"}, "action": {"create_forums"}}
 	form["tt_id"], form["tt_name"], form["tt_forum"] = []string{"tt-anim", "tt-comp"}, []string{"Animation", "Compositing"}, []string{"f-anim", "f-comp"}
+	form["tt_create"] = []string{"tt-anim", "tt-comp"}
 	w := forumPost(t, db, form)
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400 instead of a success redirect: %s", w.Code, w.Body.String())
@@ -750,6 +816,7 @@ func TestForumAutoCreateKeepsSavedRoutesTheFormDidNotCarry(t *testing.T) {
 
 	form := url.Values{"project": {"p1"}, "guild_id": {"g1"}, "action": {"create_forums"}}
 	form["tt_id"], form["tt_name"], form["tt_forum"] = []string{"tt-sim"}, []string{"Simulation"}, []string{""}
+	form["tt_create"] = []string{"tt-sim"}
 	w := forumPost(t, db, form)
 	if w.Code != http.StatusSeeOther {
 		t.Fatalf("status = %d, body: %s", w.Code, w.Body.String())

@@ -750,6 +750,7 @@
   "forum.task_type": "任務類型",
   "forum.task_type_forum": "任務類型 → 論壇",
   "forum.task_types_with_a_forum_not": "已建立論壇的任務類型：%d，尚未建立：%d",
+  "forum.tick_the_task_types": "勾選需要建立論壇的任務類型，然後點擊「用 Bot 建立論壇與標籤」。只會建立已勾選的列，未勾選的列維持未指派。",
   "forum.text": "」。",
   "forum.text_2": "」的標籤。",
   "forum.text_3": "）。",

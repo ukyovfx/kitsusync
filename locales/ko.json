@@ -750,6 +750,7 @@
   "forum.task_type": "태스크 유형",
   "forum.task_type_forum": "태스크 유형 → 포럼",
   "forum.task_types_with_a_forum_not": "포럼이 있는 태스크 유형: %d, 미생성: %d",
+  "forum.tick_the_task_types": "포럼을 만들 태스크 유형을 체크한 뒤 \"Bot으로 포럼과 태그 생성\"을 누르세요. 체크한 행만 생성되며, 체크하지 않은 행은 미할당 상태로 남습니다.",
   "forum.text": "\".",
   "forum.text_2": "\"의 태그가 없습니다.",
   "forum.text_3": ").",

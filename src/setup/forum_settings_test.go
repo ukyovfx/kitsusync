@@ -498,6 +498,10 @@ func TestForumSettingsSavesWithoutAnyKitsuOrDiscordLookup(t *testing.T) {
 	if w.Code != http.StatusOK || !strings.Contains(body, `name="tt_id" value="tt-anim"`) {
 		t.Fatalf("saved rows must render with every lookup down (status %d)", w.Code)
 	}
+	// Each row carries its own create box, so a press names one row.
+	if !strings.Contains(body, `name="tt_create" value="tt-anim"`) {
+		t.Fatal("a saved row renders without its per-row create box")
+	}
 	loaded, _, _ := model.LoadProductionForumSettings(db, "p1")
 	if len(loaded.Routes) != 2 || len(loaded.StatusRoles) != 4 || len(loaded.Tags) != 8 {
 		t.Fatalf("re-save with every lookup down lost settings: %+v", loaded)

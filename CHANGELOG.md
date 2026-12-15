@@ -2,6 +2,20 @@
 
 All notable changes to this project should be recorded here.
 
+## 1.6
+
+### Changed
+
+- WFA reviewers are now resolved in three tiers: explicit reviewer targets, then the Production's supervisors, then the Guild administrators. **An explicit reviewer target replaces the automatic supervisors instead of adding to them**: a Production whose Task Type lists reviewers notifies exactly those people, where 1.5 added the supervisors on top. Remove the explicit targets to get the supervisor and administrator tiers back.
+- The morning digest takes the same third tier whenever no user reviewer resolves, so a Task Type reviewed only by Discord roles now reaches the Guild administrators instead of sending to nobody. A failed administrator lookup is logged with an error class instead of being dropped silently.
+- The forum settings create button acts on the Task Types ticked on the page. An unticked row keeps no forum, which is how a Task Type stays deliberately unrouted; a press with Task Type rows listed but none ticked creates nothing and says so. A form that carries no Task Type row at all still falls back to the live Kitsu list.
+- The "a Task Type has tasks but no forum route" notice baselines the Task Types that already exist on the first poll after upgrading, so an existing environment is not told about all of them at once, and sends at most three notices per poll. Task Types that appear, or start carrying tasks, afterwards are still reported.
+- The current-problems banner counts an unrouted Task Type per Production instead of once per name, and treats a route row with an empty forum as routed, the same rule the poller uses.
+
+### Fixed
+
+- A delivered unrouted-Task-Type notice whose marker cannot be written is logged, and the retry budget is no longer reset, so a failing settings write cannot re-send the notice on every poll.
+
 ## 1.5.4
 
 ### Fixed

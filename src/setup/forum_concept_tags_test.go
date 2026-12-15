@@ -72,6 +72,7 @@ func TestForumAutoCreateTagsConceptForumFromConceptStatuses(t *testing.T) {
 
 	form := url.Values{"project": {"p1"}, "mode": {"forum"}, "guild_id": {"g1"}, "action": {"create_forums"}}
 	form["tt_id"], form["tt_name"], form["tt_forum"] = []string{"tt-anim", "tt-concept"}, []string{"Animation", "Concept"}, []string{"", ""}
+	form["tt_create"] = []string{"tt-anim", "tt-concept"}
 	form["st_id"] = []string{"s-wfa", "s-retake", "s-done", "s-approved", "s-wip"}
 	form["st_name"] = []string{"Waiting For Approval", "Retake", "Done", "Approved", "Work In Progress"}
 	form["st_role"] = []string{"wfa", "retake", "done", "done", "wip"}

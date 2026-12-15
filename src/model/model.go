@@ -1270,6 +1270,19 @@ func UnroutedTaskTypeAlertKey(productionID, taskTypeID string) string {
 	return SettingUnroutedTaskTypeAlertPrefix + strings.TrimSpace(productionID) + "." + strings.TrimSpace(taskTypeID)
 }
 
+// SettingUnroutedTaskTypeBaseline is the settings key recording that the first
+// forum poll after the unrouted-Task-Type notice shipped has already turned the
+// Task Types that were in use before it into a silent baseline. It lives in the
+// settings table, so a restart does not take the next poll for a first poll.
+const SettingUnroutedTaskTypeBaseline = "forum.unrouted_task_type_baseline"
+
+// UnroutedTaskTypeBaselineRecorded reports whether the baseline poll ran. An
+// unreadable key reads as "not recorded": staying silent for one more poll is
+// the safe direction compared with telling the owner about every type at once.
+func UnroutedTaskTypeBaselineRecorded(db *gorm.DB) bool {
+	return strings.TrimSpace(GetSetting(db, SettingUnroutedTaskTypeBaseline)) != ""
+}
+
 // ProductionMissingSettingKey returns the settings key recording when a
 // registered production was first detected as missing in Kitsu.
 func ProductionMissingSettingKey(projectID string) string {

@@ -750,6 +750,7 @@
   "forum.task_type": "任务类型",
   "forum.task_type_forum": "任务类型 → 论坛",
   "forum.task_types_with_a_forum_not": "已配置论坛的任务类型：%d，未创建：%d",
+  "forum.tick_the_task_types": "勾选需要创建论坛的任务类型，然后点击“用 Bot 创建论坛和标签”。只会创建已勾选的行，未勾选的行保持未分配。",
   "forum.text": "」。",
   "forum.text_2": "」的标签。",
   "forum.text_3": "）。",

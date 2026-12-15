@@ -1269,6 +1269,8 @@ func init() {
 	uiText["en"]["forum.task_type_forum"] = "Task Type → forum"
 	uiText["ja"]["forum.task_types_with_a_forum_not"] = "フォーラムが作成済みのタスクタイプ: %d、未作成: %d"
 	uiText["en"]["forum.task_types_with_a_forum_not"] = "Task Types with a forum: %d, not created: %d"
+	uiText["ja"]["forum.tick_the_task_types"] = "フォーラムを作成するタスクタイプにチェックを入れてから、「Botでフォーラムとタグを作成」を押してください。チェックした行だけが作成対象で、チェックのない行は未割当のまま残ります。"
+	uiText["en"]["forum.tick_the_task_types"] = "Tick the Task Types that should get a forum, then press \"Create forums and tags with the Bot\". Only the ticked rows are created; an unticked row stays unassigned."
 	uiText["ja"]["forum.text"] = "」に割り当てるステータスがありません。"
 	uiText["en"]["forum.text"] = "\"."
 	uiText["ja"]["forum.text_2"] = "」のタグがありません。"

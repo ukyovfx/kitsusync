@@ -750,6 +750,7 @@
   "forum.task_type": "Task Type",
   "forum.task_type_forum": "Task Type → foro",
   "forum.task_types_with_a_forum_not": "Task Types con foro: %d, sin crear: %d",
+  "forum.tick_the_task_types": "Marca los tipos de tarea que deben tener un foro y pulsa «Crear foros y etiquetas con el Bot». Solo se crean las filas marcadas; una fila sin marcar sigue sin asignar.",
   "forum.text": "\".",
   "forum.text_2": "\".",
   "forum.text_3": ").",
