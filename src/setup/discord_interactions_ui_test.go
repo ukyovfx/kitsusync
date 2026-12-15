@@ -72,7 +72,7 @@ func TestDiscordButtonReceiverSaveRoundTripAndViewEditModes(t *testing.T) {
 	if strings.Contains(viewBody, `name="app_external_url"`) {
 		t.Fatal("app_external_url input must not be present in view-mode HTML")
 	}
-	if !strings.Contains(viewBody, "Bot：TestBot（bot-user-id）") {
+	if !strings.Contains(viewBody, connectionValueRow(tr("ja", "connections.bot"), "TestBot (bot-user-id)", false)) {
 		t.Fatalf("view mode missing bot identity line: %s", viewBody)
 	}
 
@@ -89,7 +89,7 @@ func TestDiscordButtonReceiverSaveRoundTripAndViewEditModes(t *testing.T) {
 	if !strings.Contains(viewEnBody, "Button receiver: configured · Portal check: confirmed ("+wantTime+")") {
 		t.Fatalf("en view mode missing combined button receiver status line: %s", viewEnBody)
 	}
-	if !strings.Contains(viewEnBody, "Bot: TestBot (bot-user-id)") {
+	if !strings.Contains(viewEnBody, connectionValueRow(tr("en", "connections.bot"), "TestBot (bot-user-id)", false)) {
 		t.Fatalf("en view mode missing bot identity line: %s", viewEnBody)
 	}
 

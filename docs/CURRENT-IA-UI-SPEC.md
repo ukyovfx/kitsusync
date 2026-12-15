@@ -53,9 +53,12 @@ Normal view:
 
 - `Kitsu connection [Connected / Disconnected / Not configured / Needs review / Error]`
 - Kitsu host
-- masked Kitsu Bot API Token
+- Kitsu Bot API Token state as one read-only row: `設定済み` / `Configured` when saved, `未設定` / `Not configured` when absent. The normal view renders neither the secret nor an editable token control.
 - `Discord Bot connection [Connected / Disconnected / Not configured / Needs review / Error]`
-- masked Discord Bot Token
+- Discord Bot Token state as the same read-only row
+- ops alert channel and ops alert DM recipient as one-line read-only rows: the channel as `#name` and the recipient as the linked Discord display name, each falling back to the saved ID when it cannot be resolved, and each stated as `未設定` / `Not configured` when unset
+- Discord Bot identity as a read-only row
+- Bot invite URL on one line with a copy action; the required permission list is a disclosure that starts closed
 - edit and New Production Connection actions, secondary action first and the primary action last
 
 Kitsu and Discord cards are equal-height, stretch-aligned desktop peers without fake filler content. The cards stack naturally at narrow widths.
@@ -65,7 +68,7 @@ Edit view keeps the same two-card structure and independent badges:
 - Kitsu host is shown as the resolved safe endpoint with automatic-detection copy and a compact `Manual setup` action. Manual mode reveals the existing validated host input and an `Automatic` action without changing resolution or persistence semantics.
 - Kitsu Bot API Token field remains the normal Kitsu credential; saved secrets are never rendered.
 - Discord Bot Token field
-- fixed secret-mask note: saved secrets are never rendered; a fixed-length bullet mask is used for a configured secret
+- each credential label states the saved value beside itself (`設定済み` / `Configured`, `未設定` / `Not configured`): saved secrets are never rendered, and the fixed-length bullet mask remains only as the empty input's placeholder
   - one save action per service
 
 Opening Connections edit or submitting a sensitive Bot setting requires recent authentication. When step-up is needed, the return URL preserves the requested edit page and the still-valid session remains valid; an expired session continues through normal reauthentication.
@@ -98,6 +101,7 @@ JP and EN are semantic equivalents. Do not put a full guidance sentence in a bad
 - Service status groups use a 24px peer gap and 8px label-to-badge gap.
 - Status badges fit their content and do not flex-grow into empty bars.
 - Desktop cards stretch to a balanced row; mobile cards and service groups wrap or stack cleanly.
+- Read-only settings rows keep the setting name and its current value on one line, the value right-aligned and allowed to wrap; a row that directly continues a card header carries no separating hairline. At narrow widths the name and value stack and the value aligns left.
 - Normal desktop layouts must not introduce page-level horizontal overflow.
 
 ## System Status
