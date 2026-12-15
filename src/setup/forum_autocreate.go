@@ -299,6 +299,64 @@ func CheckForumPermissions(settings model.ProductionForumSettings, botToken stri
 	return checkForumPermissions(settings, botToken)
 }
 
+// mergeForumCreateRoutes builds the Task Type list the create action works on:
+// the rows the submitted form carried (a row with an empty forum is a row the
+// operator pressed the button on, displayed as unassigned), plus every route
+// already saved, in page order. Only a form that carried no Task Type rows at
+// all — the automatic first run, or a caller that posts none — takes its Task
+// Types from the Kitsu list, so a Task Type the operator left unrouted is not
+// turned into a forum behind their back.
+func mergeForumCreateRoutes(productionID string, saved, submitted []model.ProductionForumRoute, taskTypes []kitsu.TaskType) []model.ProductionForumRoute {
+	routes := make([]model.ProductionForumRoute, 0, len(submitted)+len(saved))
+	seen := map[string]struct{}{}
+	add := func(route model.ProductionForumRoute) {
+		if route.TaskTypeID == "" {
+			return
+		}
+		if _, dup := seen[route.TaskTypeID]; dup {
+			return
+		}
+		seen[route.TaskTypeID] = struct{}{}
+		route.ProductionID = productionID
+		routes = append(routes, route)
+	}
+	if len(submitted) > 0 {
+		for _, route := range submitted {
+			add(route)
+		}
+		for _, route := range saved {
+			add(route)
+		}
+		return routes
+	}
+	for _, route := range saved {
+		add(route)
+	}
+	for _, taskType := range taskTypes {
+		add(model.ProductionForumRoute{TaskTypeID: taskType.ID, TaskTypeName: taskType.Name})
+	}
+	return routes
+}
+
+// forumTaskTypesWithoutForum names the Production's Task Types the routes leave
+// without a forum. An unavailable Kitsu list reports nothing, so a temporary
+// Kitsu outage never turns into a reported failure.
+func forumTaskTypesWithoutForum(taskTypes []kitsu.TaskType, routes []model.ProductionForumRoute) []string {
+	routed := make(map[string]struct{}, len(routes))
+	for _, route := range routes {
+		if strings.TrimSpace(route.ForumChannelID) != "" {
+			routed[route.TaskTypeID] = struct{}{}
+		}
+	}
+	var missing []string
+	for _, taskType := range taskTypes {
+		if _, ok := routed[taskType.ID]; !ok {
+			missing = append(missing, taskType.Name)
+		}
+	}
+	return missing
+}
+
 // createForumsForTaskTypes creates one forum per routed Task Type and fills the
 // tag mapping, then saves the settings. Task Types that already point at a
 // forum are left alone, so running it twice does not create duplicates.
@@ -310,17 +368,10 @@ func createForumsForTaskTypes(db *gorm.DB, productionID, botToken, fallbackGuild
 		return settings, err
 	}
 	if !ok {
-		// First run: seed the routes from the Kitsu Task Type list so the Bot has
-		// something to create forums for. Roles stay unset until the operator
-		// maps statuses, so nothing is routed yet.
 		settings.Config = model.ProductionForumConfig{ProductionID: productionID}
-		for _, taskType := range forumTaskTypeLister(db, productionID) {
-			settings.Routes = append(settings.Routes, model.ProductionForumRoute{ProductionID: productionID, TaskTypeID: taskType.ID, TaskTypeName: taskType.Name})
-		}
 	}
-	if len(submitted.Routes) > 0 {
-		settings.Routes = submitted.Routes
-	}
+	taskTypes := forumTaskTypeLister(db, productionID)
+	settings.Routes = mergeForumCreateRoutes(productionID, settings.Routes, submitted.Routes, taskTypes)
 	if len(submitted.StatusRoles) > 0 {
 		settings.StatusRoles = submitted.StatusRoles
 	}
@@ -364,9 +415,13 @@ func createForumsForTaskTypes(db *gorm.DB, productionID, botToken, fallbackGuild
 		false: forumRoleTags(forumRoleTagEmojis(settings.StatusRoles, statuses, false)),
 		true:  forumRoleTags(forumRoleTagEmojis(settings.StatusRoles, statuses, true)),
 	}
-	conceptTaskTypes := forumConceptTaskTypeIDs(forumTaskTypeLister(db, productionID))
+	conceptTaskTypes := forumConceptTaskTypeIDs(taskTypes)
 	routes := make([]model.ProductionForumRoute, 0, len(settings.Routes))
 	tags := make([]model.ProductionForumTag, 0, len(settings.Routes)*len(forumAutoTagNames))
+	// routed counts the Task Types this run gave a forum to. A press that
+	// created none while Task Types are still waiting for a forum has not done
+	// what the button promises, so it must not report success.
+	routed := 0
 	// Keep the forums already created in the returned settings even when a later
 	// one fails, so the operator's retry does not orphan them.
 	keepCreated := func() (model.ProductionForumSettings, error) {
@@ -452,6 +507,7 @@ func createForumsForTaskTypes(db *gorm.DB, productionID, botToken, fallbackGuild
 			}
 			route.ForumChannelID = forum.ID
 			route.ForumChannelName = forum.Name
+			routed++
 			for _, role := range forumRoleOptions {
 				if tagID := forumTagIDForRole(forum.Tags, role); tagID != "" {
 					tags = append(tags, model.ProductionForumTag{ProductionID: productionID, ForumChannelID: forum.ID, Role: role, TagID: tagID})
@@ -462,6 +518,14 @@ func createForumsForTaskTypes(db *gorm.DB, productionID, botToken, fallbackGuild
 	}
 	if len(routes) == 0 {
 		return settings, fmt.Errorf("%w: タスクタイプが1つも選ばれていません。先にタスクタイプ → フォーラムの行を保存してください。", errForumCreateAction)
+	}
+	// Task Types of this Production are still without a forum and this run
+	// created none: the form the operator pressed did not carry the rows (it was
+	// rendered before the Task Types arrived). Report it and keep the
+	// needs-check mark instead of showing the success message.
+	if missing := forumTaskTypesWithoutForum(taskTypes, routes); routed == 0 && len(missing) > 0 {
+		created, _ := keepCreated()
+		return created, fmt.Errorf("%w: フォーラムが未作成のタスクタイプがあります（%s）。ページを再読み込みしてから、もう一度フォーラムを作成してください。", errForumCreateAction, strings.Join(missing, "、"))
 	}
 	// Tags the operator already mapped for an existing forum are kept.
 	kept := map[string]struct{}{}

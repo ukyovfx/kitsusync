@@ -638,3 +638,153 @@ func TestForumPermissionCheckListsMissingPermissions(t *testing.T) {
 		}
 	}
 }
+
+// stubForumTaskTypeList replaces the Kitsu Task Type list a test sees, so a
+// Task Type added after a Production's settings were saved can be reproduced.
+func stubForumTaskTypeList(t *testing.T, types ...kitsu.TaskType) {
+	t.Helper()
+	old := forumTaskTypeLister
+	t.Cleanup(func() { forumTaskTypeLister = old })
+	forumTaskTypeLister = func(*gorm.DB, string) []kitsu.TaskType { return types }
+}
+
+// savedTaskTypesPlus returns the two Task Types the forum fixtures save, plus
+// the one Kitsu gained afterwards.
+func savedTaskTypesPlus(id, name string) []kitsu.TaskType {
+	return []kitsu.TaskType{{ID: "tt-anim", Name: "Animation"}, {ID: "tt-comp", Name: "Compositing"}, {ID: id, Name: name}}
+}
+
+// forumIDSByTaskType reads the saved forum of each routed Task Type.
+func forumIDSByTaskType(t *testing.T, db *gorm.DB) map[string]string {
+	t.Helper()
+	loaded, ok, err := model.LoadProductionForumSettings(db, "p1")
+	if err != nil || !ok {
+		t.Fatalf("load: ok=%v err=%v", ok, err)
+	}
+	forums := map[string]string{}
+	for _, route := range loaded.Routes {
+		forums[route.TaskTypeID] = route.ForumChannelID
+	}
+	return forums
+}
+
+// A Production whose forum settings are already saved gains a new Task Type in
+// Kitsu. The button must create the forum for that Task Type: the operator
+// pressed it on a page that showed the row as unassigned.
+func TestForumAutoCreateFillsTaskTypeAddedAfterTheSettingsWereSaved(t *testing.T) {
+	stubForumLookups(t, nil)
+	stubForumTaskTypeList(t, savedTaskTypesPlus("tt-sim", "Simulation")...)
+	db := newForumPageDB(t)
+	if w := forumPost(t, db, completeForumForm()); w.Code != http.StatusSeeOther {
+		t.Fatalf("seed save status = %d: %s", w.Code, w.Body.String())
+	}
+	stubNoExistingForums(t)
+	var created []string
+	stubForumCreate(t, &created)
+	model.SetSetting(db, forumAutoCreateCheckKey("p1"), "新タスクタイプのフォーラムがありません")
+
+	form := url.Values{"project": {"p1"}, "guild_id": {"g1"}, "action": {"create_forums"}}
+	form["tt_id"] = []string{"tt-anim", "tt-comp", "tt-sim"}
+	form["tt_name"] = []string{"Animation", "Compositing", "Simulation"}
+	form["tt_forum"] = []string{"f-anim", "f-comp", ""}
+	w := forumPost(t, db, form)
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d, body: %s", w.Code, w.Body.String())
+	}
+	if location := w.Header().Get("Location"); !strings.Contains(location, "msg=forums_created") {
+		t.Fatalf("redirect = %q, want the success message", location)
+	}
+	if strings.Join(created, ",") != "Simulation" {
+		t.Fatalf("created forums = %v, want [Simulation]", created)
+	}
+	if model.GetSetting(db, forumAutoCreateCheckKey("p1")) != "" {
+		t.Fatal("needs-check mark left behind after the forum was created")
+	}
+	if forums := forumIDSByTaskType(t, db); forums["tt-anim"] != "f-anim" || forums["tt-comp"] != "f-comp" || forums["tt-sim"] != "new-Simulation" {
+		t.Fatalf("saved forums = %v", forums)
+	}
+}
+
+// A page rendered before the Task Type arrived carries no row for it, so the
+// press cannot fill it. That press must say so instead of reporting success.
+func TestForumAutoCreateReportsTaskTypeTheSubmittedPageDidNotCarry(t *testing.T) {
+	stubForumLookups(t, nil)
+	stubForumTaskTypeList(t, savedTaskTypesPlus("tt-sim", "Simulation")...)
+	db := newForumPageDB(t)
+	if w := forumPost(t, db, completeForumForm()); w.Code != http.StatusSeeOther {
+		t.Fatalf("seed save status = %d: %s", w.Code, w.Body.String())
+	}
+	stubNoExistingForums(t)
+	var created []string
+	stubForumCreate(t, &created)
+	model.SetSetting(db, forumAutoCreateCheckKey("p1"), "新タスクタイプのフォーラムがありません")
+
+	form := url.Values{"project": {"p1"}, "guild_id": {"g1"}, "action": {"create_forums"}}
+	form["tt_id"], form["tt_name"], form["tt_forum"] = []string{"tt-anim", "tt-comp"}, []string{"Animation", "Compositing"}, []string{"f-anim", "f-comp"}
+	w := forumPost(t, db, form)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400 instead of a success redirect: %s", w.Code, w.Body.String())
+	}
+	if len(created) != 0 {
+		t.Fatalf("created forums = %v, want none", created)
+	}
+	if !strings.Contains(w.Body.String(), "Simulation") {
+		t.Fatalf("the page does not name the Task Type without a forum: %s", w.Body.String())
+	}
+	if model.GetSetting(db, forumAutoCreateCheckKey("p1")) == "" {
+		t.Fatal("needs-check mark was cleared although a Task Type still has no forum")
+	}
+}
+
+// A form that carries only some rows must not drop the routes it did not carry.
+func TestForumAutoCreateKeepsSavedRoutesTheFormDidNotCarry(t *testing.T) {
+	stubForumLookups(t, nil)
+	stubForumTaskTypeList(t, savedTaskTypesPlus("tt-sim", "Simulation")...)
+	db := newForumPageDB(t)
+	if w := forumPost(t, db, completeForumForm()); w.Code != http.StatusSeeOther {
+		t.Fatalf("seed save status = %d: %s", w.Code, w.Body.String())
+	}
+	stubNoExistingForums(t)
+	var created []string
+	stubForumCreate(t, &created)
+
+	form := url.Values{"project": {"p1"}, "guild_id": {"g1"}, "action": {"create_forums"}}
+	form["tt_id"], form["tt_name"], form["tt_forum"] = []string{"tt-sim"}, []string{"Simulation"}, []string{""}
+	w := forumPost(t, db, form)
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d, body: %s", w.Code, w.Body.String())
+	}
+	if strings.Join(created, ",") != "Simulation" {
+		t.Fatalf("created forums = %v, want [Simulation]", created)
+	}
+	if forums := forumIDSByTaskType(t, db); forums["tt-anim"] != "f-anim" || forums["tt-comp"] != "f-comp" || forums["tt-sim"] != "new-Simulation" {
+		t.Fatalf("saved forums = %v", forums)
+	}
+}
+
+// The automatic first run and callers that post no form carry no rows at all;
+// they still get the missing routes from the Kitsu Task Type list, and the
+// Task Types that already have a forum keep it.
+func TestForumAutoCreateFillsMissingRoutesFromKitsuWhenTheFormCarriesNoRows(t *testing.T) {
+	stubForumLookups(t, nil)
+	stubForumTaskTypeList(t, savedTaskTypesPlus("tt-sim", "Simulation")...)
+	db := newForumPageDB(t)
+	if w := forumPost(t, db, completeForumForm()); w.Code != http.StatusSeeOther {
+		t.Fatalf("seed save status = %d: %s", w.Code, w.Body.String())
+	}
+	stubNoExistingForums(t)
+	var created []string
+	stubForumCreate(t, &created)
+
+	form := url.Values{"project": {"p1"}, "guild_id": {"g1"}, "action": {"create_forums"}}
+	w := forumPost(t, db, form)
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d, body: %s", w.Code, w.Body.String())
+	}
+	if strings.Join(created, ",") != "Simulation" {
+		t.Fatalf("created forums = %v, want only the missing [Simulation]", created)
+	}
+	if forums := forumIDSByTaskType(t, db); forums["tt-anim"] != "f-anim" || forums["tt-comp"] != "f-comp" || forums["tt-sim"] != "new-Simulation" {
+		t.Fatalf("saved forums = %v", forums)
+	}
+}

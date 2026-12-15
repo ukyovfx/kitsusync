@@ -220,7 +220,7 @@ func ForumSettingsHandler(db *gorm.DB, discordSettings func() (botToken, fallbac
 				return
 			}
 			if strings.TrimSpace(r.FormValue("action")) == "create_forums" {
-				submitted := withCarriedStatusRoles(db, parseForumSettingsForm(r, projectID))
+				submitted := withCarriedStatusRoles(db, parseForumCreateForm(r, projectID))
 				created, err := createForumsForTaskTypes(db, projectID, botToken, fallbackGuildID, submitted)
 				if err == nil {
 					http.Redirect(w, r, withLang("/bot/admin/forum?project="+url.QueryEscape(projectID), r)+"&msg=forums_created", http.StatusSeeOther)
@@ -294,25 +294,53 @@ func ForumSettingsHandler(db *gorm.DB, discordSettings func() (botToken, fallbac
 }
 
 // parseForumSettingsForm reads the page's parallel-array fields. It needs no
-// Kitsu or Discord lookup, so a save works while either is unreachable.
+// Kitsu or Discord lookup, so a save works while either is unreachable. Rows
+// whose forum select is still empty are dropped: a saved route always points
+// at a forum.
 func parseForumSettingsForm(r *http.Request, productionID string) model.ProductionForumSettings {
-	_ = r.ParseForm()
 	settings := model.ProductionForumSettings{Config: model.ProductionForumConfig{
 		ProductionID: productionID,
 		GuildID:      strings.TrimSpace(r.FormValue("guild_id")),
 	}}
-	ids, names, forums := r.Form["tt_id"], r.Form["tt_name"], r.Form["tt_forum"]
-	for i := range ids {
-		if i >= len(forums) || strings.TrimSpace(forums[i]) == "" {
+	for _, route := range parseForumTaskTypeRows(r, productionID) {
+		if strings.TrimSpace(route.ForumChannelID) == "" {
 			continue
-		}
-		route := model.ProductionForumRoute{TaskTypeID: strings.TrimSpace(ids[i]), ForumChannelID: strings.TrimSpace(forums[i])}
-		if i < len(names) {
-			route.TaskTypeName = strings.TrimSpace(names[i])
 		}
 		settings.Routes = append(settings.Routes, route)
 	}
 	return settings
+}
+
+// parseForumCreateForm is parseForumSettingsForm for the create action. It keeps
+// the rows whose forum select is still empty, because filling those rows is
+// what the action does.
+func parseForumCreateForm(r *http.Request, productionID string) model.ProductionForumSettings {
+	settings := parseForumSettingsForm(r, productionID)
+	settings.Routes = parseForumTaskTypeRows(r, productionID)
+	return settings
+}
+
+// parseForumTaskTypeRows reads every Task Type row the page rendered, in page
+// order, whether or not a forum was chosen for it.
+func parseForumTaskTypeRows(r *http.Request, productionID string) []model.ProductionForumRoute {
+	_ = r.ParseForm()
+	ids, names, forums := r.Form["tt_id"], r.Form["tt_name"], r.Form["tt_forum"]
+	routes := make([]model.ProductionForumRoute, 0, len(ids))
+	for i := range ids {
+		taskTypeID := strings.TrimSpace(ids[i])
+		if taskTypeID == "" {
+			continue
+		}
+		route := model.ProductionForumRoute{ProductionID: productionID, TaskTypeID: taskTypeID}
+		if i < len(names) {
+			route.TaskTypeName = strings.TrimSpace(names[i])
+		}
+		if i < len(forums) {
+			route.ForumChannelID = strings.TrimSpace(forums[i])
+		}
+		routes = append(routes, route)
+	}
+	return routes
 }
 
 // withCarriedStatusRoles loads the saved status -> role rows for the
