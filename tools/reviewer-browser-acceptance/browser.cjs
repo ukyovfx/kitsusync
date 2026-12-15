@@ -774,7 +774,11 @@ async function assertLoginFabricGoldStandard(page, locale, viewport) {
         if (await page.locator('form.section-stack input[name="st_id"], form.section-stack select[name="st_role"]').count()) throw new Error(`Forum settings still renders the moved status role rows in ${locale.lang}`);
         const forumTaskTypeRows = forumForm.locator('tbody tr').filter({ has: page.locator('select[name="tt_forum"]') });
         if (await forumTaskTypeRows.count() !== 5) throw new Error(`Forum settings Task Type rows are not the five Kitsu Task Types in ${locale.lang}`);
-        const forumRow = label => forumTaskTypeRows.filter({ has: page.locator('td', { hasText: new RegExp(`^${label}$`) }) });
+        if (await forumForm.locator('input[name="tt_create"]').count() !== 5) throw new Error(`Forum settings Task Type rows do not each carry their create checkbox in ${locale.lang}`);
+        // The label cell holds the row's create checkbox before the Task Type
+        // name, and a regex hasText sees the raw cell text, so it starts with
+        // the whitespace after the checkbox.
+        const forumRow = label => forumTaskTypeRows.filter({ has: page.locator('td', { hasText: new RegExp(`^\\s*${label}\\s*$`) }) });
         const compForumSelect = forumRow('Compositing').locator('select[name="tt_forum"]');
         if (await compForumSelect.inputValue() !== '66666666666666661') throw new Error(`Forum settings lost the saved Compositing forum in ${locale.lang}`);
         const forumOptions = await compForumSelect.locator('option').evaluateAll(nodes => nodes.map(node => node.value));
@@ -857,15 +861,21 @@ async function assertLoginFabricGoldStandard(page, locale, viewport) {
         await page.goto(forumSavedHref, { waitUntil: 'networkidle' });
         await page.screenshot({ path: path.join(output, `forum-settings-saved-${locale.lang}-${viewport.name}.png`), fullPage: true });
         await record(page, '/bot/admin/forum?project=reviewer-production&msg=saved', locale.lang, viewport.name, 'saved Task Type → forum and WFA destination', 'the Animation → storyboard assignment was refused because the storyboard forum lacks the standard trigger tags, then Animation → animation saved the derived tag mapping; the WFA status destination survived on the Bot settings page, where the status → role section now lives');
-        // Zero-touch setup: from an untouched forum setup, one press of the Bot
-        // auto-create button seeds one route per Kitsu Task Type, creates a
-        // forum with the role tags under the Production's Discord category and
-        // saves the template status roles.
+        // Zero-touch setup: from an untouched forum setup, ticking every Task
+        // Type row and pressing the Bot auto-create button once seeds one
+        // route per Kitsu Task Type, creates a forum with the role tags under
+        // the Production's Discord category and saves the template status
+        // roles.
         await fixture(page, 'forum-zero-touch');
         const zeroTouchURL = new URL(page.url());
         zeroTouchURL.searchParams.delete('msg');
         await page.goto(zeroTouchURL.href, { waitUntil: 'networkidle' });
         const zeroTouchNavigation = page.waitForURL(url => url.pathname === '/bot/admin/forum' && url.searchParams.get('msg') === 'forums_created', { waitUntil: 'load', timeout: 15000 });
+        // The create button acts on the ticked rows only, so the untouched
+        // setup ticks the Task Types whose forums the press should create.
+        const zeroTouchBoxes = page.locator('form.section-stack input[name="tt_create"]');
+        if (await zeroTouchBoxes.count() !== 5) throw new Error(`the untouched forum setup does not list a create checkbox per Task Type in ${locale.lang}: ${await zeroTouchBoxes.count()}`);
+        for (const box of await zeroTouchBoxes.all()) await box.check();
         await page.locator('form.section-stack').locator('button[name="action"][value="create_forums"]').click({ noWaitAfter: true });
         try {
           await zeroTouchNavigation;
@@ -888,7 +898,7 @@ async function assertLoginFabricGoldStandard(page, locale, viewport) {
           if (await page.locator(`[data-role-box="${role}"] [data-role-chip="${statusID}"]`).count() !== 1) throw new Error(`Bot settings did not pre-fill the ${statusID} template role in ${locale.lang}`);
           if (await page.locator(`[data-role-box="${role}"] select[data-role-add-select]`).count() !== 1 || await page.locator(`[data-role-box="${role}"] button[data-role-add]`).count() !== 1) throw new Error(`Bot settings missing box-side add control for ${role} in ${locale.lang}`);
         }
-        await record(page, '/bot/admin/forum?project=reviewer-production&msg=forums_created', locale.lang, viewport.name, 'zero-touch forum setup', 'one press of the Bot auto-create button created a forum with tags per Task Type, applied the template status roles (verified on the Bot settings page) and saved');
+        await record(page, '/bot/admin/forum?project=reviewer-production&msg=forums_created', locale.lang, viewport.name, 'zero-touch forum setup', 'one press of the Bot auto-create button, with every Task Type row ticked, created a forum with tags per Task Type, applied the template status roles (verified on the Bot settings page) and saved');
         // Put the seeded routing back for the Notifications checks that follow.
         await fixture(page, 'restore-routing');
 
