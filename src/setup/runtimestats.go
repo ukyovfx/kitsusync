@@ -41,6 +41,9 @@ type RuntimeStats struct {
 	webhookLastSend map[string]time.Time
 	apiObservations map[string][]APIObservation
 	productionPolls map[string]*ProductionPollStat
+	// unroutedTypeAlerts bounds the retries of the unrouted Task Type ops
+	// alerts, keyed by the persistent settings marker.
+	unroutedTypeAlerts map[string]*unroutedTaskTypeAlertState
 }
 
 // Stats is the singleton runtime stats instance used by main.go and the health handler.
@@ -104,6 +107,71 @@ type ProductionPollStat struct {
 // re-armed within one episode, so a dead destination is not retried (and
 // warned about) on every poll indefinitely.
 const MaxOpsAlertRetries = 10
+
+// unroutedTaskTypeAlertState is the in-memory delivery state of the one-shot
+// alert for one unrouted Task Type. The persistent "already told" marker lives
+// in the settings table and defines the episode; this only bounds retries and
+// keeps a missing destination from being warned about on every poll.
+type unroutedTaskTypeAlertState struct {
+	deliveryFailures    int
+	noDestinationWarned bool
+}
+
+// unroutedTaskTypeAlert locks the map for key, creating its state on first use.
+func (s *RuntimeStats) unroutedTaskTypeAlert(key string) *unroutedTaskTypeAlertState {
+	if s.unroutedTypeAlerts == nil {
+		s.unroutedTypeAlerts = make(map[string]*unroutedTaskTypeAlertState)
+	}
+	state, ok := s.unroutedTypeAlerts[key]
+	if !ok {
+		state = &unroutedTaskTypeAlertState{}
+		s.unroutedTypeAlerts[key] = state
+	}
+	return state
+}
+
+// AllowUnroutedTaskTypeAttempt reports whether the unrouted Task Type alert may
+// be sent again. It stops after MaxOpsAlertRetries failed deliveries, like the
+// stall and fetch-failure alerts give up on a dead destination.
+func (s *RuntimeStats) AllowUnroutedTaskTypeAttempt(key string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.unroutedTaskTypeAlert(key).deliveryFailures < MaxOpsAlertRetries
+}
+
+// RecordUnroutedTaskTypeDeliveryFailure counts one failed delivery, so the
+// retry on the next poll stays bounded.
+func (s *RuntimeStats) RecordUnroutedTaskTypeDeliveryFailure(key string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.unroutedTaskTypeAlert(key).deliveryFailures++
+}
+
+// ClearUnroutedTaskTypeDeliveryFailures resets the failure count after a
+// delivery was accepted, so a later episode (the route is removed again) starts
+// with the full retry budget.
+func (s *RuntimeStats) ClearUnroutedTaskTypeDeliveryFailures(key string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	state := s.unroutedTaskTypeAlert(key)
+	state.deliveryFailures = 0
+	state.noDestinationWarned = false
+}
+
+// TakeUnroutedTaskTypeNoDestinationWarning reports, once per Task Type, whether
+// the missing-destination warning should be logged. There is nothing to retry
+// without a destination, so the warning is not repeated every poll — the same
+// rule the stall and fetch-failure alerts follow.
+func (s *RuntimeStats) TakeUnroutedTaskTypeNoDestinationWarning(key string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	state := s.unroutedTaskTypeAlert(key)
+	if state.noDestinationWarned {
+		return false
+	}
+	state.noDestinationWarned = true
+	return true
+}
 
 // RecordProductionPoll updates per-production polling visibility after one
 // successful poll cycle. A zero count advances the consecutive-zero streak;

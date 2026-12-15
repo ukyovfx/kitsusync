@@ -71,6 +71,35 @@ func TestForumDigestResolvesReviewersPerTaskType(t *testing.T) {
 	}
 }
 
+// The digest follows the WFA tiers: a lookup that succeeds with no reviewers
+// does not fall back to the project-wide explicit user list (which belongs to
+// other Task Types); it goes to the Guild administrators, as the WFA post does.
+func TestForumDigestEmptyResolutionDoesNotUseProjectWideExplicitTargets(t *testing.T) {
+	db := forumDigestDB(t)
+	defer closeForumDigestDB(t, db)
+	settings, ok, err := model.LoadProductionForumSettings(db, "p1")
+	if err != nil || !ok {
+		t.Fatalf("settings: ok=%v err=%v", ok, err)
+	}
+	original := forumDigestReviewerResolver
+	t.Cleanup(func() { forumDigestReviewerResolver = original })
+	forumDigestReviewerResolver = func(*gorm.DB, string, string, string, string, string) ([]model.ProjectReviewerTarget, error) {
+		return nil, nil
+	}
+	now := time.Date(2026, 11, 16, 9, 0, 0, 0, jst)
+	seedForumDigestTask(t, db, "task-comp", "s-wfa", now.AddDate(0, 0, -1))
+	project := model.ListProjects(db)[0]
+	recipients, err := forumDigestRecipients(db, project, settings, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, recipient := range recipients {
+		if recipient.DiscordID == "111111111111111111" && len(recipient.Waiting) != 0 {
+			t.Fatalf("project-wide explicit user received WFA item after empty resolution: %#v", recipient.Waiting)
+		}
+	}
+}
+
 // N1: morning digest WFA section excludes the task's own assignees.
 func TestForumDigestWFAExcludesTaskAssignees(t *testing.T) {
 	db := forumDigestDB(t)

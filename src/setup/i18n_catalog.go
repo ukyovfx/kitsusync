@@ -453,6 +453,13 @@ func trf(lang, key string, args ...any) string {
 	return fmt.Sprintf(tr(lang, key), args...)
 }
 
+// OpsAlertText returns the text of an operations-alert key for a stored
+// language code. It reads the same ja/en catalog and embedded packs as the UI,
+// so an ops alert reaches every selectable language; ja is the fallback.
+func OpsAlertText(lang, key string) string {
+	return tr(lang, key)
+}
+
 func init() {
 	uiText["ja"]["admin.actions"] = "操作"
 	uiText["en"]["admin.actions"] = "Actions"
@@ -1970,6 +1977,12 @@ func init() {
 	uiText["en"]["system.recent_records_failures"] = "%d recent records, %d failures."
 	uiText["ja"]["system.list_separator"] = "、"
 	uiText["en"]["system.list_separator"] = ", "
+	uiText["ja"]["system.unrouted_task_types_warning"] = "フォーラム未割当のタスクタイプが %d 件あります（%s）。ルートを設定するまで通知されません。"
+	uiText["en"]["system.unrouted_task_types_warning"] = "%d task type(s) have no forum route (%s) and will not notify until routed."
+	uiText["ja"]["system.handoff_route_missing_warning"] = "ハンドオフ経路が未設定のタスクタイプが %d 件あります（%s）。完了しても次の工程へ通知されません。"
+	uiText["en"]["system.handoff_route_missing_warning"] = "%d task type(s) have no handoff route (%s); completing them notifies no one."
+	uiText["ja"]["system.discord_unlinked_members_warning"] = "Discord未連携のメンバーが %d 人います。ユーザー紐づけとサーバー参加を確認してください。"
+	uiText["en"]["system.discord_unlinked_members_warning"] = "%d team member(s) are not linked to a Discord member; check user linking and server membership."
 	uiText["ja"]["system.the_discord_button_receiver_is_not"] = "Discord ボタンの受け口が未設定です"
 	uiText["en"]["system.the_discord_button_receiver_is_not"] = "The Discord button receiver is not configured"
 	uiText["ja"]["system.ops_alert_destination_not_set"] = "運用アラート送信先が未設定です"
@@ -2142,4 +2155,11 @@ func init() {
 	uiText["en"]["health.digest_undelivered_hint"] = "Digest deliveries cancelled after passing the 12:00 JST catch-up deadline."
 	uiText["ja"]["health.digest_undelivered_count"] = "%d件の宛先へ未送信"
 	uiText["en"]["health.digest_undelivered_count"] = "%d recipient(s) unsent"
+	// Operations alerts are sent to the ops destination, not into a forum, so
+	// they live under their own keys instead of the notifications.* namespace
+	// that carries Discord card content.
+	uiText["ja"]["ops_alert.unrouted_task_type_title"] = "KitsuSync: フォーラム未設定のタスクタイプがあります"
+	uiText["en"]["ops_alert.unrouted_task_type_title"] = "KitsuSync: a Task Type has no forum yet"
+	uiText["ja"]["ops_alert.unrouted_task_type_body"] = "Production「%s」のタスクタイプ「%s」に実タスクがありますが、フォーラムとして追加されていません。このままではこのタイプの通知が送られません。管理画面のフォーラム設定でフォーラムを作成し、このタイプに割り当ててください。どうしますか。"
+	uiText["en"]["ops_alert.unrouted_task_type_body"] = "Production \"%s\" has real tasks in Task Type \"%s\", but that Task Type is not added as a forum yet, so its notifications are dropped. Create the forum in the admin forum settings and assign this Task Type. How would you like to handle this?"
 }

@@ -73,7 +73,7 @@ func installReviewerResolutionReaders(t *testing.T, resolution kitsu.ProjectTask
 	})
 }
 
-func TestResolveForumWFAReviewerTargetsUnionsCurrentAutomaticAndOverrides(t *testing.T) {
+func TestResolveForumWFAReviewerTargetsExplicitReplacesSupervisors(t *testing.T) {
 	db, project := reviewerResolutionTestDB(t)
 	seedReviewerForumRoute(t, db, project, "task-1")
 	team := []kitsu.Person{
@@ -121,7 +121,6 @@ func TestResolveForumWFAReviewerTargetsUnionsCurrentAutomaticAndOverrides(t *tes
 	}
 	want := []model.ProjectReviewerTarget{
 		{ProjectID: project.ID, TaskTypeID: "task-1", TargetKind: model.ReviewerTargetRole, DiscordID: "123456789012345604"},
-		{ProjectID: project.ID, TaskTypeID: "task-1", TargetKind: model.ReviewerTargetUser, DiscordID: "123456789012345601"},
 		{ProjectID: project.ID, TaskTypeID: "task-1", TargetKind: model.ReviewerTargetUser, DiscordID: "123456789012345602"},
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -189,7 +188,7 @@ func TestResolveForumWFAReviewerTargetsRequiresGlobalLinkAndCurrentGuildMembersh
 	}
 }
 
-func TestDepartmentlessTaskTypeIncludesPositionSupervisorAndExplicitTargets(t *testing.T) {
+func TestDepartmentlessTaskTypeExplicitTargetsWinOverPositionSupervisor(t *testing.T) {
 	db, project := reviewerResolutionTestDB(t)
 	seedReviewerForumRoute(t, db, project, "task-1")
 	if err := db.Create(&model.UserMap{KitsuID: "person-pos", KitsuName: "Pos Supervisor", DiscordID: "123456789012345601"}).Error; err != nil {
@@ -220,10 +219,65 @@ func TestDepartmentlessTaskTypeIncludesPositionSupervisorAndExplicitTargets(t *t
 	}
 	want := []model.ProjectReviewerTarget{
 		{ProjectID: project.ID, TaskTypeID: "task-1", TargetKind: model.ReviewerTargetRole, DiscordID: "123456789012345604"},
-		{ProjectID: project.ID, TaskTypeID: "task-1", TargetKind: model.ReviewerTargetUser, DiscordID: "123456789012345601"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("Departmentless Task Type targets=%+v want %+v", got, want)
+	}
+}
+
+func supervisorFallbackFixture(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	if err := db.Create(&model.UserMap{KitsuID: "person-sup", KitsuName: "Sup", DiscordID: "123456789012345601"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	resolution := kitsu.ProjectTaskTypeSupervisorResolution{
+		Team:        []kitsu.Person{{ID: "person-sup", Active: true, Role: "manager", Position: "Supervisor", FirstName: "Sup"}},
+		Supervisors: []kitsu.Person{{ID: "person-sup"}},
+	}
+	members := []DiscordGuildMember{reviewerTestGuildMember("123456789012345601", "", "", "")}
+	installReviewerResolutionReaders(t, resolution, nil, members, nil, []DiscordGuildRole{{ID: "123456789012345604", Name: "Reviewers", Mentionable: true}}, nil)
+}
+
+func TestResolveForumWFAReviewerTargetsFallsBackToSupervisorsWithoutExplicit(t *testing.T) {
+	db, project := reviewerResolutionTestDB(t)
+	seedReviewerForumRoute(t, db, project, "task-1")
+	supervisorFallbackFixture(t, db)
+	got, err := ResolveForumWFAReviewerTargets(db, "https://kitsu.example.test", "kitsu-token", "discord-token", project.KitsuProjectID, "task-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []model.ProjectReviewerTarget{
+		{ProjectID: project.ID, TaskTypeID: "task-1", TargetKind: model.ReviewerTargetUser, DiscordID: "123456789012345601"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("targets=%+v want=%+v", got, want)
+	}
+}
+
+func TestResolveForumWFAReviewerTargetsFallsBackToSupervisorsWhenAllExplicitInvalid(t *testing.T) {
+	db, project := reviewerResolutionTestDB(t)
+	seedReviewerForumRoute(t, db, project, "task-1")
+	supervisorFallbackFixture(t, db)
+	// A user who is not in the Guild/team, a role the Bot cannot use, and the
+	// Guild's @everyone role are all invalid.
+	for _, target := range []model.ProjectReviewerTarget{
+		{ProjectID: project.ID, TaskTypeID: "task-1", TargetKind: model.ReviewerTargetUser, DiscordID: "123456789012345699"},
+		{ProjectID: project.ID, TaskTypeID: "task-1", TargetKind: model.ReviewerTargetRole, DiscordID: "123456789012345698"},
+		{ProjectID: project.ID, TaskTypeID: "task-1", TargetKind: model.ReviewerTargetRole, DiscordID: project.DiscordGuildID},
+	} {
+		if err := db.Create(&target).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := ResolveForumWFAReviewerTargets(db, "https://kitsu.example.test", "kitsu-token", "discord-token", project.KitsuProjectID, "task-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []model.ProjectReviewerTarget{
+		{ProjectID: project.ID, TaskTypeID: "task-1", TargetKind: model.ReviewerTargetUser, DiscordID: "123456789012345601"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("targets=%+v want=%+v", got, want)
 	}
 }
 

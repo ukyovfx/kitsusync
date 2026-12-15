@@ -569,6 +569,11 @@ func runForumPoll(data []kitsu.MessagePayload, taskStatuses []kitsu.TaskStatus, 
 		slog.Error("Forum poll failed", "error_class", "forum_poll_failed", "err", err)
 		return
 	}
+	// A Task Type with tasks but no forum route is dropped in silence. Tell the
+	// owner once per Task Type that it is not added as a forum.
+	for _, sighting := range result.UnroutedTaskTypes {
+		notifyUnroutedTaskType(conf, db, sighting)
+	}
 	// Handoffs fire from the status transitions the planner just wrote
 	// (ruling H): entering a done-nature status tells the wired downstream
 	// tasks. Publishes themselves no longer notify anyone.
@@ -1126,10 +1131,7 @@ func sendOpsAlert(conf config.Config, db *gorm.DB, project model.Project, buildP
 			spec.extraKey, spec.extraVal)
 		return false
 	}
-	lang := "ja"
-	if project.Language == "en" {
-		lang = "en"
-	}
+	lang := discord.NotificationLanguage(project.Language)
 	payload := buildPayload(lang)
 	delivered := false
 	if opsChannelID != "" {
@@ -1262,6 +1264,59 @@ func notifyProductionMissing(conf config.Config, db *gorm.DB, project model.Proj
 		extraKey:       "source",
 		extraVal:       "kitsu_poll",
 	})
+}
+
+// notifyUnroutedTaskType tells the operations destination — once per Task Type
+// — that a Task Type with real tasks has no forum route, asks the owner what to
+// do, and points at the admin forum settings where the forum can be created.
+// The persistent marker is written only after a destination accepted the
+// message, so a failed delivery is retried on the next poll, while
+// SaveProductionForumSettings clears the marker once the Task Type is routed.
+func notifyUnroutedTaskType(conf config.Config, db *gorm.DB, sighting forum.UnroutedTaskType) {
+	key := model.UnroutedTaskTypeAlertKey(sighting.ProductionID, sighting.TaskTypeID)
+	if strings.TrimSpace(model.GetSetting(db, key)) != "" {
+		return
+	}
+	project := model.Project{KitsuProjectID: sighting.ProductionID, Name: sighting.ProductionName}
+	if registered := model.FindProjectByKitsuID(db, sighting.ProductionID); registered != nil {
+		project = *registered
+	}
+	destinationSet := opsAlertDestinationConfigured(conf, db)
+	if destinationSet {
+		// A destination that kept refusing is given up, like a dead one for the
+		// other one-shot ops alerts.
+		if !setup.Stats.AllowUnroutedTaskTypeAttempt(key) {
+			return
+		}
+	} else if !setup.Stats.TakeUnroutedTaskTypeNoDestinationWarning(key) {
+		// Nothing to send to and nothing to retry: warn once per Task Type
+		// instead of once per poll, exactly like the stall alert.
+		return
+	}
+	delivered := sendOpsAlert(conf, db, project, func(lang string) discord.Payload {
+		title := setup.OpsAlertText(lang, "ops_alert.unrouted_task_type_title")
+		body := fmt.Sprintf(setup.OpsAlertText(lang, "ops_alert.unrouted_task_type_body"), project.Name, sighting.TaskTypeName)
+		return discord.Payload{Content: "**" + title + "**\n" + body}
+	}, opsAlertSpec{
+		noDestErrClass: "forum_unrouted_task_type_no_ops_channel",
+		noDestMsg:      "A Task Type has tasks but no forum route, and no operations destination is configured",
+		failErrClass:   "forum_unrouted_task_type_notify_failed",
+		failMsg:        "Unrouted Task Type notice could not be delivered to the operations destination",
+		okErrClass:     "forum_unrouted_task_type_detected",
+		okMsg:          "A Task Type has tasks but no forum route",
+		extraKey:       "taskTypeName",
+		extraVal:       sighting.TaskTypeName,
+	})
+	if delivered {
+		model.SetSetting(db, key, time.Now().UTC().Format(time.RFC3339))
+		setup.Stats.ClearUnroutedTaskTypeDeliveryFailures(key)
+		return
+	}
+	// The send failed: no marker is written, so the next poll retries it while
+	// the failure count keeps the retries bounded.
+	if destinationSet {
+		setup.Stats.RecordUnroutedTaskTypeDeliveryFailure(key)
+	}
 }
 
 // productionMissingRetryInterval bounds how often a failed missing-production

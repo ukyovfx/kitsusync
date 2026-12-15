@@ -270,12 +270,21 @@ func forumDigestRecipients(db *gorm.DB, project model.Project, settings model.Pr
 		if connection, connectionErr := setup.ResolveKitsuConnection(context.Background(), hostname, model.GetSetting(db, setup.KitsuAPIBaseURLSettingKey)); connectionErr == nil {
 			baseURL = connection.ResolvedAPIBaseURL
 		}
-		resolved, err := forumDigestReviewerResolver(db, baseURL, setup.StoredRuntimeKitsuToken(db), setup.RuntimeDiscordBotToken(db), project.KitsuProjectID, taskTypeID)
-		if err == nil && len(resolved) > 0 {
+		botToken := setup.RuntimeDiscordBotToken(db)
+		resolved, err := forumDigestReviewerResolver(db, baseURL, setup.StoredRuntimeKitsuToken(db), botToken, project.KitsuProjectID, taskTypeID)
+		if err == nil {
+			// Same three tiers as the WFA post: resolved reviewers, else (nothing
+			// resolved) the Guild administrators. The project-wide explicit
+			// list above is only the fallback for a failed lookup.
 			ids = nil
 			for _, target := range resolved {
 				if target.TargetKind == model.ReviewerTargetUser && target.DiscordID != "" {
 					ids = append(ids, target.DiscordID)
+				}
+			}
+			if len(resolved) == 0 {
+				if admins, adminErr := forumAdminDiscordIDs(db, botToken, project.KitsuProjectID); adminErr == nil {
+					ids = admins
 				}
 			}
 		}
