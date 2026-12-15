@@ -1958,6 +1958,159 @@ func renderSystemStatusRuntimeConfig(lang string) string {
 		`</div>`
 }
 
+// unroutedTaskTypeNames lists the Task Types that exist in Kitsu but have no
+// forum route in a Production that already routes at least one Task Type. The
+// Kitsu list is the same cached read the forum settings page renders, so a
+// Task Type that has no tasks yet is still visible. A Production with no route
+// at all is already reported as incomplete and is not repeated here.
+//
+// A route row counts as routed whether or not its forum is filled, which is
+// the rule the poller uses, so the banner never names a Task Type the poller
+// already notifies. Each Production is counted on its own: the same Task Type
+// name in two Productions is two routings to set, and it is named with its
+// Production when the name alone would be ambiguous.
+func unroutedTaskTypeNames(db *gorm.DB) []string {
+	type unroutedType struct {
+		production string
+		name       string
+	}
+	var found []unroutedType
+	seen := map[string]struct{}{}
+	for _, project := range model.ListProjects(db) {
+		productionID := strings.TrimSpace(project.KitsuProjectID)
+		if project.ValidationOnly || project.ReadOnlyPreview || productionID == "" {
+			continue
+		}
+		settings, ok, err := model.LoadProductionForumSettings(db, productionID)
+		if err != nil || !ok || len(settings.Routes) == 0 {
+			continue
+		}
+		routed := map[string]struct{}{}
+		for _, route := range settings.Routes {
+			routed[strings.TrimSpace(route.TaskTypeID)] = struct{}{}
+		}
+		for _, taskType := range forumTaskTypeLister(db, productionID) {
+			name := strings.TrimSpace(taskType.Name)
+			if name == "" {
+				continue
+			}
+			taskTypeID := strings.TrimSpace(taskType.ID)
+			if _, ok := routed[taskTypeID]; ok {
+				continue
+			}
+			key := productionID + "\x00" + taskTypeID
+			if _, dup := seen[key]; dup {
+				continue
+			}
+			seen[key] = struct{}{}
+			found = append(found, unroutedType{production: strings.TrimSpace(project.Name), name: name})
+		}
+	}
+	sameName := map[string]int{}
+	for _, entry := range found {
+		sameName[entry.name]++
+	}
+	names := make([]string, 0, len(found))
+	for _, entry := range found {
+		name := entry.name
+		if entry.production != "" && sameName[entry.name] > 1 {
+			name += " (" + entry.production + ")"
+		}
+		names = append(names, name)
+	}
+	return names
+}
+
+// unsetHandoffTaskTypeNames lists the Task Types that have no handoff wiring
+// for a connected Production: neither a Production override nor a
+// studio-common route exists, which is the state the handoff watcher records
+// as no_route. A route stored as "none" is a deliberate choice and counts as
+// configured.
+func unsetHandoffTaskTypeNames(db *gorm.DB) []string {
+	studio := map[string]struct{}{}
+	if routes, err := model.LoadStudioTaskRoutes(db); err == nil {
+		for _, route := range routes {
+			studio[strings.TrimSpace(route.FromTaskTypeID)] = struct{}{}
+		}
+	}
+	var names []string
+	seen := map[string]struct{}{}
+	for _, project := range model.ListProjects(db) {
+		productionID := strings.TrimSpace(project.KitsuProjectID)
+		if project.ValidationOnly || project.ReadOnlyPreview || productionID == "" {
+			continue
+		}
+		overrides := map[string]struct{}{}
+		if routes, err := model.LoadProductionTaskRoutes(db, productionID); err == nil {
+			for _, route := range routes {
+				overrides[strings.TrimSpace(route.FromTaskTypeID)] = struct{}{}
+			}
+		}
+		for _, taskType := range handoffTaskTypeLister(db, productionID) {
+			id := strings.TrimSpace(taskType.ID)
+			name := strings.TrimSpace(taskType.Name)
+			if id == "" || name == "" {
+				continue
+			}
+			if _, ok := overrides[id]; ok {
+				continue
+			}
+			if _, ok := studio[id]; ok {
+				continue
+			}
+			if _, dup := seen[name]; dup {
+				continue
+			}
+			seen[name] = struct{}{}
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// unlinkedDiscordMemberCount counts Production team members whose Discord
+// notification target does not resolve with the live rule the notification
+// pages apply (currentProductionLinkedHumanDiscordIDs): no Kitsu User Linking
+// row, a Discord identity that is unavailable, or a Discord user who is not a
+// member of the Production's server. known is false when the count cannot be
+// measured for every Production, so an unknown state is never shown as 0.
+func unlinkedDiscordMemberCount(db *gorm.DB) (count int, known bool) {
+	botToken := storedRuntimeDiscordBotToken(db)
+	if strings.TrimSpace(botToken) == "" {
+		return 0, false
+	}
+	users := model.ListUserMap(db)
+	unlinked := map[string]struct{}{}
+	for _, project := range model.ListProjects(db) {
+		guildID := strings.TrimSpace(project.DiscordGuildID)
+		productionID := strings.TrimSpace(project.KitsuProjectID)
+		if project.ValidationOnly || project.ReadOnlyPreview || productionID == "" || !isDiscordSnowflake(guildID) {
+			continue
+		}
+		team, err := reviewerProductionTeamReader(db, productionID)
+		if err != nil {
+			return 0, false
+		}
+		members, status, err := cachedGuildMembers(guildID, botToken)
+		if err != nil || status != guildDirectoryReady {
+			return 0, false
+		}
+		linked := currentProductionLinkedHumanDiscordIDs(team, users, members)
+		for _, person := range team {
+			if !person.Active || person.Archived || person.IsBot || strings.TrimSpace(person.ID) == "" || strings.TrimSpace(person.FullName) == "" {
+				continue
+			}
+			if user := globalUserForKitsuPerson(users, person); user != nil {
+				if _, ok := linked[strings.TrimSpace(user.DiscordID)]; ok {
+					continue
+				}
+			}
+			unlinked[strings.TrimSpace(person.ID)] = struct{}{}
+		}
+	}
+	return len(unlinked), true
+}
+
 // currentProblemCard summarizes the first non-OK pipeline row and any
 // missing button-receiver configuration as one compact card at the top of
 // the system status page. When every check is OK it renders nothing.
@@ -2023,6 +2176,21 @@ func currentProblemCard(lang string, r *http.Request, db *gorm.DB, items []pipel
 		detail := trf(lang, "system.ambiguous_statuses_warning", len(ambiguous), strings.Join(names, tr(lang, "system.list_separator")))
 		statusURL := withLang("/bot/admin/bot/statuses", r)
 		rows.WriteString(`<div class="current-problem-row"><span class="dot" aria-hidden="true"></span><div class="body">` + esc(detail) + `</div><a class="linkbtn" href="` + esc(statusURL) + `">` + esc(tr(lang, "common.task_statuses")) + `</a></div>`)
+	}
+	if names := unroutedTaskTypeNames(db); len(names) > 0 {
+		detail := trf(lang, "system.unrouted_task_types_warning", len(names), strings.Join(names, tr(lang, "system.list_separator")))
+		projectsURL := withLang("/bot/admin/projects", r)
+		rows.WriteString(`<div class="current-problem-row"><span class="dot" aria-hidden="true"></span><div class="body">` + esc(detail) + `</div><a class="linkbtn" href="` + esc(projectsURL) + `">` + esc(tr(lang, "ia.review_productions")) + `</a></div>`)
+	}
+	if names := unsetHandoffTaskTypeNames(db); len(names) > 0 {
+		detail := trf(lang, "system.handoff_route_missing_warning", len(names), strings.Join(names, tr(lang, "system.list_separator")))
+		connectionsURL := withLang("/bot/admin/bot", r)
+		rows.WriteString(`<div class="current-problem-row"><span class="dot" aria-hidden="true"></span><div class="body">` + esc(detail) + `</div><a class="linkbtn" href="` + esc(connectionsURL) + `">` + esc(tr(lang, "common.connection_settings")) + `</a></div>`)
+	}
+	if count, known := unlinkedDiscordMemberCount(db); known && count > 0 {
+		detail := trf(lang, "system.discord_unlinked_members_warning", count)
+		usersURL := withLang("/bot/admin/users", r)
+		rows.WriteString(`<div class="current-problem-row"><span class="dot" aria-hidden="true"></span><div class="body">` + esc(detail) + `</div><a class="linkbtn" href="` + esc(usersURL) + `">` + esc(tr(lang, "ia.user_mapping")) + `</a></div>`)
 	}
 	if noRecipCount, err := model.CountNoRecipientDecisions(db, time.Now().UTC().Add(-24*time.Hour)); err == nil && noRecipCount > 0 {
 		detail := trf(lang, "system.no_recipient_drops_warning", noRecipCount)

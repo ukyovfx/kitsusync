@@ -48,6 +48,26 @@ func TestPayloadDisablesImplicitMentions(t *testing.T) {
 	}
 }
 
+// Text that must never ping states the suppression on the wire: Discord parses
+// the content with its default allowances when allowed_mentions is absent, and
+// an empty object is not the documented "parse nothing" form.
+func TestNoMentionsSerializesExplicitEmptyParse(t *testing.T) {
+	payload := Payload{
+		Content:         "**KitsuSync: a Task Type has no forum yet**\\nProduction「P」のタスクタイプ「@everyone @here <@&123456789012345678>」",
+		AllowedMentions: NoMentions(),
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(body), `"allowed_mentions":{"parse":[]}`) {
+		t.Fatalf("payload does not suppress mentions on the wire: %s", body)
+	}
+	if strings.Contains(string(body), `"users"`) || strings.Contains(string(body), `"roles"`) {
+		t.Fatalf("payload allows a user or role mention: %s", body)
+	}
+}
+
 func TestSanitizeDiscordTextRemovesRawMarkupAndBroadcastMentions(t *testing.T) {
 	got := sanitizeDiscordText("<b>@everyone</b> @here")
 	if strings.Contains(got, "<") || strings.Contains(got, ">") || strings.Contains(got, "@everyone") || strings.Contains(got, "@here") {

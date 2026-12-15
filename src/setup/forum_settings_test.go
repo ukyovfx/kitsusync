@@ -154,6 +154,40 @@ func TestForumSettingsPageFetchesStatusesOnce(t *testing.T) {
 	}
 }
 
+// Routing a Task Type closes its alert episode. The persistent marker is what
+// defines the episode, so the in-memory retry count has to be dropped with it:
+// otherwise a notice given up after MaxOpsAlertRetries failed deliveries would
+// stay given up when the route is removed again.
+func TestForumSettingsSaveResetsTheGivenUpUnroutedAlert(t *testing.T) {
+	stubForumLookups(t, nil)
+	db := newForumPageDB(t)
+	oldStats := Stats
+	Stats = &RuntimeStats{}
+	t.Cleanup(func() { Stats = oldStats })
+
+	key := model.UnroutedTaskTypeAlertKey("p1", "tt-anim")
+	for i := 0; i < MaxOpsAlertRetries; i++ {
+		Stats.RecordUnroutedTaskTypeDeliveryFailure(key)
+	}
+	if Stats.AllowUnroutedTaskTypeAttempt(key) {
+		t.Fatal("the alert may still be attempted: the test needs a given-up one")
+	}
+	if err := model.SetSettingWithError(db, key, time.Now().UTC().Format(time.RFC3339)); err != nil {
+		t.Fatalf("record the marker: %v", err)
+	}
+
+	w := forumPost(t, db, completeForumForm())
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d, body: %s", w.Code, w.Body.String())
+	}
+	if value := model.GetSetting(db, key); value != "" {
+		t.Fatalf("routing tt-anim kept its marker %q", value)
+	}
+	if !Stats.AllowUnroutedTaskTypeAttempt(key) {
+		t.Fatal("the save kept the given-up state, so the notice is never sent again after the route is removed")
+	}
+}
+
 func TestForumSettingsSaveStoresSettingsAndSwitchesMode(t *testing.T) {
 	stubForumLookups(t, nil)
 	db := newForumPageDB(t)
@@ -497,6 +531,10 @@ func TestForumSettingsSavesWithoutAnyKitsuOrDiscordLookup(t *testing.T) {
 	body := w.Body.String()
 	if w.Code != http.StatusOK || !strings.Contains(body, `name="tt_id" value="tt-anim"`) {
 		t.Fatalf("saved rows must render with every lookup down (status %d)", w.Code)
+	}
+	// Each row carries its own create box, so a press names one row.
+	if !strings.Contains(body, `name="tt_create" value="tt-anim"`) {
+		t.Fatal("a saved row renders without its per-row create box")
 	}
 	loaded, _, _ := model.LoadProductionForumSettings(db, "p1")
 	if len(loaded.Routes) != 2 || len(loaded.StatusRoles) != 4 || len(loaded.Tags) != 8 {

@@ -220,7 +220,17 @@ func ForumSettingsHandler(db *gorm.DB, discordSettings func() (botToken, fallbac
 				return
 			}
 			if strings.TrimSpace(r.FormValue("action")) == "create_forums" {
-				submitted := withCarriedStatusRoles(db, parseForumSettingsForm(r, projectID))
+				submitted := withCarriedStatusRoles(db, parseForumCreateForm(r, projectID))
+				if formCarriedTaskTypeRows(r) && len(submitted.Routes) == 0 {
+					// The page listed Task Type rows and none was ticked: report
+					// that instead of falling back to the Kitsu list, which would
+					// create a forum for every Task Type, the unrouted ones
+					// included.
+					err := fmt.Errorf("%w: %s", errForumCreateAction, tr(lang, "forum.tick_the_task_types"))
+					w.WriteHeader(http.StatusBadRequest)
+					fmt.Fprint(w, renderForumSettingsPage(db, r, lang, *project, botToken, fallbackGuildID, &submitted, err))
+					return
+				}
 				created, err := createForumsForTaskTypes(db, projectID, botToken, fallbackGuildID, submitted)
 				if err == nil {
 					http.Redirect(w, r, withLang("/bot/admin/forum?project="+url.QueryEscape(projectID), r)+"&msg=forums_created", http.StatusSeeOther)
@@ -282,6 +292,7 @@ func ForumSettingsHandler(db *gorm.DB, discordSettings func() (botToken, fallbac
 				fmt.Fprint(w, renderForumSettingsPage(db, r, lang, *project, botToken, fallbackGuildID, &settings, err))
 				return
 			}
+			resetUnroutedTaskTypeAlertRetries(projectID, settings.Routes)
 			if strings.TrimSpace(settings.Config.GuildID) == "" {
 				settings.Config.GuildID = guildID
 			}
@@ -293,26 +304,94 @@ func ForumSettingsHandler(db *gorm.DB, discordSettings func() (botToken, fallbac
 	}
 }
 
+// resetUnroutedTaskTypeAlertRetries drops the in-memory retry counts of the
+// unrouted Task Type notices whose marker the save just cleared. The persistent
+// marker defines the episode: a notice given up after MaxOpsAlertRetries failed
+// deliveries would otherwise stay given up for the rest of the process, so a
+// Task Type that loses its route again would never be reported.
+func resetUnroutedTaskTypeAlertRetries(productionID string, routes []model.ProductionForumRoute) {
+	for _, route := range routes {
+		Stats.ClearUnroutedTaskTypeDeliveryFailures(model.UnroutedTaskTypeAlertKey(productionID, route.TaskTypeID))
+	}
+}
+
 // parseForumSettingsForm reads the page's parallel-array fields. It needs no
-// Kitsu or Discord lookup, so a save works while either is unreachable.
+// Kitsu or Discord lookup, so a save works while either is unreachable. Rows
+// whose forum select is still empty are dropped: a saved route always points
+// at a forum.
 func parseForumSettingsForm(r *http.Request, productionID string) model.ProductionForumSettings {
-	_ = r.ParseForm()
 	settings := model.ProductionForumSettings{Config: model.ProductionForumConfig{
 		ProductionID: productionID,
 		GuildID:      strings.TrimSpace(r.FormValue("guild_id")),
 	}}
-	ids, names, forums := r.Form["tt_id"], r.Form["tt_name"], r.Form["tt_forum"]
-	for i := range ids {
-		if i >= len(forums) || strings.TrimSpace(forums[i]) == "" {
+	for _, route := range parseForumTaskTypeRows(r, productionID) {
+		if strings.TrimSpace(route.ForumChannelID) == "" {
 			continue
-		}
-		route := model.ProductionForumRoute{TaskTypeID: strings.TrimSpace(ids[i]), ForumChannelID: strings.TrimSpace(forums[i])}
-		if i < len(names) {
-			route.TaskTypeName = strings.TrimSpace(names[i])
 		}
 		settings.Routes = append(settings.Routes, route)
 	}
 	return settings
+}
+
+// parseForumCreateForm is parseForumSettingsForm for the create action. It keeps
+// only the rows the operator ticked for creation: an empty forum select on its
+// own no longer means "fill this row", so a press meant for one Task Type leaves
+// the ones the operator keeps unrouted alone.
+func parseForumCreateForm(r *http.Request, productionID string) model.ProductionForumSettings {
+	settings := parseForumSettingsForm(r, productionID)
+	_ = r.ParseForm()
+	ticked := map[string]struct{}{}
+	for _, taskTypeID := range r.Form["tt_create"] {
+		if taskTypeID = strings.TrimSpace(taskTypeID); taskTypeID != "" {
+			ticked[taskTypeID] = struct{}{}
+		}
+	}
+	rows := parseForumTaskTypeRows(r, productionID)
+	settings.Routes = make([]model.ProductionForumRoute, 0, len(rows))
+	for _, route := range rows {
+		if _, ok := ticked[route.TaskTypeID]; !ok {
+			continue
+		}
+		settings.Routes = append(settings.Routes, route)
+	}
+	return settings
+}
+
+// formCarriedTaskTypeRows reports whether the submitted create form listed Task
+// Type rows at all. A form that lists none is the automatic first run (or a page
+// rendered before the Task Types arrived) and takes its Task Types from the
+// Kitsu list; a form that lists rows but nothing ticked creates nothing.
+func formCarriedTaskTypeRows(r *http.Request) bool {
+	_ = r.ParseForm()
+	for _, taskTypeID := range r.Form["tt_id"] {
+		if strings.TrimSpace(taskTypeID) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// parseForumTaskTypeRows reads every Task Type row the page rendered, in page
+// order, whether or not a forum was chosen for it.
+func parseForumTaskTypeRows(r *http.Request, productionID string) []model.ProductionForumRoute {
+	_ = r.ParseForm()
+	ids, names, forums := r.Form["tt_id"], r.Form["tt_name"], r.Form["tt_forum"]
+	routes := make([]model.ProductionForumRoute, 0, len(ids))
+	for i := range ids {
+		taskTypeID := strings.TrimSpace(ids[i])
+		if taskTypeID == "" {
+			continue
+		}
+		route := model.ProductionForumRoute{ProductionID: productionID, TaskTypeID: taskTypeID}
+		if i < len(names) {
+			route.TaskTypeName = strings.TrimSpace(names[i])
+		}
+		if i < len(forums) {
+			route.ForumChannelID = strings.TrimSpace(forums[i])
+		}
+		routes = append(routes, route)
+	}
+	return routes
 }
 
 // withCarriedStatusRoles loads the saved status -> role rows for the
@@ -470,6 +549,7 @@ func renderForumSettingsPage(db *gorm.DB, r *http.Request, lang string, project 
 		`<section class="section-card glass"><h2>` + esc(tr(lang, "forum.task_type_forum")) + `</h2>` +
 		`<label class="field-label" for="forum-guild">` + esc(tr(lang, "forum.discord_server_id")) + `</label><input id="forum-guild" name="guild_id" value="` + esc(guildID) + `" autocomplete="off">` +
 		`<p class="field-help">` + esc(tr(lang, "forum.on_save_the_role_mapping_is")) + `</p>` +
+		`<p class="field-help">` + esc(tr(lang, "forum.tick_the_task_types")) + `</p>` +
 		taskTypeTable + `</section>` +
 		`<div class="button-row"><a class="btn-ghost" href="` + esc(withLang("/bot/admin/projects?project="+url.QueryEscape(productionID)+"&tab=notifications", r)) + `">` + esc(tr(lang, "forum.back_to_notifications")) + `</a>` + refetchButton + ` <button type="submit" class="btn-ghost">` + esc(tr(lang, "common.save")) + `</button>` + createButton + `</div></form>`
 
@@ -574,8 +654,12 @@ func renderForumResultPanel(lang string, current model.ProductionForumSettings, 
 		`<p class="field-help" role="status">` + esc(headline+" — "+summary) + `</p>` + failureHTML + tableHTML + `</section>`
 }
 
+// forumTaskTypeRow renders one Task Type row: a per-row create checkbox (an
+// empty forum select alone does not mean "create this one"), the Task Type name
+// it labels, the hidden fields the save path reads, and the forum select.
 func forumTaskTypeRow(lang, id, name, selected string, forumOptions [][2]string) string {
-	return `<tr><td>` + esc(name) + `<input type="hidden" name="tt_id" value="` + esc(id) + `"><input type="hidden" name="tt_name" value="` + esc(name) + `"></td><td>` +
+	return `<tr><td><label class="checkbox-label"><input type="checkbox" name="tt_create" value="` + esc(id) + `"> ` + esc(name) + `</label>` +
+		`<input type="hidden" name="tt_id" value="` + esc(id) + `"><input type="hidden" name="tt_name" value="` + esc(name) + `"></td><td>` +
 		forumSelect("tt_forum", selected, forumOptions, tr(lang, "forum.no_forum")) + `</td></tr>`
 }
 

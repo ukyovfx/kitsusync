@@ -138,6 +138,7 @@ func TestForumAutoCreateSendsColoredTags(t *testing.T) {
 
 	form := url.Values{"project": {"p1"}, "mode": {"forum"}, "guild_id": {"g1"}, "action": {"create_forums"}}
 	form["tt_id"], form["tt_name"], form["tt_forum"] = []string{"tt-anim"}, []string{"Animation"}, []string{""}
+	form["tt_create"] = []string{"tt-anim"}
 	form["st_id"] = []string{"s-wfa", "s-retake", "s-done", "s-wip"}
 	form["st_name"] = []string{"Waiting For Approval", "Retake", "Done", "Work In Progress"}
 	form["st_role"] = []string{"wfa", "retake", "done", "wip"}

@@ -91,7 +91,33 @@ type AllowedMentions struct {
 	Parse []string `json:"parse,omitempty"`
 	Users []string `json:"users,omitempty"`
 	Roles []string `json:"roles,omitempty"`
+	// parseNothing marks the value NoMentions builds: every list is omitempty,
+	// so an empty parse list would vanish from the request and leave Discord
+	// parsing the content with its default allowances.
+	parseNothing bool
 }
+
+// NoMentions returns the AllowedMentions value that parses no mention at all,
+// for text that must never ping even when a Kitsu name carries @everyone, @here
+// or role syntax. Discord parses the content with its default allowances when
+// allowed_mentions is absent, so the suppression has to reach the request body
+// as an explicit empty parse list.
+func NoMentions() *AllowedMentions {
+	return &AllowedMentions{Parse: []string{}, parseNothing: true}
+}
+
+// MarshalJSON writes the explicit "parse":[] suppression list for the value
+// NoMentions builds, and the plain allowlist fields otherwise.
+func (a AllowedMentions) MarshalJSON() ([]byte, error) {
+	if a.parseNothing {
+		return []byte(`{"parse":[]}`), nil
+	}
+	return json.Marshal(plainAllowedMentions(a))
+}
+
+// plainAllowedMentions is AllowedMentions without its MarshalJSON, so the
+// allowlist form serializes through the struct tags.
+type plainAllowedMentions AllowedMentions
 type Assignee struct {
 	Fullname string
 	Email    string

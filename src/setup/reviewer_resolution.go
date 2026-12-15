@@ -15,9 +15,11 @@ var reviewerProductionResolutionReader = kitsu.GetProjectTaskTypeSupervisorResol
 var reviewerGuildMembersReader = ListGuildMembers
 var reviewerGuildRolesReader = ListGuildRoles
 
-// ResolveForumWFAReviewerTargets combines current automatic Supervisors
-// with explicit targets, validating every Discord target against the live
-// Production Team and linked Guild immediately before delivery. Posts are
+// ResolveForumWFAReviewerTargets resolves WFA reviewers in three tiers: valid
+// explicit targets only; else the Department Supervisors; else empty (callers
+// then fall back to Guild administrators). Every Discord target is validated
+// against the live Production Team and linked Guild immediately before
+// delivery. Posts are
 // sent by the Bot into the Task Type's forum channel, so role targets are
 // proven against the Bot's forum permissions.
 func ResolveForumWFAReviewerTargets(db *gorm.DB, kitsuBaseURL, kitsuToken, discordToken, kitsuProjectID, taskTypeID string) ([]model.ProjectReviewerTarget, error) {
@@ -110,14 +112,6 @@ func resolveWFAReviewerTargets(db *gorm.DB, kitsuBaseURL, kitsuToken, discordTok
 			TargetKind: kind, DiscordID: discordID,
 		}
 	}
-	for _, person := range resolution.Supervisors {
-		teamPerson, isMember := reviewerTeamPerson(resolution.Team, person.ID)
-		if isMember && teamPerson.Active && !teamPerson.Archived && !teamPerson.IsBot && kitsu.IsSupervisorPosition(teamPerson) {
-			if discordID := linkedTeam[strings.TrimSpace(person.ID)]; discordID != "" {
-				add(model.ReviewerTargetUser, discordID)
-			}
-		}
-	}
 	for _, target := range explicit {
 		discordID := strings.TrimSpace(target.DiscordID)
 		switch target.TargetKind {
@@ -135,6 +129,19 @@ func resolveWFAReviewerTargets(db *gorm.DB, kitsuBaseURL, kitsuToken, discordTok
 		case model.ReviewerTargetRole:
 			if _, ok := allowedRoles[discordID]; ok && discordID != strings.TrimSpace(project.DiscordGuildID) {
 				add(model.ReviewerTargetRole, discordID)
+			}
+		}
+	}
+	// Tier 2: with no valid explicit target, fall back to the Department
+	// Supervisors. Tier 3 (Guild administrators) is applied by the callers when
+	// this returns no targets.
+	if len(resultByKey) == 0 {
+		for _, person := range resolution.Supervisors {
+			teamPerson, isMember := reviewerTeamPerson(resolution.Team, person.ID)
+			if isMember && teamPerson.Active && !teamPerson.Archived && !teamPerson.IsBot && kitsu.IsSupervisorPosition(teamPerson) {
+				if discordID := linkedTeam[strings.TrimSpace(person.ID)]; discordID != "" {
+					add(model.ReviewerTargetUser, discordID)
+				}
 			}
 		}
 	}

@@ -28,8 +28,11 @@ func TestForumDigestExcludesVanishedTasksAfterSuccessfulFetch(t *testing.T) {
 	defer closeForumDigestDB(t, db)
 
 	oldResolver := forumDigestReviewerResolver
+	// Resolve to the seeded explicit reviewer: an empty resolution now goes
+	// to the Guild administrators (three-tier fallback), not the
+	// project-wide explicit list this test used to rely on.
 	forumDigestReviewerResolver = func(_ *gorm.DB, _, _, _, _, _ string) ([]model.ProjectReviewerTarget, error) {
-		return nil, nil
+		return []model.ProjectReviewerTarget{{TargetKind: model.ReviewerTargetUser, DiscordID: "111111111111111111"}}, nil
 	}
 	t.Cleanup(func() { forumDigestReviewerResolver = oldResolver })
 
