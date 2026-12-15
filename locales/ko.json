@@ -1096,6 +1096,7 @@
   "system.effective_conf_toml_read_only_first": "적용 중인 conf.toml (읽기 전용): 첫 실행 조회 기간 (ignoreMessagesDaysOld) = %s · 템플릿 프리셋 (tplPreset) = %s",
   "system.first_run_baseline_records_current_task": "첫 실행 기준선: 현재 태스크 상태만 기록하며 이미 WFA/RETAKE 상태인 태스크에는 알림을 전송하지 않습니다.",
   "system.forum_notification_routes_were_inspected": "%d개의 포럼 알림 경로를 검사했습니다.",
+  "system.forum_permissions_temporarily_unverified_for": "%s (%s)의 포럼 권한을 이번에는 확인할 수 없습니다(예: Discord 요청 한도). 다음 확인에서 해결될 수 있습니다.",
   "system.loaded": "불러옴",
   "system.missing_forum_permissions_for": "%s (%s)의 포럼 권한이 부족합니다: %s",
   "system.no_current_problems": "현재 문제 없음",

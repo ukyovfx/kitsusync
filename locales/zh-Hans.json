@@ -1096,6 +1096,7 @@
   "system.effective_conf_toml_read_only_first": "生效的 conf.toml 配置（只读）：首次运行回溯天数 (ignoreMessagesDaysOld) = %s · 模板预设 (tplPreset) = %s",
   "system.first_run_baseline_records_current_task": "首次运行基准：仅记录当前任务状态，不会对已处于 WFA/RETAKE 状态的任务发送通知。",
   "system.forum_notification_routes_were_inspected": "已检查 %d 条论坛通知路由。",
+  "system.forum_permissions_temporarily_unverified_for": "本次无法检查 %s（%s）的论坛权限（例如 Discord 速率限制），下次检查可能恢复。",
   "system.loaded": "已加载",
   "system.missing_forum_permissions_for": "%s（%s）缺少论坛权限：%s",
   "system.no_current_problems": "当前无问题",

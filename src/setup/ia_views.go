@@ -2074,12 +2074,19 @@ func unsetHandoffTaskTypeNames(db *gorm.DB) []string {
 // row, a Discord identity that is unavailable, or a Discord user who is not a
 // member of the Production's server. known is false when the count cannot be
 // measured for every Production, so an unknown state is never shown as 0.
+//
+// Service and automation accounts are not team members, so they are never
+// counted: Kitsu's own bot flag, KitsuSync's own Kitsu account, and the persons
+// the studio hid from the Production Team tab (the display-only list that
+// exists for service accounts Kitsu cannot mark).
 func unlinkedDiscordMemberCount(db *gorm.DB) (count int, known bool) {
 	botToken := storedRuntimeDiscordBotToken(db)
 	if strings.TrimSpace(botToken) == "" {
 		return 0, false
 	}
 	users := model.ListUserMap(db)
+	botEmail := botAccountEmail(db)
+	serviceAccounts := model.HiddenTeamPersonIDSet(db)
 	unlinked := map[string]struct{}{}
 	for _, project := range model.ListProjects(db) {
 		guildID := strings.TrimSpace(project.DiscordGuildID)
@@ -2097,7 +2104,11 @@ func unlinkedDiscordMemberCount(db *gorm.DB) (count int, known bool) {
 		}
 		linked := currentProductionLinkedHumanDiscordIDs(team, users, members)
 		for _, person := range team {
-			if !person.Active || person.Archived || person.IsBot || strings.TrimSpace(person.ID) == "" || strings.TrimSpace(person.FullName) == "" {
+			personID := strings.TrimSpace(person.ID)
+			if !person.Active || person.Archived || person.IsBot || personID == "" || strings.TrimSpace(person.FullName) == "" {
+				continue
+			}
+			if serviceAccounts[personID] || (botEmail != "" && strings.EqualFold(strings.TrimSpace(person.Email), botEmail)) {
 				continue
 			}
 			if user := globalUserForKitsuPerson(users, person); user != nil {
@@ -2105,7 +2116,7 @@ func unlinkedDiscordMemberCount(db *gorm.DB) (count int, known bool) {
 					continue
 				}
 			}
-			unlinked[strings.TrimSpace(person.ID)] = struct{}{}
+			unlinked[personID] = struct{}{}
 		}
 	}
 	return len(unlinked), true
@@ -2148,8 +2159,14 @@ func currentProblemCard(lang string, r *http.Request, db *gorm.DB, items []pipel
 		rows.WriteString(`<div class="current-problem-row"><span class="dot" aria-hidden="true"></span><div class="body">` + esc(msg) + `</div><a class="linkbtn" href="` + esc(withLang("/bot/admin/bot", r)) + `">` + esc(tr(lang, "common.connection_settings")) + `</a></div>`)
 	}
 	for _, prob := range LoadAllForumPermissionProblems(db) {
-		var detail string
-		if prob.CheckFailed {
+		var detail, rowClass string
+		if prob.CheckFailed && prob.Transient {
+			// A Discord rate limit or outage is not a permission fault: say the
+			// check could not run this time and that the next check clears it,
+			// so it does not read like a persistent problem.
+			detail = trf(lang, "system.forum_permissions_temporarily_unverified_for", prob.ProductionName, prob.TaskTypeName)
+			rowClass = " is-transient"
+		} else if prob.CheckFailed {
 			detail = trf(lang, "system.could_not_verify_forum_permissions_for", prob.ProductionName, prob.TaskTypeName)
 			if strings.TrimSpace(prob.ErrorDetail) != "" {
 				detail += " (" + prob.ErrorDetail + ")"
@@ -2162,7 +2179,7 @@ func currentProblemCard(lang string, r *http.Request, db *gorm.DB, items []pipel
 			detail = trf(lang, "system.missing_forum_permissions_for", prob.ProductionName, prob.TaskTypeName, strings.Join(missing, tr(lang, "system.list_separator")))
 		}
 		forumURL := withLang("/bot/admin/forum?project="+url.QueryEscape(prob.ProductionID), r)
-		rows.WriteString(`<div class="current-problem-row"><span class="dot" aria-hidden="true"></span><div class="body">` + esc(detail) + `</div><a class="linkbtn" href="` + esc(forumURL) + `">` + esc(tr(lang, "diagnostics.forum_settings")) + `</a></div>`)
+		rows.WriteString(`<div class="current-problem-row` + rowClass + `"><span class="dot" aria-hidden="true"></span><div class="body">` + esc(detail) + `</div><a class="linkbtn" href="` + esc(forumURL) + `">` + esc(tr(lang, "diagnostics.forum_settings")) + `</a></div>`)
 	}
 	if ambiguous, err := model.ListAmbiguousStudioStatusPolicies(db); err == nil && len(ambiguous) > 0 {
 		names := make([]string, 0, len(ambiguous))

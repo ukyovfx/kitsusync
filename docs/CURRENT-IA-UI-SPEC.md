@@ -123,6 +123,8 @@ System Status processing rows may show small secondary disclosures under the lef
 
 KitsuSync operational status keeps concise state-and-cause guidance on each row. Readiness actions sit beside their status in the right rail rather than floating under the section heading. When prerequisites are ready but no event has been observed, the row says that it is waiting for the first observation without a misleading action.
 
+The current problems banner at the top of System Status names real gaps only. Its unlinked-Discord-member count includes human team members only: a person with Kitsu's bot flag, KitsuSync's own Kitsu account (the stored runtime Kitsu email), and a person hidden from the Production Team tab's Hidden people list never count, because those are service or automation accounts rather than members. A forum permission check that could not run at all — an exhausted Discord rate limit, a request that never completed, or a Discord server-side error — is a temporary state: its row uses `current-problem-row is-transient`, muted body text and a warning-toned dot, says the permissions could not be checked this time (with the reason class), never repeats the raw Discord detail, and disappears on the next check that succeeds. A permission fault on a reachable Discord, a missing permission, or an unresolvable channel keeps the normal problem wording with its detail.
+
 ## JP/EN parity and security
 
 - Every Current IA route has JP and EN equivalents with the same state, order, actions, and information density.

@@ -1272,7 +1272,10 @@ body.login-surface main:has(.login-card[style*="520px"]) .login-card{background:
   .current-problem-row .dot{width:9px;height:9px;border-radius:50%;background:#c45656;margin-top:6px;flex:none}
   .current-problem-row .body{flex:1;font-size:13.5px;min-width:0}
   .current-problem-row .sub{font-size:12.5px;color:var(--muted);margin-top:2px}
+  .current-problem-row.is-transient .dot{background:var(--warning)}
+  .current-problem-row.is-transient .body{color:var(--muted)}
   .current-problem-row .linkbtn{flex:none;background:none;border:0;color:var(--accent-2);font-size:12.5px;cursor:pointer;white-space:nowrap;text-decoration:none}
+  @media (max-width:640px){.current-problem-row{flex-wrap:wrap}.current-problem-row .body{flex:1 1 0}.current-problem-row .linkbtn{flex:1 1 100%;margin-left:19px}}
   .system-status-sections .pipeline-health-action{height:32px;display:inline-flex;align-items:center}
   .handoff-override-row{display:flex;align-items:flex-start;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
   .handoff-override-row .src{width:150px;flex:none;font-size:13.5px;padding-top:4px}

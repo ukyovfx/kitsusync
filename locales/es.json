@@ -1096,6 +1096,7 @@
   "system.effective_conf_toml_read_only_first": "Configuración efectiva de conf.toml (solo lectura): retrospección inicial (ignoreMessagesDaysOld) = %s · plantilla preestablecida (tplPreset) = %s",
   "system.first_run_baseline_records_current_task": "Línea base inicial: registra solo el estado actual de las tareas y no envía notificaciones para tareas que ya están en WFA/RETAKE.",
   "system.forum_notification_routes_were_inspected": "Se inspeccionaron %d rutas de notificación de foro.",
+  "system.forum_permissions_temporarily_unverified_for": "Los permisos de foro para %s (%s) no se pudieron comprobar esta vez (por ejemplo, un límite de tasa de Discord); la próxima comprobación lo resolverá.",
   "system.loaded": "Cargado",
   "system.missing_forum_permissions_for": "Faltan permisos de foro para %s (%s): %s",
   "system.no_current_problems": "Sin problemas actuales",

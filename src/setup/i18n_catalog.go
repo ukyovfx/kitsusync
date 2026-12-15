@@ -1943,6 +1943,8 @@ func init() {
 	uiText["en"]["system.configured_and_observed_public_https_urls"] = "Configured and observed public HTTPS URLs disagree"
 	uiText["ja"]["system.could_not_verify_forum_permissions_for"] = "%s（%s）のフォーラム権限を確認できませんでした"
 	uiText["en"]["system.could_not_verify_forum_permissions_for"] = "Could not verify forum permissions for %s (%s)"
+	uiText["ja"]["system.forum_permissions_temporarily_unverified_for"] = "%s（%s）のフォーラム権限を一時的に確認できませんでした（Discordのレート制限など。次回の確認で解消する場合があります）"
+	uiText["en"]["system.forum_permissions_temporarily_unverified_for"] = "Forum permissions for %s (%s) could not be checked this time (for example a Discord rate limit); the next check clears it."
 	uiText["ja"]["system.current_bot_configuration"] = "現在のBot設定。"
 	uiText["en"]["system.current_bot_configuration"] = "Current Bot configuration."
 	uiText["ja"]["system.current_issue_details"] = "現在の問題の詳細"

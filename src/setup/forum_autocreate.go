@@ -572,7 +572,7 @@ var forumPermissionGetter = getBotChannelPermissionsInGuild
 func getBotUserID(botToken string) (string, error) {
 	botBody, status, err := botDo(http.MethodGet, discordAPI+"/users/@me", nil, botToken)
 	if err != nil || status != http.StatusOK {
-		return "", errors.New("Discord Bot identity could not be verified")
+		return "", forumPermissionReadError("Discord Bot identity could not be verified", status, err)
 	}
 	var bot struct {
 		ID string `json:"id"`
@@ -623,7 +623,7 @@ func getBotChannelPermissions(channelID, botToken string) (int64, error) {
 	}
 	guildBody, status, err := botDo(http.MethodGet, discordAPI+"/users/@me/guilds", nil, botToken)
 	if err != nil || status != http.StatusOK {
-		return 0, errors.New("Discord Bot Guilds could not be verified")
+		return 0, forumPermissionReadError("Discord Bot Guilds could not be verified", status, err)
 	}
 	var guilds []struct {
 		ID string `json:"id"`
@@ -650,18 +650,21 @@ func getBotChannelPermissions(channelID, botToken string) (int64, error) {
 func botChannelPermissionsInGuild(guildID, channelID, botID, botToken string) (int64, bool, error) {
 	roleBody, status, err := botDo(http.MethodGet, discordAPI+"/guilds/"+guildID+"/roles", nil, botToken)
 	if err != nil || status != http.StatusOK {
-		return 0, false, errors.New("Discord Bot roles could not be verified")
+		return 0, false, forumPermissionReadError("Discord Bot roles could not be verified", status, err)
 	}
 	var roles []DiscordGuildRoleWithPermissions
 	if json.Unmarshal(roleBody, &roles) != nil {
 		return 0, false, errors.New("Discord Bot roles response was invalid")
 	}
 	memberBody, status, err := botDo(http.MethodGet, discordAPI+"/guilds/"+guildID+"/members/"+botID, nil, botToken)
-	if err != nil || status == http.StatusNotFound {
+	if err != nil {
+		return 0, false, forumPermissionReadError("Discord Bot Guild membership could not be verified", status, err)
+	}
+	if status == http.StatusNotFound {
 		return 0, false, nil
 	}
 	if status != http.StatusOK {
-		return 0, false, errors.New("Discord Bot Guild membership could not be verified")
+		return 0, false, forumPermissionReadError("Discord Bot Guild membership could not be verified", status, err)
 	}
 	var member struct {
 		User struct {
@@ -674,7 +677,7 @@ func botChannelPermissionsInGuild(guildID, channelID, botID, botToken string) (i
 	}
 	channelBody, status, err := botDo(http.MethodGet, discordAPI+"/guilds/"+guildID+"/channels", nil, botToken)
 	if err != nil || status != http.StatusOK {
-		return 0, false, errors.New("Discord channels could not be verified")
+		return 0, false, forumPermissionReadError("Discord channels could not be verified", status, err)
 	}
 	var channels []struct {
 		ID                   string                        `json:"id"`
@@ -714,7 +717,38 @@ type ForumPermissionProblem struct {
 	MissingEN      []string `json:"missing_en,omitempty"`
 	MissingJA      []string `json:"missing_ja,omitempty"`
 	CheckFailed    bool     `json:"check_failed,omitempty"`
-	ErrorDetail    string   `json:"error_detail,omitempty"`
+	// Transient marks a check that could not run at all (Discord rate limit,
+	// network failure, server-side error) and therefore clears on the next
+	// check. It is a temporary state, not a permission fault.
+	Transient   bool   `json:"transient,omitempty"`
+	ErrorDetail string `json:"error_detail,omitempty"`
+}
+
+// transientForumPermissionError marks a Discord read that failed for a reason a
+// later check clears. Its message stays the operator-facing text of that read,
+// so the stored detail carries no classification wording.
+type transientForumPermissionError struct{ message string }
+
+func (e *transientForumPermissionError) Error() string { return e.message }
+
+// forumPermissionReadError keeps message and marks the failure transient when a
+// retry can succeed: botDo exhausted its 429 retries, the request never
+// completed, or Discord answered with a server-side error.
+func forumPermissionReadError(message string, status int, err error) error {
+	if err != nil || status == http.StatusTooManyRequests || status >= http.StatusInternalServerError {
+		return &transientForumPermissionError{message: message}
+	}
+	return errors.New(message)
+}
+
+// isTransientForumPermissionFailure reports whether a failed permission check
+// is a temporary state instead of a permission fault.
+func isTransientForumPermissionFailure(err error) bool {
+	if errors.Is(err, ErrDiscordRateLimited) {
+		return true
+	}
+	var transient *transientForumPermissionError
+	return errors.As(err, &transient)
 }
 
 func checkForumPermissionIssues(productionID, productionName string, settings model.ProductionForumSettings, botToken string) []ForumPermissionProblem {
@@ -730,12 +764,14 @@ func checkForumPermissionIssues(productionID, productionName string, settings mo
 		seen[route.ForumChannelID] = struct{}{}
 		bits, err := forumPermissionGetter(settings.Config.GuildID, route.ForumChannelID, botToken)
 		if err != nil {
-			slog.Warn("Forum permission check failed", "production_id", safeLogField(productionID), "task_type", safeLogField(route.TaskTypeName), "err", safeLogField(err.Error()))
+			transient := isTransientForumPermissionFailure(err)
+			slog.Warn("Forum permission check failed", "production_id", safeLogField(productionID), "task_type", safeLogField(route.TaskTypeName), "transient", transient, "err", safeLogField(err.Error()))
 			problems = append(problems, ForumPermissionProblem{
 				ProductionID:   productionID,
 				ProductionName: productionName,
 				TaskTypeName:   route.TaskTypeName,
 				CheckFailed:    true,
+				Transient:      transient,
 				ErrorDetail:    safeLogField(err.Error()),
 			})
 			continue
@@ -774,7 +810,9 @@ func RefreshForumPermissionProblems(db *gorm.DB, productionID, productionName st
 	}
 	lines := make([]string, 0, len(issues))
 	for _, issue := range issues {
-		if issue.CheckFailed {
+		if issue.CheckFailed && issue.Transient {
+			lines = append(lines, fmt.Sprintf("フォーラム %s の権限を一時的に確認できませんでした（次回の確認で解消する可能性があります）", issue.TaskTypeName))
+		} else if issue.CheckFailed {
 			lines = append(lines, fmt.Sprintf("フォーラム %s の権限を確認できませんでした", issue.TaskTypeName))
 		} else if len(issue.MissingJA) > 0 {
 			lines = append(lines, fmt.Sprintf("フォーラム %s でBotに権限が足りません: %s", issue.TaskTypeName, strings.Join(issue.MissingJA, "、")))
@@ -828,7 +866,11 @@ func checkForumPermissions(settings model.ProductionForumSettings, botToken stri
 		seen[route.ForumChannelID] = struct{}{}
 		bits, err := forumPermissionGetter(settings.Config.GuildID, route.ForumChannelID, botToken)
 		if err != nil {
-			problems = append(problems, fmt.Sprintf("フォーラム %s の権限を確認できませんでした: %v", route.TaskTypeName, err))
+			if isTransientForumPermissionFailure(err) {
+				problems = append(problems, fmt.Sprintf("フォーラム %s の権限を一時的に確認できませんでした（次回の確認で解消する可能性があります）", route.TaskTypeName))
+			} else {
+				problems = append(problems, fmt.Sprintf("フォーラム %s の権限を確認できませんでした: %v", route.TaskTypeName, err))
+			}
 			continue
 		}
 		var missing []string
