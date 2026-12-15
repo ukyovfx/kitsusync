@@ -543,6 +543,7 @@ func createForumsForTaskTypes(db *gorm.DB, productionID, botToken, fallbackGuild
 	if err := model.SaveProductionForumSettings(db, settings); err != nil {
 		return settings, err
 	}
+	resetUnroutedTaskTypeAlertRetries(productionID, settings.Routes)
 	model.DeleteSetting(db, forumAutoCreateCheckKey(productionID))
 	RefreshForumPermissionProblems(db, productionID, projectName, settings, botToken)
 	return settings, nil

@@ -316,7 +316,7 @@ func TestUnroutedTaskTypeBaselineKeepsTheUpgradeQuiet(t *testing.T) {
 		{ProductionID: "prod-1", ProductionName: "Test Prod", TaskTypeID: "tt-edit", TaskTypeName: "Editing"},
 	}
 
-	if got := notifyUnroutedTaskTypes(*conf, db, existing); got != 0 {
+	if got := notifyUnroutedTaskTypes(*conf, db, existing, true); got != 0 {
 		t.Fatalf("baseline poll sent %d notices, want 0", got)
 	}
 	if len(*sent) != 0 {
@@ -335,15 +335,91 @@ func TestUnroutedTaskTypeBaselineKeepsTheUpgradeQuiet(t *testing.T) {
 	// baseline covered stay quiet, while a type that appeared afterwards is
 	// reported.
 	setup.Stats = &setup.RuntimeStats{}
-	if got := notifyUnroutedTaskTypes(*conf, db, existing); got != 0 {
+	if got := notifyUnroutedTaskTypes(*conf, db, existing, true); got != 0 {
 		t.Fatalf("a restarted poll reported the baselined Task Types again: %d notices", got)
 	}
 	appeared := forum.UnroutedTaskType{ProductionID: "prod-1", ProductionName: "Test Prod", TaskTypeID: "tt-new", TaskTypeName: "New Type"}
-	if got := notifyUnroutedTaskTypes(*conf, db, append(existing, appeared)); got != 1 {
+	if got := notifyUnroutedTaskTypes(*conf, db, append(existing, appeared), true); got != 1 {
 		t.Fatalf("a restarted poll sent %d notices, want only the new Task Type", got)
 	}
 	if len(*sent) != 1 || !strings.Contains((*sent)[0], "New Type") {
 		t.Fatalf("sent = %#v, want one notice about the new Task Type", *sent)
+	}
+}
+
+// A poll that could not see every Production records no baseline: the Task
+// Types of the Production it could not fetch are missing from it, so they would
+// be reported as new — all at once — on the first poll that does see them.
+func TestUnroutedTaskTypeBaselineWaitsForAPollThatSawEveryProduction(t *testing.T) {
+	db := unroutedAlertTestDB(t, "")
+	if err := model.CreateProject(db, "prod-1", "Test Prod", "", "guild-1", "", "en"); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.SaveProductionForumSettings(db, unroutedAlertSettings()); err != nil {
+		t.Fatalf("save settings: %v", err)
+	}
+	sent, conf := unroutedAlertHarness(t, db)
+	var logs bytes.Buffer
+	previousLogOutput := gookitslog.Std().Output
+	gookitslog.Std().Output = &logs
+	t.Cleanup(func() { gookitslog.Std().Output = previousLogOutput })
+
+	oldFailed := lastPollFailedProjects
+	t.Cleanup(func() { lastPollFailedProjects = oldFailed })
+	lastPollFailedProjects = map[string]struct{}{"prod-1": {}}
+	if forumPollObservedEveryProduction(db) {
+		t.Fatal("a poll whose forum Production failed to fetch reported every Production as seen")
+	}
+
+	seenInPartialPoll := forum.UnroutedTaskType{ProductionID: "prod-1", ProductionName: "Test Prod", TaskTypeID: "tt-anim", TaskTypeName: "Animation"}
+	if got := notifyUnroutedTaskTypes(*conf, db, []forum.UnroutedTaskType{seenInPartialPoll}, forumPollObservedEveryProduction(db)); got != 0 {
+		t.Fatalf("a partial poll sent %d notices, want 0", got)
+	}
+	if model.UnroutedTaskTypeBaselineRecorded(db) {
+		t.Fatal("a partial poll recorded the baseline")
+	}
+	if value := model.GetSetting(db, model.UnroutedTaskTypeAlertKey("prod-1", "tt-anim")); value != "" {
+		t.Fatalf("a partial poll baselined tt-anim with %q, so the type it could not see stays news", value)
+	}
+	if !strings.Contains(logs.String(), "forum_unrouted_baseline_deferred") {
+		t.Fatalf("the deferred baseline was not logged:\n%s", logs.String())
+	}
+
+	// The next poll sees every Production: the baseline is recorded then, and
+	// the Task Type of the Production that was missing joins it quietly.
+	lastPollFailedProjects = map[string]struct{}{}
+	hidden := forum.UnroutedTaskType{ProductionID: "prod-1", ProductionName: "Test Prod", TaskTypeID: "tt-comp-hide", TaskTypeName: "Compositing"}
+	if got := notifyUnroutedTaskTypes(*conf, db, []forum.UnroutedTaskType{seenInPartialPoll, hidden}, forumPollObservedEveryProduction(db)); got != 0 {
+		t.Fatalf("the complete baseline poll sent %d notices, want 0", got)
+	}
+	if !model.UnroutedTaskTypeBaselineRecorded(db) {
+		t.Fatal("the poll that saw every Production did not record the baseline")
+	}
+	for _, sighting := range []forum.UnroutedTaskType{seenInPartialPoll, hidden} {
+		if value := model.GetSetting(db, model.UnroutedTaskTypeAlertKey(sighting.ProductionID, sighting.TaskTypeID)); strings.TrimSpace(value) == "" {
+			t.Fatalf("%s was not baselined by the complete poll", sighting.TaskTypeName)
+		}
+	}
+	if len(*sent) != 0 {
+		t.Fatalf("the baseline sent %d notices, want none", len(*sent))
+	}
+}
+
+// A Production without forum settings is not part of the forum path, so its
+// fetch failure does not hold the baseline back for ever.
+func TestUnroutedTaskTypeBaselineIgnoresProductionsOutsideTheForumPath(t *testing.T) {
+	db := unroutedAlertTestDB(t, "")
+	if err := model.CreateProject(db, "prod-1", "Test Prod", "", "guild-1", "", "en"); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.SaveProductionForumSettings(db, unroutedAlertSettings()); err != nil {
+		t.Fatalf("save settings: %v", err)
+	}
+	oldFailed := lastPollFailedProjects
+	t.Cleanup(func() { lastPollFailedProjects = oldFailed })
+	lastPollFailedProjects = map[string]struct{}{"prod-without-forum": {}}
+	if !forumPollObservedEveryProduction(db) {
+		t.Fatal("a failed Production without forum settings held the baseline back")
 	}
 }
 
@@ -356,13 +432,13 @@ func TestUnroutedTaskTypeBaselineStillReportsNewTypes(t *testing.T) {
 	}
 	sent, conf := unroutedAlertHarness(t, db)
 	anim := forum.UnroutedTaskType{ProductionID: "prod-1", ProductionName: "Test Prod", TaskTypeID: "tt-anim", TaskTypeName: "Animation"}
-	if got := notifyUnroutedTaskTypes(*conf, db, []forum.UnroutedTaskType{anim}); got != 0 {
+	if got := notifyUnroutedTaskTypes(*conf, db, []forum.UnroutedTaskType{anim}, true); got != 0 {
 		t.Fatalf("baseline poll sent %d notices, want 0", got)
 	}
 
 	// Animation was in use before the upgrade; Editing started afterwards.
 	started := forum.UnroutedTaskType{ProductionID: "prod-1", ProductionName: "Test Prod", TaskTypeID: "tt-edit", TaskTypeName: "Editing"}
-	if got := notifyUnroutedTaskTypes(*conf, db, []forum.UnroutedTaskType{anim, started}); got != 1 {
+	if got := notifyUnroutedTaskTypes(*conf, db, []forum.UnroutedTaskType{anim, started}, true); got != 1 {
 		t.Fatalf("poll sent %d notices, want only the newly used Task Type", got)
 	}
 	if len(*sent) != 1 || !strings.Contains((*sent)[0], "Editing") {
@@ -389,19 +465,19 @@ func TestUnroutedTaskTypeAlertsAreCappedPerPoll(t *testing.T) {
 		{ProductionID: "prod-1", ProductionName: "Test Prod", TaskTypeID: "tt-5", TaskTypeName: "Five"},
 	}
 
-	if got := notifyUnroutedTaskTypes(*conf, db, sightings); got != forumUnroutedAlertsPerPoll {
+	if got := notifyUnroutedTaskTypes(*conf, db, sightings, true); got != forumUnroutedAlertsPerPoll {
 		t.Fatalf("first poll sent %d notices, want the %d-per-poll cap", got, forumUnroutedAlertsPerPoll)
 	}
 	if len(*sent) != forumUnroutedAlertsPerPoll {
 		t.Fatalf("first poll sent %d messages, want %d", len(*sent), forumUnroutedAlertsPerPoll)
 	}
-	if got := notifyUnroutedTaskTypes(*conf, db, sightings); got != len(sightings)-forumUnroutedAlertsPerPoll {
+	if got := notifyUnroutedTaskTypes(*conf, db, sightings, true); got != len(sightings)-forumUnroutedAlertsPerPoll {
 		t.Fatalf("second poll sent %d notices, want the remaining %d", got, len(sightings)-forumUnroutedAlertsPerPoll)
 	}
 	if len(*sent) != len(sightings) {
 		t.Fatalf("sent %d notices over two polls, want %d", len(*sent), len(sightings))
 	}
-	if got := notifyUnroutedTaskTypes(*conf, db, sightings); got != 0 {
+	if got := notifyUnroutedTaskTypes(*conf, db, sightings, true); got != 0 {
 		t.Fatalf("a third poll sent %d notices, want none", got)
 	}
 }
@@ -424,7 +500,7 @@ func TestUnroutedTaskTypeBaselineRetriesWhenTheMarkerCannotBeWritten(t *testing.
 	t.Cleanup(func() { gookitslog.Std().Output = previousLogOutput })
 
 	unfreeze := freezeSettingsWrites(t, db)
-	if got := notifyUnroutedTaskTypes(*conf, db, sightings); got != 0 {
+	if got := notifyUnroutedTaskTypes(*conf, db, sightings, true); got != 0 {
 		t.Fatalf("an unrecordable baseline sent %d notices, want 0", got)
 	}
 	if len(*sent) != 0 {
@@ -435,7 +511,7 @@ func TestUnroutedTaskTypeBaselineRetriesWhenTheMarkerCannotBeWritten(t *testing.
 	}
 
 	unfreeze()
-	if got := notifyUnroutedTaskTypes(*conf, db, sightings); got != 0 {
+	if got := notifyUnroutedTaskTypes(*conf, db, sightings, true); got != 0 {
 		t.Fatalf("the retried baseline sent %d notices, want 0", got)
 	}
 	if !model.UnroutedTaskTypeBaselineRecorded(db) {
@@ -447,7 +523,7 @@ func TestUnroutedTaskTypeBaselineRetriesWhenTheMarkerCannotBeWritten(t *testing.
 		}
 	}
 	appeared := forum.UnroutedTaskType{ProductionID: "prod-1", ProductionName: "Test Prod", TaskTypeID: "tt-edit", TaskTypeName: "Editing"}
-	if got := notifyUnroutedTaskTypes(*conf, db, append(sightings, appeared)); got != 1 {
+	if got := notifyUnroutedTaskTypes(*conf, db, append(sightings, appeared), true); got != 1 {
 		t.Fatalf("poll after the baseline sent %d notices, want only the new Task Type", got)
 	}
 }

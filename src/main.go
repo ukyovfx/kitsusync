@@ -571,7 +571,7 @@ func runForumPoll(data []kitsu.MessagePayload, taskStatuses []kitsu.TaskStatus, 
 	}
 	// A Task Type with tasks but no forum route is dropped in silence. Tell the
 	// owner once per Task Type that it is not added as a forum.
-	notifyUnroutedTaskTypes(conf, db, result.UnroutedTaskTypes)
+	notifyUnroutedTaskTypes(conf, db, result.UnroutedTaskTypes, forumPollObservedEveryProduction(db))
 	// Handoffs fire from the status transitions the planner just wrote
 	// (ruling H): entering a done-nature status tells the wired downstream
 	// tasks. Publishes themselves no longer notify anyone.
@@ -1131,6 +1131,10 @@ func sendOpsAlert(conf config.Config, db *gorm.DB, project model.Project, buildP
 	}
 	lang := discord.NotificationLanguage(project.Language)
 	payload := buildPayload(lang)
+	// The alert text carries Kitsu names, and a Task Type or Production name
+	// can contain @everyone, @here or role syntax. Every operations alert goes
+	// out with mention parsing disabled, whatever the caller built.
+	payload.AllowedMentions = discord.NoMentions()
 	delivered := false
 	if opsChannelID != "" {
 		if res := sendOpsChannelMessage(botToken, opsChannelID, payload); res.MessageID == "" {
@@ -1269,18 +1273,56 @@ func notifyProductionMissing(conf config.Config, db *gorm.DB, project model.Proj
 // over a few polls instead of in one burst.
 const forumUnroutedAlertsPerPoll = 3
 
+// forumPollObservedEveryProduction reports whether this poll saw every
+// Production that runs the forum path. A Production whose task or entity fetch
+// failed is missing from the poll, so the Task Types it already uses are
+// invisible in this cycle: baselining now would leave them unmarked, and they
+// would all be reported as new — and notified at once — on the first poll that
+// does see them.
+func forumPollObservedEveryProduction(db *gorm.DB) bool {
+	if db == nil {
+		return true
+	}
+	if !db.Migrator().HasTable(&model.ProductionForumConfig{}) {
+		return true
+	}
+	var productionIDs []string
+	if err := db.Model(&model.ProductionForumConfig{}).Pluck("production_id", &productionIDs).Error; err != nil {
+		slog.Warn("Forum configurations could not be read; the unrouted Task Type baseline waits for a poll that can",
+			"error_class", "forum_unrouted_baseline_configs_unreadable",
+			"err", err)
+		return false
+	}
+	for _, productionID := range productionIDs {
+		if _, failed := lastPollFailedProjects[productionID]; failed {
+			return false
+		}
+	}
+	return true
+}
+
 // notifyUnroutedTaskTypes reports the unrouted Task Types one poll found and
 // returns how many notices were sent. The first poll after this notice shipped
 // only records a baseline: the Task Types already in use are existing state, not
-// news, so the owner is not told about all of them at once on upgrade. Later
-// polls tell the owner about the types they see — a type that appeared, or
-// started carrying real tasks, after the baseline included — at most
+// news, so the owner is not told about all of them at once on upgrade. A poll
+// that could not see every Production records no baseline, because the Task
+// Types it could not see would then arrive as a burst later. Later polls tell
+// the owner about the types they see — a type that appeared, or started
+// carrying real tasks, after the baseline included — at most
 // forumUnroutedAlertsPerPoll per poll; the rest stay unmarked for the next poll.
-func notifyUnroutedTaskTypes(conf config.Config, db *gorm.DB, sightings []forum.UnroutedTaskType) int {
+func notifyUnroutedTaskTypes(conf config.Config, db *gorm.DB, sightings []forum.UnroutedTaskType, observedEveryProduction bool) int {
 	if db == nil {
 		return 0
 	}
 	if !model.UnroutedTaskTypeBaselineRecorded(db) {
+		if !observedEveryProduction {
+			// Nothing is baselined from a partial poll: the Task Types of the
+			// Production it could not see would be missing from the baseline
+			// and would be announced as new, all at once, once it recovers.
+			slog.Warn("Unrouted Task Type baseline deferred: this poll did not see every Production",
+				"error_class", "forum_unrouted_baseline_deferred")
+			return 0
+		}
 		if err := recordUnroutedTaskTypeBaseline(db, sightings); err != nil {
 			// Nothing is sent until the baseline is durable: a notice now could
 			// be the first of the burst this baseline exists to prevent.

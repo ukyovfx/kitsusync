@@ -15,6 +15,9 @@ All notable changes to this project should be recorded here.
 ### Fixed
 
 - A delivered unrouted-Task-Type notice whose marker cannot be written is logged, and the retry budget is no longer reset, so a failing settings write cannot re-send the notice on every poll.
+- Operations alerts are sent with mention parsing disabled, so a Kitsu Task Type or Production name containing `@everyone`, `@here` or role syntax no longer pings the channel or the DM recipient.
+- The unrouted-Task-Type baseline is recorded only by a poll that saw every Production. A poll that could not fetch one of them defers the baseline instead, so the Task Types it could not see are not reported as new — all at once — once that Production is readable again.
+- Routing a Task Type clears the retry count of its unrouted notice along with the "already told" marker, so a notice given up after repeated delivery failures is sent again when the route is removed later.
 
 ## 1.5.4
 

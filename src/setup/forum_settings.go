@@ -292,6 +292,7 @@ func ForumSettingsHandler(db *gorm.DB, discordSettings func() (botToken, fallbac
 				fmt.Fprint(w, renderForumSettingsPage(db, r, lang, *project, botToken, fallbackGuildID, &settings, err))
 				return
 			}
+			resetUnroutedTaskTypeAlertRetries(projectID, settings.Routes)
 			if strings.TrimSpace(settings.Config.GuildID) == "" {
 				settings.Config.GuildID = guildID
 			}
@@ -300,6 +301,17 @@ func ForumSettingsHandler(db *gorm.DB, discordSettings func() (botToken, fallbac
 			return
 		}
 		fmt.Fprint(w, renderForumSettingsPage(db, r, lang, *project, botToken, fallbackGuildID, nil, nil))
+	}
+}
+
+// resetUnroutedTaskTypeAlertRetries drops the in-memory retry counts of the
+// unrouted Task Type notices whose marker the save just cleared. The persistent
+// marker defines the episode: a notice given up after MaxOpsAlertRetries failed
+// deliveries would otherwise stay given up for the rest of the process, so a
+// Task Type that loses its route again would never be reported.
+func resetUnroutedTaskTypeAlertRetries(productionID string, routes []model.ProductionForumRoute) {
+	for _, route := range routes {
+		Stats.ClearUnroutedTaskTypeDeliveryFailures(model.UnroutedTaskTypeAlertKey(productionID, route.TaskTypeID))
 	}
 }
 
