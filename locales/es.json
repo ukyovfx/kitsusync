@@ -184,6 +184,8 @@
   "notifications.transition_wfa_to_wip": "Devuelto para retrabajo",
   "notifications.transition_wip_to_retake": "Se ha solicitado un retake",
   "notifications.transition_wip_to_wfa": "Listo para revisión",
+  "ops_alert.unrouted_task_type_title": "KitsuSync: un tipo de tarea no tiene foro",
+  "ops_alert.unrouted_task_type_body": "La Producción \"%s\" tiene tareas reales en el tipo de tarea \"%s\", pero ese tipo aún no está añadido como foro, así que sus notificaciones no se envían. Cree el foro en los ajustes de foro del panel de administración y asígnelo a este tipo de tarea. ¿Cómo desea proceder?",
   "production.unconnected.back": "Volver a Producciones",
   "production.unconnected.configure": "Configurar conexión",
   "production.unconnected.explanation": "Esta Producción aún no está conectada a KitsuSync. Los ajustes de servidor de Discord, notificaciones, Equipo y almacenamiento estarán disponibles tras la conexión.",

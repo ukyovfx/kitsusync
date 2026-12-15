@@ -343,6 +343,8 @@
   "notifications.test_status_message": "請確認此測試通知。",
   "notifications.test_task_type": "動畫",
   "notifications.test_thread_name": "KitsuSync 測試通知",
+  "ops_alert.unrouted_task_type_title": "KitsuSync: 有任務類型尚未分配論壇",
+  "ops_alert.unrouted_task_type_body": "專案 \"%s\" 的任務類型 \"%s\" 已有實際任務，但尚未新增為論壇，因此該類型的通知不會送出。請在管理介面的論壇設定中建立論壇，並把該任務類型分配給它。您要如何處理？",
   "system.bot": "機器人狀態",
   "admin.actions": "操作",
   "admin.add_user_assignment": "新增使用者指派",

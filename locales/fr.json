@@ -184,6 +184,8 @@
   "notifications.transition_wfa_to_wip": "Renvoyé en reprise",
   "notifications.transition_wip_to_retake": "Un retake a été demandé",
   "notifications.transition_wip_to_wfa": "Prêt pour validation",
+  "ops_alert.unrouted_task_type_title": "KitsuSync : un type de tâche n'a pas de forum",
+  "ops_alert.unrouted_task_type_body": "La Production \"%s\" a de vraies tâches dans le type de tâche \"%s\", mais ce type n'est pas encore ajouté comme forum : ses notifications sont donc perdues. Créez le forum dans les paramètres de forum de l'administration et affectez-lui ce type de tâche. Comment souhaitez-vous procéder ?",
   "production.unconnected.back": "Retour aux Productions",
   "production.unconnected.configure": "Configurer la connexion",
   "production.unconnected.explanation": "Cette Production n'est pas encore connectée à KitsuSync. Les paramètres de serveur Discord, de notification, d'équipe et de stockage seront disponibles après la connexion.",

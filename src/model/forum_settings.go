@@ -368,8 +368,22 @@ func SaveProductionForumSettings(db *gorm.DB, settings ProductionForumSettings) 
 		if _, err := RequeueFailedForumThreadCreations(tx, productionID, settings.Routes); err != nil {
 			return err
 		}
-		return nil
+		return clearUnroutedTaskTypeAlerts(tx, productionID, routedTaskTypeIDs(settings.Routes))
 	})
+}
+
+// clearUnroutedTaskTypeAlerts drops the "owner was told" markers of the Task
+// Types that are routed now, so a route that is removed again later alerts
+// once more. A schema without the settings table has no marker to drop.
+func clearUnroutedTaskTypeAlerts(tx *gorm.DB, productionID string, taskTypeIDs []string) error {
+	if len(taskTypeIDs) == 0 || !tx.Migrator().HasTable(&Setting{}) {
+		return nil
+	}
+	keys := make([]string, 0, len(taskTypeIDs))
+	for _, taskTypeID := range taskTypeIDs {
+		keys = append(keys, UnroutedTaskTypeAlertKey(productionID, taskTypeID))
+	}
+	return tx.Where("key IN ?", keys).Delete(&Setting{}).Error
 }
 
 func deleteProductionForumChildren(tx *gorm.DB, productionID string) error {

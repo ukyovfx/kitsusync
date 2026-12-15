@@ -343,6 +343,8 @@
   "notifications.test_status_message": "请查看此测试通知。",
   "notifications.test_task_type": "动画",
   "notifications.test_thread_name": "KitsuSync 测试通知",
+  "ops_alert.unrouted_task_type_title": "KitsuSync: 有任务类型尚未分配论坛",
+  "ops_alert.unrouted_task_type_body": "项目 \"%s\" 的任务类型 \"%s\" 已有实际任务，但尚未添加为论坛，因此该类型的通知不会被发送。请在管理界面的论坛设置中创建论坛，并把该任务类型分配给它。您要如何处理？",
   "system.bot": "Bot 状态",
   "admin.actions": "操作",
   "admin.add_user_assignment": "添加用户分配",

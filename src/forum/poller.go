@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"sort"
 	"strings"
 	"time"
 
@@ -16,6 +17,16 @@ import (
 // Poller feeds one Kitsu poll into the forum ledger for every Production that
 // is in forum mode. Lane-mode Productions are left to the existing pipeline.
 
+// UnroutedTaskType is a Task Type that has real tasks in a status that would
+// have notified (wfa/retake/done) but no forum route, so this poll drops them
+// without a word. The poll reports it so the caller can tell the owner once.
+type UnroutedTaskType struct {
+	ProductionID   string
+	ProductionName string
+	TaskTypeID     string
+	TaskTypeName   string
+}
+
 // PollResult summarises one forum poll.
 type PollResult struct {
 	Productions int
@@ -27,6 +38,9 @@ type PollResult struct {
 	// Failed counts the tasks whose planning returned an error. Such a task is
 	// logged and skipped; the rest of the poll still runs.
 	Failed int
+	// UnroutedTaskTypes lists the Task Types that had a notification-worthy
+	// task but no route, sorted by Production and Task Type ID.
+	UnroutedTaskTypes []UnroutedTaskType
 }
 
 // Poller holds the poll dependencies.
@@ -114,8 +128,24 @@ func (p Poller) PollProjects(payloads []kitsu.MessagePayload) (PollResult, error
 			routed[route.TaskTypeID] = struct{}{}
 			byType[route.TaskTypeID] = nil
 		}
+		reportedUnrouted := map[string]struct{}{}
 		for _, item := range items {
 			if _, ok := routed[item.TaskType.ID]; !ok {
+				// The unrouted Task Type's tasks are dropped here. A task that
+				// sits in a status the planner would have notified is the proof
+				// that the type is in use, so report the type once per poll
+				// instead of leaving the silence unexplained.
+				if IsTriggerRole(planner.RoleForStatus(item.TaskStatus.TaskStatus.ID)) {
+					if _, reported := reportedUnrouted[item.TaskType.TaskType.ID]; !reported {
+						reportedUnrouted[item.TaskType.TaskType.ID] = struct{}{}
+						result.UnroutedTaskTypes = append(result.UnroutedTaskTypes, UnroutedTaskType{
+							ProductionID:   productionID,
+							ProductionName: item.Project.Project.Name,
+							TaskTypeID:     item.TaskType.TaskType.ID,
+							TaskTypeName:   item.TaskType.TaskType.Name,
+						})
+					}
+				}
 				continue
 			}
 			byType[item.TaskType.ID] = append(byType[item.TaskType.ID], item)
@@ -179,6 +209,13 @@ func (p Poller) PollProjects(payloads []kitsu.MessagePayload) (PollResult, error
 			}
 		}
 	}
+	sort.Slice(result.UnroutedTaskTypes, func(i, j int) bool {
+		left, right := result.UnroutedTaskTypes[i], result.UnroutedTaskTypes[j]
+		if left.ProductionID != right.ProductionID {
+			return left.ProductionID < right.ProductionID
+		}
+		return left.TaskTypeID < right.TaskTypeID
+	})
 	if err := updateBatch.Flush(p.DB); err != nil {
 		return result, err
 	}

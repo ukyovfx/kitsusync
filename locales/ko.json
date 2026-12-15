@@ -343,6 +343,8 @@
   "notifications.test_status_message": "이 테스트 알림을 확인해 주세요.",
   "notifications.test_task_type": "애니메이션",
   "notifications.test_thread_name": "KitsuSync 테스트 알림",
+  "ops_alert.unrouted_task_type_title": "KitsuSync: 포럼이 설정되지 않은 작업 유형이 있습니다",
+  "ops_alert.unrouted_task_type_body": "프로덕션 \"%s\"의 작업 유형 \"%s\"에 실제 작업이 있지만 포럼으로 추가되어 있지 않습니다. 이대로는 이 유형의 알림이 전송되지 않습니다. 관리자 화면의 포럼 설정에서 포럼을 만들어 이 유형에 할당하세요. 어떻게 하시겠습니까?",
   "system.bot": "봇 상태",
   "admin.actions": "작업",
   "admin.add_user_assignment": "사용자 배정 추가",
