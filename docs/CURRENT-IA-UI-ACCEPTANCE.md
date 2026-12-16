@@ -42,10 +42,10 @@ Use the repo-supported authenticated preview/browser workflow. Browser-rendered 
 ## Connections normal — `/bot/admin/bot`
 
 - [ ] Kitsu and Discord are separate named cards with independent status badges.
-- [ ] Cards are equal-height and aligned on desktop without fake filler content.
+- [ ] Cards are equal-height and aligned on desktop without fake filler content; the shorter card's closing block absorbs the leftover height.
 - [ ] Kitsu host and the saved Kitsu Bot token state are visible as safe metadata.
-- [ ] A saved secret is stated as `設定済み` / `Configured`; the normal view renders no bullet mask, no plaintext, and no editable token control.
-- [ ] Discord Bot token state is stated the same way.
+- [ ] A saved secret renders as a read-only, field-shaped bullet mask (`設定済み` / `Configured` for assistive tech); the normal view renders no plaintext and no editable token control.
+- [ ] Discord Bot token state renders as the same read-only masked field, and an absent token reads `未設定` / `Not configured`.
 - [ ] The ops alert channel and DM recipient render as one-line values (`#channel`, linked display name) with `未設定` / `Not configured` when unset, and no editable control.
 - [ ] The Bot invite URL is one line with a copy action, and the permission list starts closed.
 - [ ] Bot identity appears as a read-only row.

@@ -340,7 +340,7 @@ button,input,select{font:inherit}
 .section-stack>.section-card{min-width:0}
 .section-card{border-radius:var(--radius-lg);padding:14px;background:var(--surface-subtle);}
 .connections-card{padding:18px;}
- .connections-summary-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}.connections-summary-grid>.connections-card{height:auto;display:flex;flex-direction:column;border-radius:14px;padding:12px;background:rgba(255,255,255,.045);border-color:rgba(255,255,255,.14);box-shadow:inset 0 1px 0 rgba(255,255,255,.045)}.connections-summary-grid .connection-field-list{flex:1}
+ .connections-summary-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:stretch}.connections-summary-grid>.connections-card{height:auto;display:flex;flex-direction:column;border-radius:14px;padding:12px;background:rgba(255,255,255,.045);border-color:rgba(255,255,255,.14);box-shadow:inset 0 1px 0 rgba(255,255,255,.045)}.connections-summary-grid>.connections-card>.connection-advanced-details{margin-top:auto}.connections-summary-grid .connection-field-list{flex:1}
  .connections-summary-grid .connection-field-list,.connections-edit-grid .connection-field-list{gap:3px;}
  .connections-summary-grid .connection-field-row{grid-template-columns:minmax(96px,.8fr) minmax(0,1.2fr);min-height:32px;gap:10px;}
 .connections-card-header{align-items:center;margin-bottom:14px;}
@@ -1219,6 +1219,11 @@ body.login-surface main:has(.login-card[style*="520px"]) .login-card{background:
   .conn-field-head .conn-field-label{margin:0}
   .conn-field-state{font-size:13px;color:var(--text);min-width:0;overflow-wrap:anywhere;text-align:right}
   .conn-field-state.is-unset{color:var(--muted-2)}
+  /* A saved secret renders as a read-only field-shaped mask; the value itself never renders. */
+  .conn-secret-field{margin-top:12px}
+  .connections-card .connections-card-header+.conn-secret-field{margin-top:0}
+  .conn-robox{display:flex;align-items:center;min-height:36px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:rgba(0,0,0,.25);color:var(--muted-2);font-size:11px;letter-spacing:3px;overflow:hidden;white-space:nowrap}
+  .conn-robox.is-unset{letter-spacing:0;font-size:13px}
   .conn-status-note{margin-top:0}
   .conn-note{font-size:12px;color:var(--muted);margin-top:6px}
   .conn-kvrow{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}

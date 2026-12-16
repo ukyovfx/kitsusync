@@ -531,12 +531,11 @@ func TestConnectionsDisplayUsesSharedFieldRows(t *testing.T) {
 	req := httptest.NewRequest("GET", "/bot/admin/bot?lang=ja", nil)
 	body := renderConnectionsDisplayBodyWithHealthRaw("ja", req, db, "Kitsu接続を設定してください", "bad", "対応が必要", "http://127.0.0.1:8080", "", false, false)
 
-	if !strings.Contains(body, `<div class="conn-kvrow"><span class="k">Kitsu Bot APIトークン</span><span class="v is-unset">未設定</span></div>`) ||
-		!strings.Contains(body, `<div class="conn-kvrow"><span class="k">Discord Botトークン</span><span class="v is-unset">未設定</span></div>`) {
-		t.Fatalf("expected both unset token values stated as not configured in the summary, got:\n%s", body)
+	if got := strings.Count(body, `<div class="conn-robox is-unset">未設定</div>`); got != 2 {
+		t.Fatalf("expected both unset token values stated as not configured in the summary, got %d:\n%s", got, body)
 	}
-	if strings.Contains(body, `conn-robox`) || strings.Contains(body, `type="password"`) {
-		t.Fatal("normal Connections view must not render an editable token control")
+	if strings.Contains(body, connectionSecretMask) || strings.Contains(body, `type="password"`) {
+		t.Fatal("normal Connections view must not render a secret or an editable token control")
 	}
 	if !strings.Contains(body, `class="hostrow"><span class="hostval">http://127.0.0.1:8080</span>`) || !strings.Contains(body, `class="status-pill warning"`) {
 		t.Fatal("expected external URL hostrow and semantic status badge")
