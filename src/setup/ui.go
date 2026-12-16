@@ -340,7 +340,7 @@ button,input,select{font:inherit}
 .section-stack>.section-card{min-width:0}
 .section-card{border-radius:var(--radius-lg);padding:14px;background:var(--surface-subtle);}
 .connections-card{padding:18px;}
- .connections-summary-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:stretch}.connections-summary-grid>.connections-card{height:auto;display:flex;flex-direction:column;border-radius:14px;padding:12px;background:rgba(255,255,255,.045);border-color:rgba(255,255,255,.14);box-shadow:inset 0 1px 0 rgba(255,255,255,.045)}.connections-summary-grid .connection-field-list{flex:1}
+ .connections-summary-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}.connections-summary-grid>.connections-card{height:auto;display:flex;flex-direction:column;border-radius:14px;padding:12px;background:rgba(255,255,255,.045);border-color:rgba(255,255,255,.14);box-shadow:inset 0 1px 0 rgba(255,255,255,.045)}.connections-summary-grid .connection-field-list{flex:1}
  .connections-summary-grid .connection-field-list,.connections-edit-grid .connection-field-list{gap:3px;}
  .connections-summary-grid .connection-field-row{grid-template-columns:minmax(96px,.8fr) minmax(0,1.2fr);min-height:32px;gap:10px;}
 .connections-card-header{align-items:center;margin-bottom:14px;}
@@ -459,6 +459,11 @@ code{background:rgba(255,255,255,.06);padding:4px 8px;border-radius:10px;color:#
 .forum-map-table{table-layout:fixed}
 .forum-map-table th,.forum-map-table td{vertical-align:middle}
 .forum-map-table tr>*:first-child{width:40%}
+.forum-result-new{margin:12px 0 6px}
+.forum-result-created{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px;padding:0;list-style:none}
+.forum-result-created li{padding:4px 10px;border:1px solid var(--border-default);border-radius:var(--status-radius);background:var(--surface-control);color:var(--color-content-muted);font-size:12px}
+.forum-result-existing{margin-top:12px}
+.forum-list-status{max-width:70ch}
 @media(max-width:760px){.forum-map-table,.forum-map-table tbody{display:block;width:100%;min-width:0}.forum-map-table tr{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;padding:10px 0;border-top:1px solid var(--line)}.forum-map-table tr:first-child{padding-top:0;border-top:0}.forum-map-table tr>*{display:block;width:auto;min-width:0;padding:0;border:0}}
 .delete-title{margin:0 0 10px;font-size:18px;letter-spacing:-.03em;}
 .delete-text{color:var(--muted);line-height:1.7;margin-bottom:14px;}
@@ -1209,13 +1214,33 @@ body.login-surface main:has(.login-card[style*="520px"]) .login-card{background:
      stacked cards; spacing follows a 4px grid. */
   .conn-field-label{display:block;font-size:13px;color:var(--muted-2);margin:12px 0 6px}
   .connections-card .conn-field-label:first-of-type{margin-top:0}
-  .conn-robox{display:flex;align-items:center;height:36px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:rgba(0,0,0,.25);color:var(--muted-2);font-size:11px;letter-spacing:3px;overflow:hidden;white-space:nowrap}
-  .conn-robox.is-unset{letter-spacing:0;font-size:13px}
+  /* A settings row states the saved value; its control changes it. */
+  .conn-field-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:12px 0 6px}
+  .conn-field-head .conn-field-label{margin:0}
+  .conn-field-state{font-size:13px;color:var(--text);min-width:0;overflow-wrap:anywhere;text-align:right}
+  .conn-field-state.is-unset{color:var(--muted-2)}
+  .conn-status-note{margin-top:0}
   .conn-note{font-size:12px;color:var(--muted);margin-top:6px}
-  .conn-kvrow{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
+  .conn-kvrow{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
   .conn-kvrow .k{font-size:13px;color:var(--muted-2);flex:none}
-  .conn-kvrow .v{font-size:13px;text-align:right}
+  .conn-kvrow .v{font-size:13px;text-align:right;min-width:0;overflow-wrap:anywhere}
+  .conn-kvrow .v.is-unset{color:var(--muted-2)}
+  /* A row directly under the card header continues the header, so it carries
+     no separating hairline of its own. */
+  .connections-card .connections-card-header+.conn-kvrow{margin-top:12px;padding-top:0;border-top:0}
+  .conn-invite-block{margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
+  .conn-invite-block .conn-field-label{margin:0 0 6px}
+  .conn-invite-line{display:flex;align-items:center;gap:8px;min-width:0}
+  .conn-invite-link{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px}
+  .conn-invite-perms{margin-top:8px}
+  .conn-invite-perms>summary{cursor:pointer;list-style:none;font-size:12px;color:var(--muted-2);display:flex;align-items:center;gap:6px}
+  .conn-invite-perms>summary::-webkit-details-marker{display:none}
+  .conn-invite-perms>summary .chev{color:var(--muted)}
+  .conn-invite-perms[open]>summary .chev{transform:rotate(90deg)}
+  .conn-invite-perms>.conn-note{margin-top:4px}
+  .connections-card .conn-copy-btn{min-height:28px;min-width:0;padding:0 10px;font-size:12px}
   .conn-card-actions{margin-top:auto;padding-top:16px}
+  .connections-card .conn-card-actions{border-top:1px solid var(--line)}
   .hostrow{min-width:0}
   .hostval{overflow-wrap:anywhere}
   .flat-section{margin-top:24px;padding-top:20px;border-top:1px solid var(--line)}
@@ -1267,7 +1292,10 @@ body.login-surface main:has(.login-card[style*="520px"]) .login-card{background:
   .current-problem-row .dot{width:9px;height:9px;border-radius:50%;background:#c45656;margin-top:6px;flex:none}
   .current-problem-row .body{flex:1;font-size:13.5px;min-width:0}
   .current-problem-row .sub{font-size:12.5px;color:var(--muted);margin-top:2px}
+  .current-problem-row.is-transient .dot{background:var(--warning)}
+  .current-problem-row.is-transient .body{color:var(--muted)}
   .current-problem-row .linkbtn{flex:none;background:none;border:0;color:var(--accent-2);font-size:12.5px;cursor:pointer;white-space:nowrap;text-decoration:none}
+  @media (max-width:640px){.current-problem-row{flex-wrap:wrap}.current-problem-row .body{flex:1 1 0}.current-problem-row .linkbtn{flex:1 1 100%;margin-left:19px}}
   .system-status-sections .pipeline-health-action{height:32px;display:inline-flex;align-items:center}
   .handoff-override-row{display:flex;align-items:flex-start;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
   .handoff-override-row .src{width:150px;flex:none;font-size:13.5px;padding-top:4px}
@@ -1277,7 +1305,7 @@ body.login-surface main:has(.login-card[style*="520px"]) .login-card{background:
   .route-item[hidden],.route-row[hidden],.route-editor[hidden],.route-targets-editor[hidden],.handoff-override-row select[hidden],[data-handoff-override-root] select[hidden],[data-handoff-noassignee-summary][hidden],[data-handoff-member-summary][hidden],[data-handoff-noassignee-note][hidden],.handoff-override-editor[hidden],.handoff-override-row [data-ov-reset][hidden],.handoff-override-row [data-handoff-summary][hidden],.route-edit-actions[hidden],[data-route-edit-start][hidden],[data-route-back][hidden],.editorial-workbench .btn[hidden],.editorial-workbench .btn-ghost[hidden]{display:none}
   .editorial-workbench .connection-external-url-controls .btn,.editorial-workbench .connection-external-url-controls .btn-ghost{flex:0 0 auto;width:auto;white-space:nowrap}
   .system-status-sections .system-observability-grid{margin-top:var(--system-status-heading-to-content)}
-  @media(max-width:760px){.role-boxes{grid-template-columns:1fr}.route-row,.handoff-override-row{flex-direction:column;gap:6px}.route-row .route-src,.handoff-override-row .src{width:auto;padding-top:0}.route-editor,.handoff-override-editor{margin-left:0}.conn-kvrow{flex-direction:column;align-items:flex-start}.conn-kvrow .v{text-align:left}}
+  @media(max-width:760px){.role-boxes{grid-template-columns:1fr}.route-row,.handoff-override-row{flex-direction:column;gap:6px}.route-row .route-src,.handoff-override-row .src{width:auto;padding-top:0}.route-editor,.handoff-override-editor{margin-left:0}.conn-kvrow{flex-direction:column;align-items:flex-start}.conn-kvrow .v{text-align:left}.conn-field-head{flex-direction:column;align-items:flex-start;gap:2px}.conn-field-state{text-align:left}}
   /* Connection settings (/bot/admin/bot): wide horizontal receiver band matching connection cards. */
   .editorial-workbench .connections-receiver-section{border-radius:8px;padding:14px;background:var(--surface-subtle);border-color:rgba(255,255,255,.14);box-shadow:inset 0 1px 0 rgba(255,255,255,.045);margin-top:16px}
   .editorial-workbench .connections-edit-stack .connections-receiver-section{margin-top:0}

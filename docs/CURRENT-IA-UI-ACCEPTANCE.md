@@ -43,10 +43,12 @@ Use the repo-supported authenticated preview/browser workflow. Browser-rendered 
 
 - [ ] Kitsu and Discord are separate named cards with independent status badges.
 - [ ] Cards are equal-height and aligned on desktop without fake filler content.
-- [ ] Kitsu host and masked Kitsu Bot token are visible as safe metadata.
-- [ ] Masked secrets use the fixed bullet mask and never reveal plaintext.
-- [ ] Discord Bot token is similarly masked.
-- [ ] No Bot identity row appears in the normal card.
+- [ ] Kitsu host and the saved Kitsu Bot token state are visible as safe metadata.
+- [ ] A saved secret is stated as `設定済み` / `Configured`; the normal view renders no bullet mask, no plaintext, and no editable token control.
+- [ ] Discord Bot token state is stated the same way.
+- [ ] The ops alert channel and DM recipient render as one-line values (`#channel`, linked display name) with `未設定` / `Not configured` when unset, and no editable control.
+- [ ] The Bot invite URL is one line with a copy action, and the permission list starts closed.
+- [ ] Bot identity appears as a read-only row.
 - [ ] Normal and edit action rows use the same shared spacing token and control gap.
 - [ ] Edit and New Production Connection actions are clear and current-IA routes.
 
@@ -54,6 +56,7 @@ Use the repo-supported authenticated preview/browser workflow. Browser-rendered 
 
 - [ ] Kitsu and Discord edit cards remain independent and equal-height on desktop.
 - [ ] Kitsu host/token and Discord token fields retain their labels and secret handling.
+- [ ] Each credential label states the saved value on the same line, and the bullet mask appears only as the empty input's placeholder.
 - [ ] Normal edit mode shows the resolved Kitsu host as a quiet read-only value, says it was detected/configured automatically, and offers compact `Change manually` / `Use automatic endpoint` controls without a page reload.
 - [ ] Manual endpoint mode preserves existing validation and persistence behavior and does not submit a display placeholder as the host.
 - [ ] External Kitsu URL is the only normal Advanced setting, with a separate Save action disabled until the value changes; Check link stays compact beside the field, opens the saved URL without persisting edits, and wraps cleanly on mobile.

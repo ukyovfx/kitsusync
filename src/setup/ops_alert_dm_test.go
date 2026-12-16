@@ -79,8 +79,13 @@ func TestOpsAlertDMUserSettingRoundTripAndUI(t *testing.T) {
 	if !strings.Contains(editSelect, `<select id="ops-alert-dm-user-id" name="app_ops_alert_dm_user_id" onchange="this.form.submit()">`) {
 		t.Fatalf("expected auto-save select for ops alert DM user: %s", editSelect)
 	}
-	if !strings.Contains(editSelect, "AdminDiscord (223456789012345678)") {
-		t.Fatalf("expected linked user option in select: %s", editSelect)
+	// The option is named by the user name, never by the stored Discord server
+	// display name.
+	if !strings.Contains(editSelect, `<option value="223456789012345678" selected>Admin User</option>`) {
+		t.Fatalf("expected linked user option by user name in select: %s", editSelect)
+	}
+	if strings.Contains(editSelect, "AdminDiscord") {
+		t.Fatalf("DM recipient must not be named by the Discord server display name: %s", editSelect)
 	}
 
 	// Clearing DM user ID removes the setting.

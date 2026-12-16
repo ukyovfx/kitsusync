@@ -383,7 +383,7 @@ func TestForumResultPanelAfterPartialCreateFailure(t *testing.T) {
 		settings.Tags = append(settings.Tags, model.ProductionForumTag{ProductionID: "p1", ForumChannelID: "f-anim", Role: role, TagID: "tag-" + role})
 	}
 	taskTypes := []kitsu.TaskType{{ID: "tt-anim", Name: "Animation"}, {ID: "tt-comp", Name: "Compositing"}}
-	panel := renderForumResultPanel("en", settings, taskTypes, nil, "Could not create forum \"Compositing\"", false)
+	panel := renderForumResultPanel("en", settings, taskTypes, nil, "Could not create forum \"Compositing\"", false, nil)
 	for _, want := range []string{"Result: failed", "Could not create forum", "#animation", "Not created", "Task Types with a forum: 1, not created: 1"} {
 		if !strings.Contains(panel, want) {
 			t.Fatalf("partial-failure panel missing %q: %s", want, panel)
@@ -391,5 +391,169 @@ func TestForumResultPanelAfterPartialCreateFailure(t *testing.T) {
 	}
 	if strings.Count(panel, `status-pill success">Yes`) != 2 || strings.Count(panel, `status-pill warning">No<`) != 0 || strings.Count(panel, `<td></td>`) != 6 {
 		t.Fatalf("tag states are wrong for a forum with two of four tags: %s", panel)
+	}
+}
+
+// A successful create names only the forums that press created and keeps the
+// Production's existing forums folded away, so the result answers "what did the
+// button just do" instead of repeating the whole forum state.
+func TestForumResultPanelNamesOnlyTheForumsThePressCreated(t *testing.T) {
+	settings := model.ProductionForumSettings{Config: model.ProductionForumConfig{ProductionID: "p1", GuildID: "g1"}}
+	for _, forum := range [][3]string{{"tt-anim", "Animation", "f-anim"}, {"tt-comp", "Compositing", "f-comp"}, {"tt-sim", "Simulation", "f-sim"}, {"tt-rec", "Recording", "f-rec"}} {
+		settings.Routes = append(settings.Routes, model.ProductionForumRoute{ProductionID: "p1", TaskTypeID: forum[0], TaskTypeName: forum[1], ForumChannelID: forum[2], ForumChannelName: strings.ToLower(forum[1])})
+		for _, role := range forumRoleOptions {
+			settings.Tags = append(settings.Tags, model.ProductionForumTag{ProductionID: "p1", ForumChannelID: forum[2], Role: role, TagID: forum[2] + "-" + role})
+		}
+	}
+	taskTypes := []kitsu.TaskType{{ID: "tt-anim", Name: "Animation"}, {ID: "tt-comp", Name: "Compositing"}, {ID: "tt-sim", Name: "Simulation"}, {ID: "tt-rec", Name: "Recording"}, {ID: "tt-sfx", Name: "SFX"}}
+	panel := renderForumResultPanel("en", settings, taskTypes, nil, "", true, parseCreatedTaskTypes("tt-sim,tt-rec"))
+
+	newly := panel[strings.Index(panel, `class="forum-result-created"`):]
+	newly = newly[:strings.Index(newly, "</ul>")]
+	if !strings.Contains(panel, "Forums created now: 2") || !strings.Contains(newly, "#simulation") || !strings.Contains(newly, "#recording") {
+		t.Fatalf("the forums this press created are not the main display: %s", panel)
+	}
+	if strings.Contains(newly, "#animation") || strings.Contains(newly, "#compositing") {
+		t.Fatalf("forums that already existed are listed as new: %s", newly)
+	}
+	folded := panel[strings.Index(panel, "<details"):]
+	folded = folded[:strings.Index(folded, "</details>")]
+	if !strings.Contains(folded, "Existing forums: 2") || !strings.Contains(folded, "#animation") || !strings.Contains(folded, "#compositing") {
+		t.Fatalf("existing forums are not kept behind the disclosure: %s", folded)
+	}
+	if strings.Contains(panel[:strings.Index(panel, "<details")], "#animation") {
+		t.Fatalf("an existing forum is listed outside the disclosure: %s", panel)
+	}
+	if !strings.Contains(panel, "Task Types with a forum: 4, not created: 1") {
+		t.Fatalf("the created and remaining counts are missing: %s", panel)
+	}
+}
+
+// A press that found every forum already in place still reports success without
+// pretending it created something.
+func TestForumResultPanelSaysWhenNothingWasNewlyCreated(t *testing.T) {
+	settings := model.ProductionForumSettings{Config: model.ProductionForumConfig{ProductionID: "p1", GuildID: "g1"}}
+	settings.Routes = []model.ProductionForumRoute{{ProductionID: "p1", TaskTypeID: "tt-anim", TaskTypeName: "Animation", ForumChannelID: "f-anim", ForumChannelName: "animation"}}
+	settings.Tags = append(settings.Tags, model.ProductionForumTag{ProductionID: "p1", ForumChannelID: "f-anim", Role: model.ForumRoleWFA, TagID: "t1"})
+	taskTypes := []kitsu.TaskType{{ID: "tt-anim", Name: "Animation"}, {ID: "tt-comp", Name: "Compositing"}}
+	panel := renderForumResultPanel("en", settings, taskTypes, nil, "", true, parseCreatedTaskTypes(""))
+	if !strings.Contains(panel, "No forum was newly created") {
+		t.Fatalf("a press that created nothing must say so: %s", panel)
+	}
+	if strings.Contains(panel, `class="forum-result-created"`) {
+		t.Fatalf("an empty created list must not render: %s", panel)
+	}
+	if !strings.Contains(panel, "Task Types with a forum: 1, not created: 1") {
+		t.Fatalf("the counts are missing: %s", panel)
+	}
+}
+
+// newlyRoutedTaskTypes names only the Task Types a press gave a forum to, and
+// the query it writes round-trips through parseCreatedTaskTypes.
+func TestNewlyRoutedTaskTypesAndCreatedQuery(t *testing.T) {
+	routes := []model.ProductionForumRoute{
+		{TaskTypeID: "tt-anim", ForumChannelID: "f-anim"},
+		{TaskTypeID: "tt-sim", ForumChannelID: "f-sim"},
+		{TaskTypeID: "tt-sfx"},
+	}
+	if got := strings.Join(newlyRoutedTaskTypes(routes, map[string]string{"tt-anim": "f-anim"}), ","); got != "tt-sim" {
+		t.Fatalf("newly routed = %q, want tt-sim", got)
+	}
+	if got := createdQuery(nil); got != "" {
+		t.Fatalf("empty created list must not write a query, got %q", got)
+	}
+	query := createdQuery([]string{"tt-sim", "tt-sfx"})
+	if !strings.HasPrefix(query, "&created=") {
+		t.Fatalf("created query = %q", query)
+	}
+	values, err := url.ParseQuery(strings.TrimPrefix(query, "&"))
+	if err != nil {
+		t.Fatalf("created query does not parse: %v", err)
+	}
+	if ids := parseCreatedTaskTypes(values.Get("created")); len(ids) != 2 {
+		t.Fatalf("parsed created IDs = %v", ids)
+	} else if _, ok := ids["tt-sfx"]; !ok {
+		t.Fatalf("parsed created IDs lost tt-sfx: %v", ids)
+	}
+}
+
+// The page a create press returns to names the new forums first and reports the
+// forum list it could not re-read as a small transient status below the result,
+// never mixed into the success itself.
+func TestForumCreateRedirectNamesNewForumsAndKeepsListWarningApart(t *testing.T) {
+	stubForumLookups(t, nil)
+	stubForumTaskTypeList(t, savedTaskTypesPlus("tt-sim", "Simulation")...)
+	db := newForumPageDB(t)
+	if w := forumPost(t, db, completeForumForm()); w.Code != http.StatusSeeOther {
+		t.Fatalf("seed save status = %d: %s", w.Code, w.Body.String())
+	}
+	var createdForums []string
+	stubForumCreate(t, &createdForums)
+
+	form := url.Values{"project": {"p1"}, "guild_id": {"g1"}, "action": {"create_forums"}}
+	form["tt_id"] = []string{"tt-anim", "tt-comp", "tt-sim"}
+	form["tt_create"] = []string{"tt-sim"}
+	form["tt_name"] = []string{"Animation", "Compositing", "Simulation"}
+	form["tt_forum"] = []string{"f-anim", "f-comp", ""}
+	w := forumPost(t, db, form)
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("create status = %d: %s", w.Code, w.Body.String())
+	}
+	location := w.Header().Get("Location")
+	if !strings.Contains(location, "msg=forums_created") || !strings.Contains(location, "created=tt-sim") {
+		t.Fatalf("redirect = %q, want the created Task Type carried to the page", location)
+	}
+
+	page := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, location, nil)
+	forumHandler(db)(page, req)
+	if page.Code != http.StatusOK {
+		t.Fatalf("result page status = %d", page.Code)
+	}
+	body := page.Body.String()
+	panelStart := strings.Index(body, `id="forum-result"`)
+	if panelStart < 0 {
+		t.Fatalf("the result panel is missing: %s", body)
+	}
+	panel := body[panelStart:]
+	panel = panel[:strings.Index(panel, "</section>")]
+	newly := panel[strings.Index(panel, `class="forum-result-created"`):]
+	newly = newly[:strings.Index(newly, "</ul>")]
+	if !strings.Contains(newly, "#Simulation") && !strings.Contains(newly, "#simulation") {
+		t.Fatalf("the created forum is not the main display: %s", panel)
+	}
+	if strings.Contains(newly, "animation") {
+		t.Fatalf("a forum that already existed is shown as created: %s", newly)
+	}
+	if strings.Contains(panel, "forum-list-status") {
+		t.Fatalf("the forum list status is mixed into the result panel: %s", panel)
+	}
+	listStart := strings.Index(body, `class="field-help forum-list-status"`)
+	if listStart < 0 {
+		t.Fatalf("the page must still say that the forum list could not be read: %s", body)
+	}
+	if listStart < panelStart {
+		t.Fatalf("the forum list status sits above the create result: %s", body)
+	}
+	if !strings.Contains(body, "This is often a temporary failure") {
+		t.Fatalf("the forum list status does not say the failure is transient: %s", body)
+	}
+}
+
+// Without a Bot token or server ID the unreadable forum list is a configuration
+// problem, not a transient one, so the page keeps the setup wording.
+func TestForumListStatusKeepsSetupWordingWithoutDiscordConfiguration(t *testing.T) {
+	stubForumLookups(t, nil)
+	db := newForumPageDB(t)
+	handler := ForumSettingsHandler(db, func() (string, string) { return "", "" })
+	req := httptest.NewRequest(http.MethodGet, "/bot/admin/forum?project=p1&lang=en", nil)
+	w := httptest.NewRecorder()
+	handler(w, req)
+	body := w.Body.String()
+	if !strings.Contains(body, "Could not read the Discord forum list") {
+		t.Fatalf("the setup wording is missing: %s", body)
+	}
+	if strings.Contains(body, "This is often a temporary failure") {
+		t.Fatalf("a missing configuration is reported as a transient failure: %s", body)
 	}
 }

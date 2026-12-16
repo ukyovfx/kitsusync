@@ -1068,8 +1068,11 @@ func TestConnectionsSummaryUsesTwoExplicitPeerCards(t *testing.T) {
 	if strings.Contains(body, "Authentication:") || strings.Contains(body, "KitsuSync") || strings.Contains(body, "Hidden") {
 		t.Fatal("summary exposes redundant identity or secret metadata")
 	}
-	if strings.Contains(body, "configured-token") || strings.Contains(body, "configured-kitsu-token") || strings.Contains(body, "Saved token is not displayed.") || !strings.Contains(body, connectionSecretMask) {
+	if strings.Contains(body, "configured-token") || strings.Contains(body, "configured-kitsu-token") || strings.Contains(body, "Saved token is not displayed.") || strings.Contains(body, connectionSecretMask) {
 		t.Fatal("summary secret handling is incorrect")
+	}
+	if !strings.Contains(body, `class="v">Configured</span>`) {
+		t.Fatal("summary does not state the saved secret as configured")
 	}
 	if !strings.Contains(body, "Kitsu Bot API token") || !strings.Contains(body, "Discord Bot Token") {
 		t.Fatal("summary is missing the canonical masked token rows")
@@ -1087,7 +1090,7 @@ func TestConnectionsSummaryUsesTwoExplicitPeerCards(t *testing.T) {
 		t.Fatal("unified edit connection button missing ?edit=1 target")
 	}
 	body = renderConnectionsDisplayBodyWithHealth("ja", httptest.NewRequest("GET", "/bot/admin/bot?lang=ja", nil), db, "", "ok", "接続済み", "https://kitsu.example.test", "configured-token", true, true)
-	if !strings.Contains(body, "Kitsu接続") || !strings.Contains(body, "Discord Bot接続") || strings.Contains(body, "configured-token") || !strings.Contains(body, connectionSecretMask) {
+	if !strings.Contains(body, "Kitsu接続") || !strings.Contains(body, "Discord Bot接続") || strings.Contains(body, "configured-token") || strings.Contains(body, connectionSecretMask) || !strings.Contains(body, `class="v">設定済み</span>`) {
 		t.Fatal("Japanese summary did not preserve explicit service labels or secret safety")
 	}
 	if strings.Contains(body, "conn-card-actions") || strings.Contains(body, "編集して設定") {
@@ -1308,7 +1311,7 @@ func TestUserLinkingSaveStartsDisabledAndTracksChangedSelection(t *testing.T) {
 		SelectedGuild: DiscordGuild{ID: "123456789012345677", Name: "Studio"},
 		Options:       []globalDiscordUserOption{{ID: "123456789012345678", Name: "Discord One"}},
 	}
-	body := renderGlobalUserLinkingTable(db, "en", directory, []KitsuPerson{{ID: "user-1", FullName: "User One", Active: true}})
+	body := renderGlobalUserLinkingTable(db, "en", directory, []KitsuPerson{{ID: "user-1", FullName: "User One", Active: true}}, nil)
 	if !strings.Contains(body, `id="user-linking-save" disabled`) {
 		t.Fatal("User Linking Save was not disabled initially")
 	}

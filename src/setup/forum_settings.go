@@ -231,9 +231,12 @@ func ForumSettingsHandler(db *gorm.DB, discordSettings func() (botToken, fallbac
 					fmt.Fprint(w, renderForumSettingsPage(db, r, lang, *project, botToken, fallbackGuildID, &submitted, err))
 					return
 				}
+				previousForums := savedForumByTaskType(db, projectID)
 				created, err := createForumsForTaskTypes(db, projectID, botToken, fallbackGuildID, submitted)
 				if err == nil {
-					http.Redirect(w, r, withLang("/bot/admin/forum?project="+url.QueryEscape(projectID), r)+"&msg=forums_created", http.StatusSeeOther)
+					target := withLang("/bot/admin/forum?project="+url.QueryEscape(projectID), r) + "&msg=forums_created"
+					target += createdQuery(newlyRoutedTaskTypes(created.Routes, previousForums))
+					http.Redirect(w, r, target, http.StatusSeeOther)
 					return
 				}
 				// The forums may already exist, so show what was made and what is left.
@@ -302,6 +305,54 @@ func ForumSettingsHandler(db *gorm.DB, discordSettings func() (botToken, fallbac
 		}
 		fmt.Fprint(w, renderForumSettingsPage(db, r, lang, *project, botToken, fallbackGuildID, nil, nil))
 	}
+}
+
+// savedForumByTaskType reads the forum each Task Type was routed to before a
+// create press, so the result can show only the forums that press created.
+func savedForumByTaskType(db *gorm.DB, productionID string) map[string]string {
+	saved, ok, err := model.LoadProductionForumSettings(db, productionID)
+	if err != nil || !ok {
+		return nil
+	}
+	forums := make(map[string]string, len(saved.Routes))
+	for _, route := range saved.Routes {
+		forums[route.TaskTypeID] = strings.TrimSpace(route.ForumChannelID)
+	}
+	return forums
+}
+
+// newlyRoutedTaskTypes names the Task Types this press gave a forum to: a route
+// that carries a forum now and carried none before the press.
+func newlyRoutedTaskTypes(routes []model.ProductionForumRoute, previous map[string]string) []string {
+	var ids []string
+	for _, route := range routes {
+		if strings.TrimSpace(route.ForumChannelID) == "" || strings.TrimSpace(previous[route.TaskTypeID]) != "" {
+			continue
+		}
+		ids = append(ids, route.TaskTypeID)
+	}
+	return ids
+}
+
+// createdQuery carries the Task Types a create press just gave a forum to. The
+// redirected page names the new forums first instead of repeating the whole
+// Production's forum state.
+func createdQuery(taskTypeIDs []string) string {
+	if len(taskTypeIDs) == 0 {
+		return ""
+	}
+	return "&created=" + url.QueryEscape(strings.Join(taskTypeIDs, ","))
+}
+
+// parseCreatedTaskTypes reads the Task Type IDs createdQuery wrote.
+func parseCreatedTaskTypes(raw string) map[string]struct{} {
+	created := map[string]struct{}{}
+	for _, id := range strings.Split(raw, ",") {
+		if id = strings.TrimSpace(id); id != "" {
+			created[id] = struct{}{}
+		}
+	}
+	return created
 }
 
 // resetUnroutedTaskTypeAlertRetries drops the in-memory retry counts of the
@@ -477,8 +528,17 @@ func renderForumSettingsPage(db *gorm.DB, r *http.Request, lang string, project 
 	if statusErr != nil {
 		notices.WriteString(`<p class="field-help" role="status">` + esc(tr(lang, "forum.could_not_read_the_kitsu_status")) + `</p>`)
 	}
+	// A forum list the page could not read is a status of its own: it sits below
+	// the creation result as small text, so a create that worked is never
+	// mixed with a read that failed. Without a Bot token or server ID it is a
+	// configuration problem instead of a transient one.
+	listNotice := ""
 	if forumErr != nil {
-		notices.WriteString(`<p class="field-help" role="status">` + esc(tr(lang, "forum.could_not_read_the_discord_forum")) + `</p>`)
+		key := "forum.could_not_read_the_discord_forum"
+		if strings.TrimSpace(botToken) != "" && guildID != "" {
+			key = "forum.forum_list_temporarily_unavailable"
+		}
+		listNotice = `<p class="field-help forum-list-status" role="status">` + esc(tr(lang, key)) + `</p>`
 	}
 	if staleNotice != "" {
 		notices.WriteString(`<p class="field-help" role="status">` + esc(staleNotice) + `</p>`)
@@ -563,18 +623,19 @@ func renderForumSettingsPage(db *gorm.DB, r *http.Request, lang string, project 
 		} else if autoCheck != "" {
 			failure = autoCheck
 		}
-		result = renderForumResultPanel(lang, current, taskTypes, forumNames, failure, r.FormValue("msg") == "forums_created")
+		result = renderForumResultPanel(lang, current, taskTypes, forumNames, failure, r.FormValue("msg") == "forums_created", parseCreatedTaskTypes(r.FormValue("created")))
 	}
 
-	body := `<div class="section-stack"><section class="section-card glass"><h2>` + esc(project.Name) + `</h2></section>` + errorHTML + notices.String() + result + form + `</div>`
+	body := `<div class="section-stack"><section class="section-card glass"><h2>` + esc(project.Name) + `</h2></section>` + errorHTML + notices.String() + result + listNotice + form + `</div>`
 	return adminPage(lang, tr(lang, "forum.forum_notification_settings"), r, body)
 }
 
-// renderForumResultPanel shows what the forum creation produced and the current
-// state: for each Task Type the forum it posts to and which of the four role
-// tags exist, plus the failure (if any) in the operator's words. failure is
-// shown as is; it is already written for the operator.
-func renderForumResultPanel(lang string, current model.ProductionForumSettings, taskTypes []kitsu.TaskType, forumNames map[string]string, failure string, justCreated bool) string {
+// renderForumResultPanel reports what the forum creation produced. A press that
+// worked names only the forums it created and keeps the Production's existing
+// forums folded away behind a disclosure; a failure keeps the full per-Task-Type
+// state next to the failure text, so nothing is lost when something went wrong.
+// createdTaskTypes holds the Task Types the press just gave a forum to.
+func renderForumResultPanel(lang string, current model.ProductionForumSettings, taskTypes []kitsu.TaskType, forumNames map[string]string, failure string, justCreated bool, createdTaskTypes map[string]struct{}) string {
 	tagRoles := map[string]struct{}{}
 	for _, tag := range current.Tags {
 		tagRoles[tag.ForumChannelID+"|"+tag.Role] = struct{}{}
@@ -582,6 +643,16 @@ func renderForumResultPanel(lang string, current model.ProductionForumSettings, 
 	routeByTaskType := map[string]model.ProductionForumRoute{}
 	for _, route := range current.Routes {
 		routeByTaskType[route.TaskTypeID] = route
+	}
+	forumName := func(route model.ProductionForumRoute) string {
+		name := strings.TrimSpace(route.ForumChannelName)
+		if name == "" {
+			name = forumNames[route.ForumChannelID]
+		}
+		if name == "" {
+			name = route.ForumChannelID
+		}
+		return strings.TrimPrefix(name, "#")
 	}
 	type stateRow struct{ id, name string }
 	var rows []stateRow
@@ -606,52 +677,74 @@ func renderForumResultPanel(lang string, current model.ProductionForumSettings, 
 	for _, role := range forumRoleOptions {
 		head.WriteString(`<th scope="col">` + esc(strings.ToUpper(role)) + `</th>`)
 	}
-	var body strings.Builder
-	created, missing := 0, 0
+	table := func(tableRows []stateRow) string {
+		if len(tableRows) == 0 {
+			return ""
+		}
+		var body strings.Builder
+		for _, row := range tableRows {
+			route, routed := routeByTaskType[row.id]
+			forumCell := pill(false, "", tr(lang, "forum.not_created"))
+			if routed && strings.TrimSpace(route.ForumChannelID) != "" {
+				forumCell = `<strong>#` + esc(forumName(route)) + `</strong>`
+			}
+			body.WriteString(`<tr><th scope="row">` + esc(row.name) + `</th><td>` + forumCell + `</td>`)
+			for _, role := range forumRoleOptions {
+				_, has := tagRoles[route.ForumChannelID+"|"+role]
+				if has && routed {
+					body.WriteString(`<td>` + pill(true, tr(lang, "forum.yes"), "") + `</td>`)
+				} else {
+					body.WriteString(`<td></td>`)
+				}
+			}
+			body.WriteString(`</tr>`)
+		}
+		return `<div class="table-wrap"><table class="data-table"><thead><tr>` + head.String() + `</tr></thead><tbody>` + body.String() + `</tbody></table></div>`
+	}
+	routed, missing := 0, 0
+	var newRows, existingRows []stateRow
 	for _, row := range rows {
-		route, routed := routeByTaskType[row.id]
-		forumCell := pill(false, "", tr(lang, "forum.not_created"))
-		if routed && strings.TrimSpace(route.ForumChannelID) != "" {
-			created++
-			name := strings.TrimSpace(route.ForumChannelName)
-			if name == "" {
-				name = forumNames[route.ForumChannelID]
-			}
-			if name == "" {
-				name = route.ForumChannelID
-			}
-			forumCell = `<strong>#` + esc(strings.TrimPrefix(name, "#")) + `</strong>`
-		} else {
+		route, ok := routeByTaskType[row.id]
+		if !ok || strings.TrimSpace(route.ForumChannelID) == "" {
 			missing++
+			continue
 		}
-		body.WriteString(`<tr><th scope="row">` + esc(row.name) + `</th><td>` + forumCell + `</td>`)
-		for _, role := range forumRoleOptions {
-			_, has := tagRoles[route.ForumChannelID+"|"+role]
-			has = has && routed
-			if has {
-				body.WriteString(`<td>` + pill(true, tr(lang, "forum.yes"), "") + `</td>`)
-			} else {
-				body.WriteString(`<td></td>`)
-			}
+		routed++
+		if _, isNew := createdTaskTypes[row.id]; isNew {
+			newRows = append(newRows, row)
+		} else {
+			existingRows = append(existingRows, row)
 		}
-		body.WriteString(`</tr>`)
 	}
 	headline := tr(lang, "forum.current_state")
-	summary := trf(lang, "forum.task_types_with_a_forum_not", created, missing)
-	var failureHTML string
+	summary := trf(lang, "forum.task_types_with_a_forum_not", routed, missing)
+	var failureHTML, stateHTML string
 	switch {
 	case failure != "":
 		headline = tr(lang, "forum.result_failed")
 		failureHTML = `<div class="notice notice-error" role="alert"><strong>` + esc(tr(lang, "forum.what_failed")) + `</strong><p>` + esc(failure) + `</p></div>`
+		if routed > 0 {
+			stateHTML = table(rows)
+		}
 	case justCreated:
 		headline = tr(lang, "forum.result_created")
-	}
-	tableHTML := ""
-	if created > 0 {
-		tableHTML = `<div class="table-wrap"><table class="data-table"><thead><tr>` + head.String() + `</tr></thead><tbody>` + body.String() + `</tbody></table></div>`
+		var b strings.Builder
+		if len(newRows) > 0 {
+			b.WriteString(`<p class="forum-result-new"><strong>` + esc(trf(lang, "forum.created_this_run", len(newRows))) + `</strong></p><ul class="forum-result-created">`)
+			for _, row := range newRows {
+				b.WriteString(`<li>#` + esc(forumName(routeByTaskType[row.id])) + `</li>`)
+			}
+			b.WriteString(`</ul>`)
+		} else {
+			b.WriteString(`<p class="field-help">` + esc(tr(lang, "forum.nothing_was_created_this_run")) + `</p>`)
+		}
+		if len(existingRows) > 0 {
+			b.WriteString(`<details class="production-settings-disclosure advanced-details forum-result-existing"><summary>` + esc(trf(lang, "forum.existing_forums", len(existingRows))) + `</summary>` + table(existingRows) + `</details>`)
+		}
+		stateHTML = b.String()
 	}
 	return `<section class="section-card glass forum-result" id="forum-result"><h2>` + esc(tr(lang, "forum.creation_result_and_current_state")) + `</h2>` +
-		`<p class="field-help" role="status">` + esc(headline+" — "+summary) + `</p>` + failureHTML + tableHTML + `</section>`
+		`<p class="field-help" role="status">` + esc(headline+" — "+summary) + `</p>` + failureHTML + stateHTML + `</section>`
 }
 
 // forumTaskTypeRow renders one Task Type row: a per-row create checkbox (an

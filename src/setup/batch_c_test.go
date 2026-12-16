@@ -244,7 +244,7 @@ func TestBatchC_PublicRouteStateAndBackupUnit(t *testing.T) {
 
 	// Connections page shows backup unit line.
 	connBody := renderConnectionsDisplayBodyWithBotIdentity("en", httptest.NewRequest(http.MethodGet, "/bot/admin/bot?lang=en", nil), db, "", "ok", "Connected", "https://kitsu.example.com", "", true, false, "", "")
-	if !strings.Contains(connBody, "SQLite database file and runtime-secret.key together") {
+	if !strings.Contains(connBody, "keep the SQLite database and runtime-secret.key together") {
 		t.Fatalf("connections page missing backup unit line:\n%s", connBody)
 	}
 }

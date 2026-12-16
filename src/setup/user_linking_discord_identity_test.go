@@ -31,7 +31,7 @@ func userLinkingTestGuildMember(id, username, globalName, nickname string) Disco
 }
 
 func renderUserLinkingIdentity(db *gorm.DB, lang string, directory globalDiscordDirectory) string {
-	return renderGlobalUserLinkingTable(db, lang, directory, []KitsuPerson{{ID: "person-1", FullName: "Kitsu Person", Active: true}})
+	return renderGlobalUserLinkingTable(db, lang, directory, []KitsuPerson{{ID: "person-1", FullName: "Kitsu Person", Active: true}}, nil)
 }
 
 func TestUserLinkingSeparatesVerifiedUsernameFromGuildNickname(t *testing.T) {

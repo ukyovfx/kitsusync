@@ -33,13 +33,17 @@ func TestStatusRolesSectionPreFillsTemplate(t *testing.T) {
 			t.Fatalf("section must omit %q: %s", gone, body)
 		}
 	}
-	for _, want := range []string{`data-role-box="wfa"`, `data-role-box="retake"`, `data-role-box="done"`, `data-role-add-select`, `data-role-add`, `data-role-remove`, `data-role-tray-item="s-wip"`} {
+	for _, want := range []string{`data-role-box="wfa"`, `data-role-box="retake"`, `data-role-box="done"`, `data-role-add-select`, `data-role-remove`, `data-role-tray-item="s-wip"`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("section missing %q: %s", want, body)
 		}
 	}
-	if strings.Count(body, `<select data-role-add-select`) != 3 || strings.Count(body, `data-role-add>`) != 3 {
-		t.Fatalf("expected one add control per role box, got body: %s", body)
+	// Selecting a status is the whole add action: the separate add button is gone.
+	if strings.Count(body, `<select data-role-add-select`) != 3 || strings.Contains(body, `data-role-add>`) || strings.Contains(body, `<button type="button" class="btn sm" data-role-add`) {
+		t.Fatalf("expected one selection-only add control per role box, got body: %s", body)
+	}
+	if !strings.Contains(body, `select.addEventListener("change"`) {
+		t.Fatalf("add select must assign on selection: %s", body)
 	}
 	trayStart := strings.Index(body, `data-role-tray`)
 	if trayStart < 0 || strings.Contains(body[trayStart:], `<select`) {
@@ -140,8 +144,8 @@ func TestConnectionsPageRendersDirectly(t *testing.T) {
 	for _, want := range []string{
 		"接続設定", "Kitsu接続", "Discord Bot接続", "接続設定を編集",
 		`/bot/admin/bot?edit=1`, `/bot/admin/bot/statuses`, `/bot/admin/bot/wiring`,
-		"タスクステータス", "Kitsuのステータスを「確認待ち」「リテイク」「完了」「未割り当て」に割り当てます。", "タスクステータスを開く",
-		"受け渡しの配線", "タスク完了時に次工程へ通知する基本の配線を設定します。", "受け渡しの配線を開く",
+		"タスクステータス", "Kitsuのステータスを役割に割り当てます。", "タスクステータスを開く",
+		"受け渡しの配線", "タスク完了時の通知先を設定します。", "受け渡しの配線を開く",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("connections page missing %q", want)
@@ -191,8 +195,8 @@ func TestBotSubpagesOmitDuplicateHeadingAndSummaryLine(t *testing.T) {
 		if !strings.Contains(body, `class="role-box"`) || !strings.Contains(body, `data-role-count`) {
 			t.Fatalf("statuses (%s) missing role boxes", tc.lang)
 		}
-		if strings.Count(body, `<select data-role-add-select`) != 3 || strings.Count(body, `data-role-add>`) != 3 {
-			t.Fatalf("statuses (%s) must have one add control per role box", tc.lang)
+		if strings.Count(body, `<select data-role-add-select`) != 3 || strings.Contains(body, `data-role-add>`) {
+			t.Fatalf("statuses (%s) must have one selection-only add control per role box", tc.lang)
 		}
 		if strings.Contains(body, `<select name="srole_role">`) {
 			t.Fatalf("statuses (%s) must not render per-status role selects", tc.lang)

@@ -2026,6 +2026,12 @@ func unroutedTaskTypeNames(db *gorm.DB) []string {
 // studio-common route exists, which is the state the handoff watcher records
 // as no_route. A route stored as "none" is a deliberate choice and counts as
 // configured.
+//
+// A Task Type the wiring graph only ever uses as a destination is the last stage
+// of the pipeline: nothing hands off from it, so having no outgoing route is its
+// correct state and it is never reported as a gap. The terminal judgement reads
+// the wiring graph itself (handoffTerminalTaskTypeIDs), so it needs no per-name
+// exception list.
 func unsetHandoffTaskTypeNames(db *gorm.DB) []string {
 	studio := map[string]struct{}{}
 	if routes, err := model.LoadStudioTaskRoutes(db); err == nil {
@@ -2033,6 +2039,7 @@ func unsetHandoffTaskTypeNames(db *gorm.DB) []string {
 			studio[strings.TrimSpace(route.FromTaskTypeID)] = struct{}{}
 		}
 	}
+	terminal := handoffTerminalTaskTypeIDs(db)
 	var names []string
 	seen := map[string]struct{}{}
 	for _, project := range model.ListProjects(db) {
@@ -2058,6 +2065,9 @@ func unsetHandoffTaskTypeNames(db *gorm.DB) []string {
 			if _, ok := studio[id]; ok {
 				continue
 			}
+			if terminal[id] {
+				continue
+			}
 			if _, dup := seen[name]; dup {
 				continue
 			}
@@ -2068,18 +2078,74 @@ func unsetHandoffTaskTypeNames(db *gorm.DB) []string {
 	return names
 }
 
+// handoffTerminalTaskTypeIDs returns the Task Types the wiring graph uses only
+// as a destination: at least one route hands off into them, and nothing hands
+// off out of them. Such a Task Type ends the pipeline (a finishing stage such as
+// a grade or a delivery), so an empty outgoing route is its normal state.
+//
+// The judgement is generic: it reads the effective wiring graph (every studio
+// route plus every Production override, since an override may add a destination
+// the studio graph does not name) and never a Product or Task Type name. A row
+// stored as "none" says "hands off to nobody" and contributes no destination.
+func handoffTerminalTaskTypeIDs(db *gorm.DB) map[string]bool {
+	destinations := map[string]bool{}
+	sources := map[string]bool{}
+	record := func(fromTaskTypeID, notifyTaskTypeIDs string) {
+		from := strings.TrimSpace(fromTaskTypeID)
+		ids := model.SplitHandoffNotifyIDs(notifyTaskTypeIDs)
+		if len(ids) > 0 && from != "" {
+			sources[from] = true
+		}
+		for _, id := range ids {
+			if id = strings.TrimSpace(id); id != "" && id != model.TaskRouteNone {
+				destinations[id] = true
+			}
+		}
+	}
+	if routes, err := model.LoadStudioTaskRoutes(db); err == nil {
+		for _, route := range routes {
+			record(route.FromTaskTypeID, route.NotifyTaskTypeIDs)
+		}
+	}
+	for _, project := range model.ListProjects(db) {
+		productionID := strings.TrimSpace(project.KitsuProjectID)
+		if productionID == "" {
+			continue
+		}
+		if routes, err := model.LoadProductionTaskRoutes(db, productionID); err == nil {
+			for _, route := range routes {
+				record(route.FromTaskTypeID, route.NotifyTaskTypeIDs)
+			}
+		}
+	}
+	terminal := map[string]bool{}
+	for id := range destinations {
+		if !sources[id] {
+			terminal[id] = true
+		}
+	}
+	return terminal
+}
+
 // unlinkedDiscordMemberCount counts Production team members whose Discord
 // notification target does not resolve with the live rule the notification
 // pages apply (currentProductionLinkedHumanDiscordIDs): no Kitsu User Linking
 // row, a Discord identity that is unavailable, or a Discord user who is not a
 // member of the Production's server. known is false when the count cannot be
 // measured for every Production, so an unknown state is never shown as 0.
+//
+// Service and automation accounts are not team members, so they are never
+// counted: the shared serviceAccountFilter excludes Kitsu's own bot flag,
+// KitsuSync's own Kitsu account, and the persons the studio hid from the
+// Production Team tab (the display-only list that exists for service accounts
+// Kitsu cannot mark).
 func unlinkedDiscordMemberCount(db *gorm.DB) (count int, known bool) {
 	botToken := storedRuntimeDiscordBotToken(db)
 	if strings.TrimSpace(botToken) == "" {
 		return 0, false
 	}
 	users := model.ListUserMap(db)
+	serviceAccounts := newServiceAccountFilter(db)
 	unlinked := map[string]struct{}{}
 	for _, project := range model.ListProjects(db) {
 		guildID := strings.TrimSpace(project.DiscordGuildID)
@@ -2097,7 +2163,11 @@ func unlinkedDiscordMemberCount(db *gorm.DB) (count int, known bool) {
 		}
 		linked := currentProductionLinkedHumanDiscordIDs(team, users, members)
 		for _, person := range team {
-			if !person.Active || person.Archived || person.IsBot || strings.TrimSpace(person.ID) == "" || strings.TrimSpace(person.FullName) == "" {
+			personID := strings.TrimSpace(person.ID)
+			if !person.Active || person.Archived || person.IsBot || personID == "" || strings.TrimSpace(person.FullName) == "" {
+				continue
+			}
+			if serviceAccounts.excludes(person.ID, person.Email, person.IsBot) {
 				continue
 			}
 			if user := globalUserForKitsuPerson(users, person); user != nil {
@@ -2105,7 +2175,7 @@ func unlinkedDiscordMemberCount(db *gorm.DB) (count int, known bool) {
 					continue
 				}
 			}
-			unlinked[strings.TrimSpace(person.ID)] = struct{}{}
+			unlinked[personID] = struct{}{}
 		}
 	}
 	return len(unlinked), true
@@ -2148,8 +2218,14 @@ func currentProblemCard(lang string, r *http.Request, db *gorm.DB, items []pipel
 		rows.WriteString(`<div class="current-problem-row"><span class="dot" aria-hidden="true"></span><div class="body">` + esc(msg) + `</div><a class="linkbtn" href="` + esc(withLang("/bot/admin/bot", r)) + `">` + esc(tr(lang, "common.connection_settings")) + `</a></div>`)
 	}
 	for _, prob := range LoadAllForumPermissionProblems(db) {
-		var detail string
-		if prob.CheckFailed {
+		var detail, rowClass string
+		if prob.CheckFailed && prob.Transient {
+			// A Discord rate limit or outage is not a permission fault: say the
+			// check could not run this time and that the next check clears it,
+			// so it does not read like a persistent problem.
+			detail = trf(lang, "system.forum_permissions_temporarily_unverified_for", prob.ProductionName, prob.TaskTypeName)
+			rowClass = " is-transient"
+		} else if prob.CheckFailed {
 			detail = trf(lang, "system.could_not_verify_forum_permissions_for", prob.ProductionName, prob.TaskTypeName)
 			if strings.TrimSpace(prob.ErrorDetail) != "" {
 				detail += " (" + prob.ErrorDetail + ")"
@@ -2162,7 +2238,7 @@ func currentProblemCard(lang string, r *http.Request, db *gorm.DB, items []pipel
 			detail = trf(lang, "system.missing_forum_permissions_for", prob.ProductionName, prob.TaskTypeName, strings.Join(missing, tr(lang, "system.list_separator")))
 		}
 		forumURL := withLang("/bot/admin/forum?project="+url.QueryEscape(prob.ProductionID), r)
-		rows.WriteString(`<div class="current-problem-row"><span class="dot" aria-hidden="true"></span><div class="body">` + esc(detail) + `</div><a class="linkbtn" href="` + esc(forumURL) + `">` + esc(tr(lang, "diagnostics.forum_settings")) + `</a></div>`)
+		rows.WriteString(`<div class="current-problem-row` + rowClass + `"><span class="dot" aria-hidden="true"></span><div class="body">` + esc(detail) + `</div><a class="linkbtn" href="` + esc(forumURL) + `">` + esc(tr(lang, "diagnostics.forum_settings")) + `</a></div>`)
 	}
 	if ambiguous, err := model.ListAmbiguousStudioStatusPolicies(db); err == nil && len(ambiguous) > 0 {
 		names := make([]string, 0, len(ambiguous))

@@ -10,8 +10,11 @@ members. Kitsu data alone cannot mark them as service accounts.
 ## Design (EGM-lite, owner-approved scope)
 - A studio-wide exclusion list of Kitsu person IDs stored in the settings table under the key
   `team.hidden_person_ids` (JSON array of strings). Managed from the Team tab itself.
-- Display-only: the list affects ONLY the production Team tab rendering. Recipient resolution,
-  supervisor summaries, digests, handoff logic, and the /bot/admin/users page are unchanged.
+- Display-only: the list affects ONLY display surfaces — the production Team tab rendering and the
+  System Status current-problems unlinked-member count (the banner counts real team members, so it
+  skips hidden persons the same way it skips is_bot persons and the runtime bot email). Recipient
+  resolution, supervisor summaries, digests, handoff logic, and the /bot/admin/users page are
+  unchanged.
 - Rendering changes in renderCurrentProductionTeam:
   - Rows for hidden persons are omitted from the main table.
   - Below the table, a collapsed-by-default <details> section (heading: 表示しない人 /
