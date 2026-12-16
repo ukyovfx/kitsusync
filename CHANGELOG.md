@@ -2,6 +2,11 @@
 
 All notable changes to this project should be recorded here.
 
+## 1.6.3
+
+- The forum thread creation card now mentions the signal recipients (WFA reviewers, RETAKE/DONE assignees), so a status flip inside the aggregation window no longer swallows the reviewer mention.
+- The dedupe marker in forum card footers is no longer visible.
+
 ## 1.6.2
 
 - A deleted Discord forum now reads as missing (possibly deleted), distinct from permission and rate-limit failures.
