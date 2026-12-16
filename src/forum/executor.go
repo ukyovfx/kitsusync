@@ -172,10 +172,16 @@ func (e Executor) executeCreateThread(row model.ForumOutbox, token string) error
 	// task's thread from another task's thread with the same (truncated) title.
 	taskMarker := discord.ForumTaskMarker(row.TaskID)
 	card.Embeds = discord.StampForumMarker(card.Embeds, taskMarker)
+	// The card of a thread opened by a trigger transition pings the people the
+	// status signal of that transition would ping: the reviewer chain for WFA,
+	// the assignees for RETAKE/DONE (D-04 used to leave it mention-free, which
+	// lost the reviewer ping whenever the status moved again inside the
+	// aggregation window).
+	mentionUsers, mentionRoles := e.threadCreationMentions(row, payload.Role)
 	body := discord.ForumThreadCreate{
 		Name:                payload.Name,
 		AutoArchiveDuration: payload.ArchiveMinutes,
-		Message:             discord.ForumFirstMessage(card),
+		Message:             discord.ForumFirstMessageMentions(card, mentionUsers, mentionRoles),
 	}
 	if tag := e.roleTag(payload.ForumID, payload.Role); tag != "" {
 		body.AppliedTags = []string{tag}
@@ -184,6 +190,7 @@ func (e Executor) executeCreateThread(row model.ForumOutbox, token string) error
 	// existing thread instead of opening a duplicate.
 	if row.Attempts > 1 {
 		if existingID, found := e.findExistingThread(token, payload.ForumID, payload.Name, taskMarker); found {
+			e.recordCreationMentions(row, mentionUsers, mentionRoles)
 			e.recordSend(row, 1, 0, "")
 			return model.SetForumTaskThread(e.DB, row.TaskID, payload.ForumID, existingID, row.ID)
 		}
@@ -205,8 +212,59 @@ func (e Executor) executeCreateThread(row model.ForumOutbox, token string) error
 	if err != nil {
 		return e.handleFailure(row, err)
 	}
+	e.recordCreationMentions(row, mentionUsers, mentionRoles)
 	e.recordSend(row, 1, 0, "")
 	return model.SetForumTaskThread(e.DB, row.TaskID, payload.ForumID, thread.ID, row.ID)
+}
+
+// threadCreationMentions resolves the recipients the first message of a new
+// thread should name: the same set the status signal of the opening transition
+// mentions for that role (WFA reviewer chain, RETAKE/DONE assignees, both with
+// the same assignee exclusion). A resolution failure returns no mentions at
+// all — the card is still posted, and the queued status signal retries the
+// resolution on its own schedule — so a transient lookup never blocks the
+// thread.
+func (e Executor) threadCreationMentions(row model.ForumOutbox, role string) ([]string, []string) {
+	intent := intentForRole(role)
+	if intent == "" || (e.Recipients == nil && e.RecipientsWithSuppress == nil) {
+		return nil, nil
+	}
+	task, err := model.FindForumTaskWithError(e.DB, row.TaskID)
+	if err != nil {
+		slog.Warn("Forum creation card recipients unresolved: task lookup failed",
+			"error_class", "forum_creation_mention_resolve_failed",
+			"task_id", row.TaskID,
+			"err", err)
+		return nil, nil
+	}
+	users, roles, suppress, err := e.resolveRecipients(row, task, model.ForumPostMessagePayload{Intent: intent})
+	if err != nil {
+		slog.Warn("Forum creation card recipients unresolved; posting the card without mentions",
+			"error_class", "forum_creation_mention_resolve_failed",
+			"task_id", row.TaskID,
+			"err", err)
+		return nil, nil
+	}
+	if suppress {
+		return nil, nil
+	}
+	return users, roles
+}
+
+// recordCreationMentions keeps the IDs the first message named on the creation
+// row, so the status signal of the same transition can tell its ping already
+// happened. An empty set is not recorded: the row then carries no mentions and
+// the signal pings as usual.
+func (e Executor) recordCreationMentions(row model.ForumOutbox, users, roles []string) {
+	if len(users)+len(roles) == 0 {
+		return
+	}
+	if err := model.RecordForumThreadCreationMentions(e.DB, row.ID, users, roles); err != nil {
+		slog.Warn("Forum creation card mentions could not be recorded",
+			"error_class", "forum_creation_mention_record_failed",
+			"task_id", row.TaskID,
+			"err", err)
+	}
 }
 
 // findExistingThread looks for a thread this Bot already opened for the task,
@@ -399,6 +457,22 @@ func (e Executor) executePostMessage(row model.ForumOutbox, token string) error 
 			users = excludeIDs(users, e.wfaMentionsInWindow(row, task, payload))
 			dedupedByWFA = before > 0 && len(users)+len(roles) == 0
 		}
+		// A status signal that announces the same transition the thread
+		// creation card already announced keeps its timeline entry but not the
+		// ping: the card named these people when the thread opened.
+		if err == nil && isStatusIntent(payload.Intent) && len(users)+len(roles) > 0 {
+			if createUsers, createRoles := e.creationCardMentions(row, payload); len(createUsers)+len(createRoles) > 0 {
+				users = excludeIDs(users, createUsers)
+				roles = excludeIDs(roles, createRoles)
+				if len(users)+len(roles) == 0 {
+					slog.Info("Forum status signal repeats the thread creation card's mentions; posting without a ping",
+						"error_class", "forum_creation_mention_dedupe",
+						"task_id", row.TaskID,
+						"intent", payload.Intent)
+					suppress = true
+				}
+			}
+		}
 		switch {
 		case err != nil:
 			if row.Attempts >= forumRecipientResolutionMaxAttempts {
@@ -531,6 +605,46 @@ func (e Executor) resolveRecipients(row model.ForumOutbox, task model.ForumTask,
 	users, roles, suppress, err := call()
 	e.recipientCache[key] = resolvedRecipients{users: users, roles: roles, suppress: suppress, err: err}
 	return users, roles, suppress, err
+}
+
+// isStatusIntent reports whether an intent announces a status transition, the
+// rows a thread creation card may already have announced.
+func isStatusIntent(intent string) bool {
+	switch intent {
+	case model.ForumIntentStatusWFA, model.ForumIntentStatusRetake, model.ForumIntentStatusDone:
+		return true
+	}
+	return false
+}
+
+// creationCardMentions returns the user and role IDs the thread creation card
+// named inside this aggregation window. Only a card that announced the same
+// role counts: when the status moved again inside the window (WFA then RETAKE),
+// the later signal announces a new state and keeps its own mentions.
+func (e Executor) creationCardMentions(row model.ForumOutbox, payload model.ForumPostMessagePayload) ([]string, []string) {
+	ref := payload.WindowOpenedAt
+	if ref.IsZero() {
+		ref = row.CreatedAt
+	}
+	var createRow model.ForumOutbox
+	err := e.DB.Where(
+		"task_id = ? AND kind = ? AND state = ? AND created_at >= ?",
+		row.TaskID,
+		model.ForumOutboxCreateThread,
+		model.ForumOutboxDone,
+		ref.Add(-model.ForumMentionWindow),
+	).Order("id desc").First(&createRow).Error
+	if err != nil {
+		return nil, nil
+	}
+	var createPayload model.ForumCreateThreadPayload
+	if err := json.Unmarshal([]byte(createRow.Payload), &createPayload); err != nil {
+		return nil, nil
+	}
+	if intentForRole(createPayload.Role) != payload.Intent {
+		return nil, nil
+	}
+	return createPayload.MentionUsers, createPayload.MentionRoles
 }
 
 // wfaMentionsInWindow returns the Discord user IDs a WFA status signal in the

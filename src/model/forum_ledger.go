@@ -156,6 +156,33 @@ type ForumCreateThreadPayload struct {
 	// executor can send it without re-reading Kitsu. It is omitted once the
 	// thread exists, because the executor only needs the title to recover.
 	Card json.RawMessage `json:"card,omitempty"`
+	// MentionUsers and MentionRoles are the Discord IDs the posted first
+	// message actually named. The executor records them after a successful
+	// send so the status signal of the same transition does not ping the same
+	// people again 30s later. Rows queued before this change carry neither.
+	MentionUsers []string `json:"mention_users,omitempty"`
+	MentionRoles []string `json:"mention_roles,omitempty"`
+}
+
+// RecordForumThreadCreationMentions stores the IDs the first message of a new
+// thread named, so the queued status signal of the same transition can tell
+// that its ping already happened.
+func RecordForumThreadCreationMentions(db *gorm.DB, id uint, users, roles []string) error {
+	var row ForumOutbox
+	if err := db.Where("id = ?", id).First(&row).Error; err != nil {
+		return err
+	}
+	var payload ForumCreateThreadPayload
+	if err := json.Unmarshal([]byte(row.Payload), &payload); err != nil {
+		return err
+	}
+	payload.MentionUsers = users
+	payload.MentionRoles = roles
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	return db.Model(&ForumOutbox{}).Where("id = ?", id).Update("payload", string(encoded)).Error
 }
 
 // ForumPostMessagePayload is the payload of a post_message row. The quote is

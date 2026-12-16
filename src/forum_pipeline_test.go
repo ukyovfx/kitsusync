@@ -129,8 +129,13 @@ func TestForumPollPipelinePostsMentionOnceAfterStatusChange(t *testing.T) {
 		if len(messages) != 1 {
 			t.Fatalf("after poll %d: %d messages to the thread, want 1", poll, len(messages))
 		}
-		if !strings.Contains(messages[0].Body, "222222222222222222") {
-			t.Fatalf("thread message has no mention of the assignee: %s", messages[0].Body)
+		// The creation card carries the ping, so the signal that follows keeps
+		// its timeline entry without pinging the same assignee again.
+		if card := fake.posts("/threads")[0].Body; !strings.Contains(card, `"users":["222222222222222222"]`) {
+			t.Fatalf("thread creation card has no mention of the assignee: %s", card)
+		}
+		if !strings.Contains(messages[0].Body, `"content":""`) || !strings.Contains(messages[0].Body, `"allowed_mentions":{}`) {
+			t.Fatalf("thread message repeats the creation card's ping: %s", messages[0].Body)
 		}
 	}
 

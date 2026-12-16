@@ -281,13 +281,22 @@ func forumMentionText(userIDs, roleIDs []string) string {
 }
 
 // ForumFirstMessage builds the starter message of a new thread from an existing
-// card payload: the card is unchanged, only the content is emptied and mentions
-// are suppressed (D-04).
+// card payload without naming anybody: the card is unchanged, only the content
+// is emptied and mentions are suppressed (D-04).
 func ForumFirstMessage(card Payload) ForumThreadMessage {
+	return ForumFirstMessageMentions(card, nil, nil)
+}
+
+// ForumFirstMessageMentions builds the starter message of a new thread that
+// already names the recipients of the transition which opened it: the content
+// carries the mention line and allowed_mentions lists exactly those IDs, so the
+// ping lands with the card instead of a delayed signal, and nothing else in the
+// card text (@everyone, @here, role syntax) is ever parsed.
+func ForumFirstMessageMentions(card Payload, userIDs, roleIDs []string) ForumThreadMessage {
 	return ForumThreadMessage{
-		Content:         "",
+		Content:         forumMentionText(userIDs, roleIDs),
 		Embeds:          card.Embeds,
-		AllowedMentions: &AllowedMentions{Parse: []string{}, Users: []string{}, Roles: []string{}},
+		AllowedMentions: &AllowedMentions{Parse: []string{}, Users: uniqueDiscordIDs(userIDs), Roles: uniqueDiscordRoleIDs(roleIDs)},
 	}
 }
 

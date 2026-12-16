@@ -233,7 +233,8 @@ func RenderCard(payload kitsu.MessagePayload, build func(kitsu.MessagePayload) (
 		// to the standard card built from the task's current data.
 		card = FallbackCard(payload)
 	}
-	// The first message carries the card only; mentions are suppressed.
+	// The card itself names nobody: the executor adds the mention line of the
+	// transition that opened the thread (D-04).
 	card.Content = ""
 	card.AllowedMentions = &discord.AllowedMentions{Parse: []string{}, Users: []string{}, Roles: []string{}}
 	encoded, err := json.Marshal(card)
