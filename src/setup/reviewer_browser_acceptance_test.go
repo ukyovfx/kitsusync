@@ -868,6 +868,20 @@ func (d reviewerBrowserDiscordTransport) RoundTrip(r *http.Request) (*http.Respo
 		if mode := d.scenario.Load().(string); mode == "channels-rate-limited" || mode == "channels-unconnected" {
 			status, body = http.StatusTooManyRequests, `{"message":"synthetic rate limit"}`
 		}
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/v10/channels/"):
+		channelID := strings.TrimPrefix(r.URL.Path, "/api/v10/channels/")
+		if channelID == "" || strings.Contains(channelID, "/") {
+			select {
+			case d.unexpected <- r.Method + " " + r.URL.Host + r.URL.Path:
+			default:
+			}
+			return nil, fmt.Errorf("blocked unexpected synthetic Discord channel request")
+		}
+		if mode := d.scenario.Load().(string); mode == "channels-rate-limited" || mode == "channels-unconnected" {
+			status, body = http.StatusTooManyRequests, `{"message":"synthetic rate limit"}`
+		} else {
+			body = `{"id":"` + channelID + `","guild_id":"` + d.expectedGuild + `","type":15}`
+		}
 	default:
 		select {
 		case d.unexpected <- r.Method + " " + r.URL.Host + r.URL.Path:
