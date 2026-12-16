@@ -344,10 +344,27 @@ func ForumNonce(taskID string, outboxID uint) string {
 // so a retried send can tell from the thread itself that an earlier attempt
 // already landed. Discord only deduplicates by nonce for a few minutes, and a
 // listed message does not reliably echo its nonce.
+//
+// Users must not see the marker, so it is not written as text: the footer gains
+// a run of zero-width characters that carry the marker one bit per character
+// (forumHiddenZeroBit / forumHiddenOneBit), closed by forumHiddenMarkerEnd.
+// These are Unicode format characters with no glyph, and Discord stores embed
+// footer text as the bot sent it and returns it unchanged, so the run survives
+// the read-back that detection needs. The readable prefixes below still build
+// the marker string that gets encoded; they also name the visible markers older
+// builds left in existing threads, which keep matching so a retry in flight
+// across the upgrade still dedupes.
 const (
 	forumSendMarkerPrefix = "kitsusync-send:"
 	forumTaskMarkerPrefix = "kitsusync-task:"
 	forumMarkerSeparator  = " · "
+
+	forumHiddenZeroBit   = '\u200b' // zero width space
+	forumHiddenOneBit    = '\u2060' // word joiner
+	forumHiddenMarkerEnd = '\uFEFF' // zero width no-break space
+
+	// forumFooterMaxRunes is Discord's limit for footer text.
+	forumFooterMaxRunes = 2048
 )
 
 // ForumSendMarker identifies one outbox row's message.
@@ -360,28 +377,58 @@ func ForumTaskMarker(taskID string) string {
 	return forumTaskMarkerPrefix + strings.TrimSpace(taskID)
 }
 
-// StampForumMarker returns the embeds with marker added to the first embed's
-// footer. The input slice is not modified.
+// hiddenMarkerText encodes marker as zero-width characters: eight characters
+// per byte, most significant bit first, then forumHiddenMarkerEnd. The closing
+// character keeps a shorter marker from matching a longer one that starts with
+// it (send:12 must not match send:123).
+func hiddenMarkerText(marker string) string {
+	var b strings.Builder
+	b.Grow(len(marker)*8 + 1)
+	for _, char := range []byte(marker) {
+		for bit := 7; bit >= 0; bit-- {
+			if char&(1<<uint(bit)) != 0 {
+				b.WriteRune(forumHiddenOneBit)
+				continue
+			}
+			b.WriteRune(forumHiddenZeroBit)
+		}
+	}
+	b.WriteRune(forumHiddenMarkerEnd)
+	return b.String()
+}
+
+// StampForumMarker returns the embeds with marker appended to the first embed's
+// footer in its hidden form. Text the footer already shows stays visible and
+// unchanged; it is only shortened when the hidden run would push the footer
+// past Discord's limit. The input slice is not modified.
 func StampForumMarker(embeds []Embed, marker string) []Embed {
 	if len(embeds) == 0 || marker == "" {
 		return embeds
 	}
 	stamped := make([]Embed, len(embeds))
 	copy(stamped, embeds)
-	if text := strings.TrimSpace(stamped[0].Footer.Text); text != "" {
-		marker = text + forumMarkerSeparator + marker
+	hidden := hiddenMarkerText(marker)
+	visible := strings.TrimSpace(stamped[0].Footer.Text)
+	if room := forumFooterMaxRunes - len([]rune(hidden)); len([]rune(visible)) > room {
+		visible = truncate.TruncateString(visible, room)
 	}
-	stamped[0].Footer = EmbedFooter{Text: marker}
+	stamped[0].Footer = EmbedFooter{Text: visible + hidden}
 	return stamped
 }
 
 // ForumMessageHasMarker reports whether a posted message carries exactly the
 // marker (not merely a marker that has it as a prefix, like task 12 and 123).
+// Both the hidden form this build stamps and the visible form older builds left
+// in existing threads are recognized.
 func ForumMessageHasMarker(message ForumMessage, marker string) bool {
 	if marker == "" {
 		return false
 	}
+	hidden := hiddenMarkerText(marker)
 	for _, embed := range message.Embeds {
+		if strings.Contains(embed.Footer.Text, hidden) {
+			return true
+		}
 		for _, part := range strings.Split(embed.Footer.Text, forumMarkerSeparator) {
 			if strings.TrimSpace(part) == marker {
 				return true

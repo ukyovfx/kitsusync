@@ -168,8 +168,9 @@ func (e Executor) executeCreateThread(row model.ForumOutbox, token string) error
 		// title instead of failing the creation for good.
 		card = discord.Payload{Embeds: []discord.Embed{{Title: payload.Name}}}
 	}
-	// The first message names its task, so a retried create can tell this
-	// task's thread from another task's thread with the same (truncated) title.
+	// The first message carries its task's hidden marker, so a retried create
+	// can tell this task's thread from another task's thread with the same
+	// (truncated) title.
 	taskMarker := discord.ForumTaskMarker(row.TaskID)
 	card.Embeds = discord.StampForumMarker(card.Embeds, taskMarker)
 	// The card of a thread opened by a trigger transition pings the people the
