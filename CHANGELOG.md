@@ -2,6 +2,13 @@
 
 All notable changes to this project should be recorded here.
 
+## 1.6.1
+
+- Forum create result shows only the forums the press created.
+- Current-problems banner ignores service accounts and finishing stages; rate-limited forum checks read as temporary.
+- Bot connection page refined; alert channel is a select, DM target shows usernames.
+- Task status adds on select; less explanatory text across the admin UI.
+
 ## 1.6.0
 
 ### Changed
