@@ -1947,6 +1947,8 @@ func init() {
 	uiText["en"]["system.configured_and_observed_public_https_urls"] = "Configured and observed public HTTPS URLs disagree"
 	uiText["ja"]["system.could_not_verify_forum_permissions_for"] = "%s（%s）のフォーラム権限を確認できませんでした"
 	uiText["en"]["system.could_not_verify_forum_permissions_for"] = "Could not verify forum permissions for %s (%s)"
+	uiText["ja"]["system.forum_channel_missing_for"] = "%s（%s）のフォーラムが見つかりません（削除された可能性があります）"
+	uiText["en"]["system.forum_channel_missing_for"] = "The forum for %s (%s) was not found in Discord (it may have been deleted)"
 	uiText["ja"]["system.forum_permissions_temporarily_unverified_for"] = "%s（%s）のフォーラム権限を一時的に確認できませんでした（Discordのレート制限など。次回の確認で解消する場合があります）"
 	uiText["en"]["system.forum_permissions_temporarily_unverified_for"] = "Forum permissions for %s (%s) could not be checked this time (for example a Discord rate limit); the next check clears it."
 	uiText["ja"]["system.current_bot_configuration"] = "現在のBot設定。"
