@@ -896,7 +896,9 @@ async function assertLoginFabricGoldStandard(page, locale, viewport) {
         await page.goto(`${base}/bot/admin/bot/statuses?lang=${locale.lang}`, { waitUntil: 'networkidle' });
         for (const [statusID, role] of [['status-wfa', 'wfa'], ['status-retake', 'retake'], ['status-done', 'done']]) {
           if (await page.locator(`[data-role-box="${role}"] [data-role-chip="${statusID}"]`).count() !== 1) throw new Error(`Bot settings did not pre-fill the ${statusID} template role in ${locale.lang}`);
-          if (await page.locator(`[data-role-box="${role}"] select[data-role-add-select]`).count() !== 1 || await page.locator(`[data-role-box="${role}"] button[data-role-add]`).count() !== 1) throw new Error(`Bot settings missing box-side add control for ${role} in ${locale.lang}`);
+          // Choosing a status in the box selects it; there is no separate add
+          // button any more.
+          if (await page.locator(`[data-role-box="${role}"] select[data-role-add-select]`).count() !== 1 || await page.locator(`[data-role-box="${role}"] button[data-role-add]`).count() !== 0) throw new Error(`Bot settings missing the selection-only add control for ${role} in ${locale.lang}`);
         }
         await record(page, '/bot/admin/forum?project=reviewer-production&msg=forums_created', locale.lang, viewport.name, 'zero-touch forum setup', 'one press of the Bot auto-create button, with every Task Type row ticked, created a forum with tags per Task Type, applied the template status roles (verified on the Bot settings page) and saved');
         // Put the seeded routing back for the Notifications checks that follow.
