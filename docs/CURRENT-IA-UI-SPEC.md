@@ -53,15 +53,15 @@ Normal view:
 
 - `Kitsu connection [Connected / Disconnected / Not configured / Needs review / Error]`
 - Kitsu host
-- Kitsu Bot API Token state as one read-only row: `設定済み` / `Configured` when saved, `未設定` / `Not configured` when absent. The normal view renders neither the secret nor an editable token control.
+- Kitsu Bot API Token state as one read-only, field-shaped mask row: the fixed-length bullet mask when a token is saved, `未設定` / `Not configured` when absent. The normal view renders neither the secret nor an editable token control, and editing stays in the edit view.
 - `Discord Bot connection [Connected / Disconnected / Not configured / Needs review / Error]`
-- Discord Bot Token state as the same read-only row
+- Discord Bot Token state as the same read-only masked row
 - ops alert channel and ops alert DM recipient as one-line read-only rows: the channel as `#name` and the recipient as the Discord username of the linked account (`@username`), never the server display name or guild nickname, each falling back to the linked Kitsu user name and then the saved ID when it cannot be resolved, and each stated as `未設定` / `Not configured` when unset
 - Discord Bot identity as a read-only row
 - Bot invite URL on one line with a copy action; the required permission list is a disclosure that starts closed
 - edit and New Production Connection actions, secondary action first and the primary action last
 
-Kitsu and Discord cards are equal-height, stretch-aligned desktop peers without fake filler content. The cards stack naturally at narrow widths.
+Kitsu and Discord cards are equal-height, stretch-aligned desktop peers without fake filler content; the shorter card's closing block absorbs the leftover height instead of leaving a bare gap. The cards stack naturally at narrow widths.
 
 Edit view keeps the same two-card structure and independent badges:
 

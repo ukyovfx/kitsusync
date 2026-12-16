@@ -604,6 +604,12 @@ func getBotChannelPermissionsInGuild(guildID, channelID, botToken string) (int64
 		return 0, err
 	}
 	if !found {
+		// A routed forum that is absent from the guild channel list is either
+		// deleted or unreachable for this Bot. Only a direct read of the
+		// channel separates the two.
+		if err := verifyForumChannelExists(channelID, botToken); err != nil {
+			return 0, err
+		}
 		return 0, errors.New("Discord channel is not in the configured Guild")
 	}
 	return bits, nil
@@ -643,6 +649,9 @@ func getBotChannelPermissions(channelID, botToken string) (int64, error) {
 		if found {
 			return bits, nil
 		}
+	}
+	if err := verifyForumChannelExists(channelID, botToken); err != nil {
+		return 0, err
 	}
 	return 0, errors.New("Discord channel is not in a Guild this Bot is in")
 }
@@ -720,8 +729,12 @@ type ForumPermissionProblem struct {
 	// Transient marks a check that could not run at all (Discord rate limit,
 	// network failure, server-side error) and therefore clears on the next
 	// check. It is a temporary state, not a permission fault.
-	Transient   bool   `json:"transient,omitempty"`
-	ErrorDetail string `json:"error_detail,omitempty"`
+	Transient bool `json:"transient,omitempty"`
+	// ChannelMissing marks a routed forum Discord reports as deleted (404 with
+	// error code 10003 Unknown Channel). It is neither a permission fault nor a
+	// temporary state: the forum has to be recreated or re-routed.
+	ChannelMissing bool   `json:"channel_missing,omitempty"`
+	ErrorDetail    string `json:"error_detail,omitempty"`
 }
 
 // transientForumPermissionError marks a Discord read that failed for a reason a
@@ -751,6 +764,57 @@ func isTransientForumPermissionFailure(err error) bool {
 	return errors.As(err, &transient)
 }
 
+// discordUnknownChannelCode is Discord's JSON error code for a channel that no
+// longer exists.
+const discordUnknownChannelCode = 10003
+
+// forumChannelMissingError marks a permission check that never ran because the
+// routed forum was deleted in Discord. Its message stays the operator-facing
+// text of that read, so the stored detail carries no classification wording.
+type forumChannelMissingError struct{ message string }
+
+func (e *forumChannelMissingError) Error() string { return e.message }
+
+// isForumChannelMissingFailure reports whether a failed permission check means
+// the routed forum no longer exists in Discord, which a later check never
+// clears on its own.
+func isForumChannelMissingFailure(err error) bool {
+	var missing *forumChannelMissingError
+	return errors.As(err, &missing)
+}
+
+// discordChannelReplyIsMissing reports whether a Discord channel read proves the
+// channel was deleted. Only HTTP 404 carrying error code 10003 (Unknown
+// Channel) proves it: a 403 means the Bot cannot see the channel, which is a
+// permission fault, and any other reply leaves the channel unverified.
+func discordChannelReplyIsMissing(status int, body []byte) bool {
+	if status != http.StatusNotFound {
+		return false
+	}
+	var parsed struct {
+		Code int `json:"code"`
+	}
+	if json.Unmarshal(body, &parsed) != nil {
+		return false
+	}
+	return parsed.Code == discordUnknownChannelCode
+}
+
+// verifyForumChannelExists asks Discord for channelID itself, the authority on
+// whether a routed forum still exists. It reports the deletion as a
+// forumChannelMissingError and an uncompleted read as transient; a nil error
+// means the read did not prove the channel is gone.
+func verifyForumChannelExists(channelID, botToken string) error {
+	body, status, err := botDo(http.MethodGet, discordAPI+"/channels/"+url.PathEscape(strings.TrimSpace(channelID)), nil, botToken)
+	if err != nil {
+		return forumPermissionReadError("Discord forum channel could not be verified", status, err)
+	}
+	if discordChannelReplyIsMissing(status, body) {
+		return &forumChannelMissingError{message: "Discord forum channel was not found"}
+	}
+	return nil
+}
+
 func checkForumPermissionIssues(productionID, productionName string, settings model.ProductionForumSettings, botToken string) []ForumPermissionProblem {
 	if strings.TrimSpace(botToken) == "" {
 		return nil
@@ -765,15 +829,22 @@ func checkForumPermissionIssues(productionID, productionName string, settings mo
 		bits, err := forumPermissionGetter(settings.Config.GuildID, route.ForumChannelID, botToken)
 		if err != nil {
 			transient := isTransientForumPermissionFailure(err)
-			slog.Warn("Forum permission check failed", "production_id", safeLogField(productionID), "task_type", safeLogField(route.TaskTypeName), "transient", transient, "err", safeLogField(err.Error()))
-			problems = append(problems, ForumPermissionProblem{
+			channelMissing := isForumChannelMissingFailure(err)
+			slog.Warn("Forum permission check failed", "production_id", safeLogField(productionID), "task_type", safeLogField(route.TaskTypeName), "transient", transient, "channel_missing", channelMissing, "err", safeLogField(err.Error()))
+			problem := ForumPermissionProblem{
 				ProductionID:   productionID,
 				ProductionName: productionName,
 				TaskTypeName:   route.TaskTypeName,
 				CheckFailed:    true,
 				Transient:      transient,
-				ErrorDetail:    safeLogField(err.Error()),
-			})
+				ChannelMissing: channelMissing,
+			}
+			// The missing-channel error only restates Discord's verdict, so the
+			// banner reads the flag instead of printing the detail twice.
+			if !channelMissing {
+				problem.ErrorDetail = safeLogField(err.Error())
+			}
+			problems = append(problems, problem)
 			continue
 		}
 		var missingEN, missingJA []string
@@ -810,7 +881,9 @@ func RefreshForumPermissionProblems(db *gorm.DB, productionID, productionName st
 	}
 	lines := make([]string, 0, len(issues))
 	for _, issue := range issues {
-		if issue.CheckFailed && issue.Transient {
+		if issue.CheckFailed && issue.ChannelMissing {
+			lines = append(lines, fmt.Sprintf("フォーラム %s が見つかりません（削除された可能性があります）", issue.TaskTypeName))
+		} else if issue.CheckFailed && issue.Transient {
 			lines = append(lines, fmt.Sprintf("フォーラム %s の権限を一時的に確認できませんでした（次回の確認で解消する可能性があります）", issue.TaskTypeName))
 		} else if issue.CheckFailed {
 			lines = append(lines, fmt.Sprintf("フォーラム %s の権限を確認できませんでした", issue.TaskTypeName))
@@ -866,7 +939,9 @@ func checkForumPermissions(settings model.ProductionForumSettings, botToken stri
 		seen[route.ForumChannelID] = struct{}{}
 		bits, err := forumPermissionGetter(settings.Config.GuildID, route.ForumChannelID, botToken)
 		if err != nil {
-			if isTransientForumPermissionFailure(err) {
+			if isForumChannelMissingFailure(err) {
+				problems = append(problems, fmt.Sprintf("フォーラム %s が見つかりません（削除された可能性があります）", route.TaskTypeName))
+			} else if isTransientForumPermissionFailure(err) {
 				problems = append(problems, fmt.Sprintf("フォーラム %s の権限を一時的に確認できませんでした（次回の確認で解消する可能性があります）", route.TaskTypeName))
 			} else {
 				problems = append(problems, fmt.Sprintf("フォーラム %s の権限を確認できませんでした: %v", route.TaskTypeName, err))

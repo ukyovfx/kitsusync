@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -121,5 +122,50 @@ func TestDiscordInviteBlockIsOneCopyableLine(t *testing.T) {
 	ja := renderDiscordInviteBlock("ja", "987654321098765432")
 	if !strings.Contains(ja, "チャンネルの管理、チャンネルを見る") || strings.Contains(ja, "必要な権限: チャンネルの管理") {
 		t.Fatalf("Japanese permission list kept its own label inside the disclosure body:\n%s", ja)
+	}
+}
+
+// A saved token is a read-only field-shaped mask: the value never renders and
+// the normal view keeps no editable token control.
+func TestConnectionsDisplayMasksSavedTokensAsReadOnlyFields(t *testing.T) {
+	db := newSetupStateTestDB(t)
+	t.Setenv(RuntimeSecretKeyFileEnv, filepath.Join(t.TempDir(), "runtime-secret.key"))
+	if err := setRuntimeKitsuToken(db, "stored-kitsu-token"); err != nil {
+		t.Fatal(err)
+	}
+	for lang, label := range map[string][2]string{
+		"ja": {"Kitsu Bot APIトークン", "Discord Botトークン"},
+		"en": {"Kitsu Bot API token", "Discord Bot Token"},
+	} {
+		body := renderConnectionsDisplayBodyWithHealth(lang, httptest.NewRequest("GET", "/bot/admin/bot?lang="+lang, nil), db, "", "ok", "Connected", "https://kitsu.example.test", "stored-discord-token", true, true)
+		for _, name := range label {
+			want := `<div class="conn-secret-field"><span class="conn-field-label">` + esc(name) + `</span><div class="conn-robox"><span aria-hidden="true">` + connectionSecretMask + `</span><span class="sr-only">` + esc(tr(lang, "connections.status_configured")) + `</span></div></div>`
+			if !strings.Contains(body, want) {
+				t.Fatalf("%s summary does not render %q as a masked read-only field:\n%s", lang, name, body)
+			}
+		}
+		if got := strings.Count(body, connectionSecretMask); got != 2 {
+			t.Fatalf("%s summary masks %d tokens, want 2", lang, got)
+		}
+		for _, secret := range []string{"stored-kitsu-token", "stored-discord-token", `type="password"`} {
+			if strings.Contains(body, secret) {
+				t.Fatalf("%s summary rendered %q", lang, secret)
+			}
+		}
+	}
+}
+
+// The two service cards are stretch-aligned peers, so the shorter card's
+// closing block absorbs the leftover height instead of leaving a bare gap.
+func TestConnectionsSummaryCardsShareOneRowHeight(t *testing.T) {
+	for _, want := range []string{
+		`.connections-summary-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:stretch}`,
+		`.connections-summary-grid>.connections-card>.connection-advanced-details{margin-top:auto}`,
+		`.connections-card .connections-card-header+.conn-secret-field{margin-top:0}`,
+		`.conn-robox{display:flex;align-items:center;min-height:36px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:rgba(0,0,0,.25);color:var(--muted-2);font-size:11px;letter-spacing:3px;overflow:hidden;white-space:nowrap}`,
+	} {
+		if !strings.Contains(adminThemeCSS, want) {
+			t.Fatalf("connections summary contract missing %q", want)
+		}
 	}
 }

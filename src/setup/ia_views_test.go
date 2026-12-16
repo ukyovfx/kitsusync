@@ -1068,11 +1068,11 @@ func TestConnectionsSummaryUsesTwoExplicitPeerCards(t *testing.T) {
 	if strings.Contains(body, "Authentication:") || strings.Contains(body, "KitsuSync") || strings.Contains(body, "Hidden") {
 		t.Fatal("summary exposes redundant identity or secret metadata")
 	}
-	if strings.Contains(body, "configured-token") || strings.Contains(body, "configured-kitsu-token") || strings.Contains(body, "Saved token is not displayed.") || strings.Contains(body, connectionSecretMask) {
+	if strings.Contains(body, "configured-token") || strings.Contains(body, "configured-kitsu-token") || strings.Contains(body, "Saved token is not displayed.") || strings.Contains(body, `type="password"`) {
 		t.Fatal("summary secret handling is incorrect")
 	}
-	if !strings.Contains(body, `class="v">Configured</span>`) {
-		t.Fatal("summary does not state the saved secret as configured")
+	if got := strings.Count(body, `<span aria-hidden="true">`+connectionSecretMask+`</span><span class="sr-only">Configured</span>`); got != 2 {
+		t.Fatalf("expected both saved tokens masked in read-only fields, got %d", got)
 	}
 	if !strings.Contains(body, "Kitsu Bot API token") || !strings.Contains(body, "Discord Bot Token") {
 		t.Fatal("summary is missing the canonical masked token rows")
@@ -1090,8 +1090,11 @@ func TestConnectionsSummaryUsesTwoExplicitPeerCards(t *testing.T) {
 		t.Fatal("unified edit connection button missing ?edit=1 target")
 	}
 	body = renderConnectionsDisplayBodyWithHealth("ja", httptest.NewRequest("GET", "/bot/admin/bot?lang=ja", nil), db, "", "ok", "接続済み", "https://kitsu.example.test", "configured-token", true, true)
-	if !strings.Contains(body, "Kitsu接続") || !strings.Contains(body, "Discord Bot接続") || strings.Contains(body, "configured-token") || strings.Contains(body, connectionSecretMask) || !strings.Contains(body, `class="v">設定済み</span>`) {
+	if !strings.Contains(body, "Kitsu接続") || !strings.Contains(body, "Discord Bot接続") || strings.Contains(body, "configured-token") {
 		t.Fatal("Japanese summary did not preserve explicit service labels or secret safety")
+	}
+	if got := strings.Count(body, `<span aria-hidden="true">`+connectionSecretMask+`</span><span class="sr-only">設定済み</span>`); got != 2 {
+		t.Fatalf("expected both Japanese saved tokens masked in read-only fields, got %d", got)
 	}
 	if strings.Contains(body, "conn-card-actions") || strings.Contains(body, "編集して設定") {
 		t.Fatal("Japanese summary retained per-card edit buttons")

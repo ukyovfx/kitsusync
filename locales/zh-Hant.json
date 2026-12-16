@@ -1098,6 +1098,7 @@
   "system.diagnostics": "診斷",
   "system.effective_conf_toml_read_only_first": "生效中的 conf.toml（唯讀）：首次執行回溯天數 (ignoreMessagesDaysOld) = %s ・ 範本預設 (tplPreset) = %s",
   "system.first_run_baseline_records_current_task": "首次執行基準：僅記錄目前的任務狀態，不會對已處於 WFA / RETAKE 的任務發送通知。",
+  "system.forum_channel_missing_for": "找不到 %s（%s）的論壇（可能已被刪除）",
   "system.forum_notification_routes_were_inspected": "已檢查 %d 個論壇通知路由。",
   "system.forum_permissions_temporarily_unverified_for": "本次無法檢查 %s（%s）的論壇權限（例如 Discord 速率限制），下次檢查可能恢復。",
   "system.loaded": "已載入",

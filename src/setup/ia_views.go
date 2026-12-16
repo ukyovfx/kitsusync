@@ -2219,7 +2219,11 @@ func currentProblemCard(lang string, r *http.Request, db *gorm.DB, items []pipel
 	}
 	for _, prob := range LoadAllForumPermissionProblems(db) {
 		var detail, rowClass string
-		if prob.CheckFailed && prob.Transient {
+		if prob.CheckFailed && prob.ChannelMissing {
+			// Discord answered 404 Unknown Channel: the routed forum is gone,
+			// which a permission check would never clear.
+			detail = trf(lang, "system.forum_channel_missing_for", prob.ProductionName, prob.TaskTypeName)
+		} else if prob.CheckFailed && prob.Transient {
 			// A Discord rate limit or outage is not a permission fault: say the
 			// check could not run this time and that the next check clears it,
 			// so it does not read like a persistent problem.

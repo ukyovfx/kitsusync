@@ -2223,6 +2223,18 @@ func connectionValueRow(label, value string, unset bool) string {
 	return `<div class="conn-kvrow"><span class="k">` + esc(label) + `</span><span class="` + class + `">` + esc(value) + `</span></div>`
 }
 
+// connectionSecretField shows a saved connection secret the way an empty
+// password field looks: a read-only mask in a field-shaped box. The secret is
+// never rendered, and the box stays non-editable so editing stays in the edit
+// view.
+func connectionSecretField(label, lang string, configured bool) string {
+	body := `<div class="conn-robox is-unset">` + esc(tr(lang, "wizard.not_configured")) + `</div>`
+	if configured {
+		body = `<div class="conn-robox"><span aria-hidden="true">` + esc(connectionSecretMask) + `</span><span class="sr-only">` + esc(tr(lang, "connections.status_configured")) + `</span></div>`
+	}
+	return `<div class="conn-secret-field"><span class="conn-field-label">` + esc(label) + `</span>` + body + `</div>`
+}
+
 // connectionFieldHead labels an editable connection control and states the
 // value that is currently saved, so the saved state stays readable next to
 // the control that changes it.
@@ -2919,8 +2931,6 @@ func renderConnectionsDisplayBodyWithBotIdentity(lang string, r *http.Request, d
 	kitsuStatus := canonicalConnectionHealthStatus(lang, kitsuConfigured, kitsuHealthy)
 	discordStatus := canonicalConnectionHealthStatus(lang, discordConfigured, discordHealthy)
 	editURL := withLang("/bot/admin/bot?edit=1", r)
-	kitsuTokenValue, kitsuTokenUnset := connectionTokenState(lang, kitsuConfigured)
-	discordTokenValue, discordTokenUnset := connectionTokenState(lang, discordConfigured)
 	linkURL := host
 	apiBaseURL := ""
 	if db != nil {
@@ -2955,7 +2965,7 @@ func renderConnectionsDisplayBodyWithBotIdentity(lang string, r *http.Request, d
 	backupUnitNote := `<p class="conn-note" data-backup-unit-note style="margin-top:12px;">` + esc(tr(lang, "connections.backup_unit_back_up_the_sqlite")) + `</p>`
 	return `<div class="connections-summary-grid">` +
 		`<section class="section-card glass connections-card"><div class="page-heading connections-card-header"><h2>` + esc(tr(lang, "connections.kitsu")) + `</h2><span class="status-pill ` + esc(kitsuStatus.Class) + `" role="status">` + esc(kitsuStatus.Label) + `</span></div>` +
-		connectionValueRow(tr(lang, "connections.kitsu_bot_api_token"), kitsuTokenValue, kitsuTokenUnset) + commentsDegradedRow +
+		connectionSecretField(tr(lang, "connections.kitsu_bot_api_token"), lang, kitsuConfigured) + commentsDegradedRow +
 		`<label class="conn-field-label">` + esc(tr(lang, "connections.kitsu_address_your_team_opens")) + `</label>` +
 		`<div class="hostrow"><span class="hostval">` + esc(linkURL) + `</span></div>` +
 		`<p class="conn-note">` + esc(tr(lang, "connections.used_for_links_and_card_images")) + `</p>` +
@@ -2963,7 +2973,7 @@ func renderConnectionsDisplayBodyWithBotIdentity(lang string, r *http.Request, d
 		`<div style="margin-top:10px;"><label class="conn-field-label">` + esc(tr(lang, "connections.kitsu_endpoint_for_api")) + `</label><div class="hostrow"><span class="hostval">` + esc(host) + `</span></div>` + apiBaseRow + `</div></details></section>` +
 		`<section class="section-card glass connections-card"><div class="page-heading connections-card-header"><h2>` + esc(tr(lang, "connections.discord")) + `</h2><span class="status-pill ` + esc(discordStatus.Class) + `" role="status">` + esc(discordStatus.Label) + `</span></div>` +
 		discordNoteRow +
-		connectionValueRow(tr(lang, "connections.discord_bot_token"), discordTokenValue, discordTokenUnset) +
+		connectionSecretField(tr(lang, "connections.discord_bot_token"), lang, discordConfigured) +
 		renderOpsAlertChannelDisplayRow(lang, db) +
 		renderOpsAlertDMUserDisplayRow(lang, db) + botIdentityRow + inviteBlock + `</section>` +
 		`</div>` + renderDiscordButtonReceiverSection(lang, r, db, false) + backupUnitNote +

@@ -1098,6 +1098,7 @@
   "system.diagnostics": "Diagnostic",
   "system.effective_conf_toml_read_only_first": "conf.toml effectif (lecture seule) : historique au premier lancement (ignoreMessagesDaysOld) = %s · préréglage de modèle (tplPreset) = %s",
   "system.first_run_baseline_records_current_task": "Base de premier lancement : enregistre uniquement l'état actuel des tâches et n'envoie pas de notifications pour les tâches déjà en WFA/RETAKE.",
+  "system.forum_channel_missing_for": "Le forum de %s (%s) est introuvable (il a peut-être été supprimé)",
   "system.forum_notification_routes_were_inspected": "%d routes de notification forum ont été inspectées.",
   "system.forum_permissions_temporarily_unverified_for": "Les permissions de forum pour %s (%s) n'ont pas pu être vérifiées cette fois (par exemple une limitation de débit Discord) ; la prochaine vérification le résoudra.",
   "system.loaded": "Chargé",
