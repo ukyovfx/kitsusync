@@ -2,6 +2,11 @@
 
 All notable changes to this project should be recorded here.
 
+## 1.6.2
+
+- A deleted Discord forum now reads as missing (possibly deleted), distinct from permission and rate-limit failures.
+- Connection cards align in height; saved tokens show masked again.
+
 ## 1.6.1
 
 - Forum create result shows only the forums the press created.
