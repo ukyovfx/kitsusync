@@ -475,8 +475,8 @@ func timestampsEqual(left, right string) bool {
 }
 
 // forumCardRenderer renders the first message of a forum post with the same
-// card the lane path posts. The card never mentions anyone and carries no
-// parse targets because the first message must stay silently non-pinging (D-04).
+// card the lane path posts. The card itself names nobody: the executor adds the
+// mention line of the transition that opened the thread (D-04).
 func forumCardRenderer(conf config.Config, db *gorm.DB) func(kitsu.MessagePayload) (json.RawMessage, error) {
 	return func(payload kitsu.MessagePayload) (json.RawMessage, error) {
 		return forum.RenderCard(payload, func(item kitsu.MessagePayload) (discord.Payload, error) {
@@ -499,9 +499,10 @@ func renderForumCard(payload kitsu.MessagePayload, conf config.Config, db *gorm.
 	if err != nil {
 		return discord.Payload{}, err
 	}
-	// The first message never mentions anyone (D-04). The template carries no
-	// mention fields anymore for the forum card path, so nothing must be
-	// cleared here; the empty AllowedMentions parse still guarantees silence.
+	// The card itself names nobody (D-04): the executor adds the mention line
+	// of the transition that opened the thread. The template carries no mention
+	// fields anymore for the forum card path, so nothing must be cleared here;
+	// the empty AllowedMentions parse still guarantees silence.
 	card := discord.RenderNotificationPayload(template, conf.TplPreset)
 	card.AllowedMentions = &discord.AllowedMentions{Parse: []string{}, Users: []string{}, Roles: []string{}}
 	return card, nil

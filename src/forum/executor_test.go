@@ -398,8 +398,9 @@ func TestExecutorRetriedCreateWithoutGuildSkipsThreadSearch(t *testing.T) {
 }
 
 // A status change that opens a thread must also deliver its mention: the
-// planner queues create + signal, and the drain posts the signal into the
-// thread it just created, after the recipient resolution.
+// planner queues create + signal, the creation card names the recipients of the
+// transition that opened the thread, and the signal that follows keeps its
+// timeline entry without pinging the same people a second time.
 func TestExecutorDeliversMentionForSignalFromStatusChangeCreate(t *testing.T) {
 	db := newForumDB(t)
 	seedForumSettings(t, db)
@@ -443,8 +444,14 @@ func TestExecutorDeliversMentionForSignalFromStatusChangeCreate(t *testing.T) {
 	if requests[1].Path != "/channels/thread-1/messages" {
 		t.Errorf("signal path = %q, want it posted into the created thread", requests[1].Path)
 	}
-	if content, _ := requests[1].Body["content"].(string); !strings.HasPrefix(content, "<@111111111111111111>") {
-		t.Errorf("signal content = %q, want the resolved mention first", content)
+	// The creation card carries the ping now (it is the message that opens the
+	// thread), and the signal of the same transition repeats no mention.
+	first, _ := requests[0].Body["message"].(map[string]any)
+	if content, _ := first["content"].(string); !strings.HasPrefix(content, "<@111111111111111111>") {
+		t.Errorf("thread card content = %q, want the resolved mention first", content)
+	}
+	if content, _ := requests[1].Body["content"].(string); content != "" {
+		t.Errorf("signal content = %q, want no repeated ping after the creation card", content)
 	}
 	var done int64
 	if err := db.Model(&model.ForumOutbox{}).Where("state = ?", model.ForumOutboxDone).Count(&done).Error; err != nil {
