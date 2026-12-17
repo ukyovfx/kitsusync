@@ -1202,5 +1202,19 @@
   "health.forum_validation_hint": "Problemas detectados durante la validación inicial de foros y etiquetas. Revise la configuración del foro afectado.",
   "health.digest_undelivered_title": "Resúmenes no entregados hoy",
   "health.digest_undelivered_hint": "Entregas de resúmenes canceladas tras superar el límite de recuperación de las 12:00 JST.",
-  "health.digest_undelivered_count": "%d destinatario(s) sin enviar"
+  "health.digest_undelivered_count": "%d destinatario(s) sin enviar",
+  "user_linking.display_name_sync_title": "Sincronización automática del nombre visible de Discord",
+  "user_linking.display_name_sync_help": "Cuando está activada, los nombres visibles en Kitsu de los miembros vinculados se sincronizan cada hora con su nombre visible en Discord.",
+  "user_linking.display_name_sync_enable": "Sincronizar automáticamente los nombres visibles de Kitsu desde Discord",
+  "user_linking.display_name_sync_saved": "Configuración de sincronización de nombres guardada.",
+  "user_linking.display_name_sync_members_title": "Ajustes de sincronización por miembro",
+  "user_linking.display_name_sync_members_help": "Marque los miembros que deben conservar su nombre visible actual en Kitsu y guarde. Un miembro cuyo nombre original esté registrado se puede restaurar, lo que además detiene su sincronización.",
+  "user_linking.display_name_sync_original": "Nombre original: ",
+  "user_linking.display_name_restore": "Restaurar el nombre original",
+  "user_linking.display_name_sync_members_save": "Guardar estos ajustes",
+  "user_linking.display_name_sync_no_members": "Todavía no hay miembros vinculados.",
+  "user_linking.display_name_sync_members_saved": "Ajustes de sincronización por miembro guardados.",
+  "user_linking.display_name_restored": "Se restauró el nombre original y se detuvo la sincronización de este miembro.",
+  "user_linking.display_name_restore_failed": "No se pudo restaurar el nombre original. Revise la conexión con Kitsu e inténtelo de nuevo.",
+  "user_linking.display_name_restore_missing": "No hay ningún nombre original registrado para este miembro, así que no hay nada que restaurar."
 }

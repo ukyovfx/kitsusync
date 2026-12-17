@@ -378,6 +378,33 @@ func TestReviewerBrowserAcceptance(t *testing.T) {
 			_, _, _ = guildMemberListCache.refresh(reviewerBrowserGuild, reviewerBrowserBot)
 			_, _, _ = guildRoleListCache.refresh(reviewerBrowserGuild, reviewerBrowserBot)
 			w.WriteHeader(http.StatusNoContent)
+		case "name-sync-original":
+			// Record one member's original Kitsu name and exclude another the way
+			// the admin surface does after a restore, so the per-member card has a
+			// restore action and a checked opt-out to render.
+			if err := model.RecordDisplayNameSyncOriginalName(db, "person-artist", model.DisplayNameSyncOriginalName{FirstName: "Synthetic", LastName: "Artist"}); err != nil {
+				http.Error(w, "could not seed the recorded original name", http.StatusInternalServerError)
+				return
+			}
+			if err := model.SetDisplayNameSyncMemberExcluded(db, "person-global-admin", true); err != nil {
+				http.Error(w, "could not seed the excluded member", http.StatusInternalServerError)
+				return
+			}
+			scenario.Store("ready")
+			w.WriteHeader(http.StatusNoContent)
+		case "name-sync-clear":
+			// Drop both member records so the card has to fall back to a state
+			// with no restore action and no checked opt-out.
+			if err := model.DeleteSettingWithError(db, model.DisplayNameSyncOriginalKey("person-artist")); err != nil {
+				http.Error(w, "could not clear the recorded original name", http.StatusInternalServerError)
+				return
+			}
+			if err := model.SetDisplayNameSyncMemberExcluded(db, "person-global-admin", false); err != nil {
+				http.Error(w, "could not clear the excluded member", http.StatusInternalServerError)
+				return
+			}
+			scenario.Store("ready")
+			w.WriteHeader(http.StatusNoContent)
 		case "directory-rate-limited", "directory-stale-rate-limited":
 			// Warm the directory snapshot first, then make Discord answer every
 			// member/role read with a long Retry-After rate limit. The stale

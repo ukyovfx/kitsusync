@@ -638,6 +638,18 @@ func UpdateUserMapDisplayName(db *gorm.DB, id uint, displayName string) error {
 	return db.Model(&UserMap{}).Where("id = ?", id).Update("discord_display_name", strings.TrimSpace(displayName)).Error
 }
 
+// UpdateUserMapDiscordIdentity refreshes both the guild ID and display name
+// cached on a UserMap row from a live guild member read.
+func UpdateUserMapDiscordIdentity(db *gorm.DB, id uint, guildID, displayName string) error {
+	if db == nil {
+		return errors.New("database is nil")
+	}
+	return db.Model(&UserMap{}).Where("id = ?", id).Updates(map[string]interface{}{
+		"discord_guild_id":     strings.TrimSpace(guildID),
+		"discord_display_name": strings.TrimSpace(displayName),
+	}).Error
+}
+
 func UpsertUserMapWithIdentity(db *gorm.DB, kitsuID, kitsuName, kitsuEmail, discordGuildID, discordID, displayName string) (*UserMap, error) {
 	if db == nil {
 		return nil, errors.New("database is nil")
@@ -1258,6 +1270,199 @@ func DeleteSettingWithError(db *gorm.DB, key string) error {
 }
 
 const SettingProductionMissingPrefix = "kitsu.production_missing."
+
+const (
+	// SettingDisplayNameSyncEnabled controls whether Kitsu display names are
+	// periodically synced from Discord display names (default ON).
+	SettingDisplayNameSyncEnabled = "display_name_sync.enabled"
+	// SettingDisplayNameSyncLastRunPrefix prefixes the per-production RFC3339Nano
+	// timestamp of the last display-name sync attempt.
+	SettingDisplayNameSyncLastRunPrefix = "display_name_sync.last_run."
+	// SettingDisplayNameSyncExcludedPrefix prefixes the per-person override that
+	// keeps one linked member out of display-name sync.
+	SettingDisplayNameSyncExcludedPrefix = "display_name_sync.excluded."
+	// SettingDisplayNameSyncOriginalPrefix prefixes the original Kitsu name
+	// recorded before display-name sync first overwrote a person.
+	SettingDisplayNameSyncOriginalPrefix = "display_name_sync.original."
+)
+
+// DisplayNameSyncEnabled reports whether automatic Kitsu display-name sync
+// from Discord is enabled. Unset defaults to true.
+func DisplayNameSyncEnabled(db *gorm.DB) bool {
+	if db == nil {
+		return true
+	}
+	raw := strings.ToLower(strings.TrimSpace(GetSetting(db, SettingDisplayNameSyncEnabled)))
+	switch raw {
+	case "false", "0", "off", "no":
+		return false
+	default:
+		return true
+	}
+}
+
+// DisplayNameSyncLastRunKey returns the settings key recording the last
+// display-name sync attempt timestamp for a Kitsu production.
+func DisplayNameSyncLastRunKey(projectID string) string {
+	return SettingDisplayNameSyncLastRunPrefix + strings.TrimSpace(projectID)
+}
+
+// DisplayNameSyncLastRunAt returns the last recorded display-name sync time for
+// a production, if one has been persisted.
+func DisplayNameSyncLastRunAt(db *gorm.DB, projectID string) (time.Time, bool) {
+	if db == nil {
+		return time.Time{}, false
+	}
+	id := strings.TrimSpace(projectID)
+	if id == "" {
+		return time.Time{}, false
+	}
+	raw := strings.TrimSpace(GetSetting(db, DisplayNameSyncLastRunKey(id)))
+	if raw == "" {
+		return time.Time{}, false
+	}
+	if parsed, err := time.Parse(time.RFC3339Nano, raw); err == nil {
+		return parsed, true
+	}
+	if parsed, err := time.Parse(time.RFC3339, raw); err == nil {
+		return parsed, true
+	}
+	return time.Time{}, false
+}
+
+// SaveDisplayNameSyncLastRunAt persists the last display-name sync attempt
+// timestamp for a production.
+func SaveDisplayNameSyncLastRunAt(db *gorm.DB, projectID string, at time.Time) error {
+	if db == nil {
+		return errors.New("database is nil")
+	}
+	id := strings.TrimSpace(projectID)
+	if id == "" {
+		return errors.New("project ID is required")
+	}
+	return SetSettingWithError(db, DisplayNameSyncLastRunKey(id), at.UTC().Format(time.RFC3339Nano))
+}
+
+// DisplayNameSyncOriginalName is the Kitsu first_name and last_name a person
+// had before display-name sync first overwrote them.
+type DisplayNameSyncOriginalName struct {
+	FirstName string `json:"first_name"`
+	LastName  string `json:"last_name"`
+}
+
+// DisplayNameSyncExcludedKey returns the settings key holding one member's
+// display-name sync exclusion.
+func DisplayNameSyncExcludedKey(kitsuID string) string {
+	return SettingDisplayNameSyncExcludedPrefix + strings.TrimSpace(kitsuID)
+}
+
+// DisplayNameSyncOriginalKey returns the settings key holding one member's
+// recorded original Kitsu name.
+func DisplayNameSyncOriginalKey(kitsuID string) string {
+	return SettingDisplayNameSyncOriginalPrefix + strings.TrimSpace(kitsuID)
+}
+
+// DisplayNameSyncMemberExcluded reports whether one linked member is excluded
+// from display-name sync. Unset defaults to false (sync applies).
+func DisplayNameSyncMemberExcluded(db *gorm.DB, kitsuID string) bool {
+	id := strings.TrimSpace(kitsuID)
+	if db == nil || id == "" {
+		return false
+	}
+	raw := strings.ToLower(strings.TrimSpace(GetSetting(db, DisplayNameSyncExcludedKey(id))))
+	switch raw {
+	case "true", "1", "on", "yes":
+		return true
+	default:
+		return false
+	}
+}
+
+// SetDisplayNameSyncMemberExcluded persists or clears one member's exclusion
+// from display-name sync.
+func SetDisplayNameSyncMemberExcluded(db *gorm.DB, kitsuID string, excluded bool) error {
+	if db == nil {
+		return errors.New("database is nil")
+	}
+	id := strings.TrimSpace(kitsuID)
+	if id == "" {
+		return errors.New("Kitsu person ID is required")
+	}
+	if excluded {
+		return SetSettingWithError(db, DisplayNameSyncExcludedKey(id), "true")
+	}
+	return DeleteSettingWithError(db, DisplayNameSyncExcludedKey(id))
+}
+
+// DisplayNameSyncOriginalNameFor returns the original Kitsu name recorded for a
+// member, if one was captured before an overwrite.
+func DisplayNameSyncOriginalNameFor(db *gorm.DB, kitsuID string) (DisplayNameSyncOriginalName, bool) {
+	id := strings.TrimSpace(kitsuID)
+	if db == nil || id == "" {
+		return DisplayNameSyncOriginalName{}, false
+	}
+	raw := strings.TrimSpace(GetSetting(db, DisplayNameSyncOriginalKey(id)))
+	if raw == "" {
+		return DisplayNameSyncOriginalName{}, false
+	}
+	var name DisplayNameSyncOriginalName
+	if err := json.Unmarshal([]byte(raw), &name); err != nil {
+		return DisplayNameSyncOriginalName{}, false
+	}
+	name.FirstName = strings.TrimSpace(name.FirstName)
+	name.LastName = strings.TrimSpace(name.LastName)
+	if name.FirstName == "" && name.LastName == "" {
+		return DisplayNameSyncOriginalName{}, false
+	}
+	return name, true
+}
+
+// RecordDisplayNameSyncOriginalName stores the original Kitsu name once. A
+// later call for the same member is ignored so the name captured before the
+// first overwrite survives every subsequent sync.
+func RecordDisplayNameSyncOriginalName(db *gorm.DB, kitsuID string, name DisplayNameSyncOriginalName) error {
+	if db == nil {
+		return errors.New("database is nil")
+	}
+	id := strings.TrimSpace(kitsuID)
+	if id == "" {
+		return errors.New("Kitsu person ID is required")
+	}
+	if _, recorded := DisplayNameSyncOriginalNameFor(db, id); recorded {
+		return nil
+	}
+	name.FirstName = strings.TrimSpace(name.FirstName)
+	name.LastName = strings.TrimSpace(name.LastName)
+	if name.FirstName == "" && name.LastName == "" {
+		return nil
+	}
+	payload, err := json.Marshal(name)
+	if err != nil {
+		return err
+	}
+	return SetSettingWithError(db, DisplayNameSyncOriginalKey(id), string(payload))
+}
+
+// ListSettingsWithPrefix returns every persisted setting whose key starts with
+// prefix, keyed by the remainder after that prefix.
+func ListSettingsWithPrefix(db *gorm.DB, prefix string) map[string]string {
+	values := map[string]string{}
+	if db == nil || prefix == "" {
+		return values
+	}
+	var rows []Setting
+	if err := db.Where("key LIKE ?", prefix+"%").Find(&rows).Error; err != nil {
+		return values
+	}
+	for _, row := range rows {
+		// The LIKE prefilter treats "_" as a wildcard; keep only exact prefixes.
+		if !strings.HasPrefix(row.Key, prefix) {
+			continue
+		}
+		values[strings.TrimPrefix(row.Key, prefix)] = row.Value
+	}
+	return values
+}
 
 // SettingUnroutedTaskTypeAlertPrefix prefixes the settings key that records the
 // one-shot operations alert for a Task Type that has tasks but no forum route.

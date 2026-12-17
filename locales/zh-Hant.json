@@ -1202,5 +1202,19 @@
   "health.forum_validation_hint": "啟動時論壇與標籤驗證偵測到的問題。請檢查對應的論壇設定。",
   "health.digest_undelivered_title": "今日未送達摘要",
   "health.digest_undelivered_hint": "因超過 12:00 JST 補發截止時間而取消的當日摘要接收人數。",
-  "health.digest_undelivered_count": "%d 位接收人未發送"
+  "health.digest_undelivered_count": "%d 位接收人未發送",
+  "user_linking.display_name_sync_title": "自動同步 Discord 顯示名稱",
+  "user_linking.display_name_sync_help": "啟用後，每小時將已連結成員的 Kitsu 顯示名稱同步為其 Discord 顯示名稱。",
+  "user_linking.display_name_sync_enable": "自動將 Discord 顯示名稱同步至 Kitsu 顯示名稱",
+  "user_linking.display_name_sync_saved": "已儲存顯示名稱自動同步設定。",
+  "user_linking.display_name_sync_members_title": "依成員設定自動同步",
+  "user_linking.display_name_sync_members_help": "勾選需要保留目前 Kitsu 顯示名稱的成員並儲存。已記錄原始名稱的成員可以還原為原始名稱，還原後該成員將不再同步。",
+  "user_linking.display_name_sync_original": "原始名稱：",
+  "user_linking.display_name_restore": "還原為原始名稱",
+  "user_linking.display_name_sync_members_save": "儲存這些設定",
+  "user_linking.display_name_sync_no_members": "尚無已連結的成員。",
+  "user_linking.display_name_sync_members_saved": "已儲存依成員設定的自動同步。",
+  "user_linking.display_name_restored": "已還原原始名稱，並停止同步該成員。",
+  "user_linking.display_name_restore_failed": "無法還原原始名稱。請檢查 Kitsu 連線後再試一次。",
+  "user_linking.display_name_restore_missing": "此成員沒有記錄原始名稱，因此沒有可還原的名稱。"
 }

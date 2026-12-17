@@ -84,11 +84,37 @@ func renderGlobalUserLinking(w http.ResponseWriter, r *http.Request, db *gorm.DB
 	}
 
 	humans, serviceAccounts := splitUserLinkingPeople(db, people)
-	body := userLinkingPage(lang, `<section class="section-card glass user-linking-directory">`+
+	notice := ""
+	if r != nil && r.URL != nil {
+		notice = displayNameSyncNotice(lang, r.URL.Query().Get("msg"))
+	}
+	body := userLinkingPage(lang, notice+`<section class="section-card glass user-linking-directory">`+
 		renderUserLinkingGuildSelector(lang, directory)+
 		`</section>`+
-		renderGlobalUserLinkingTable(db, lang, directory, humans, serviceAccounts))
+		renderGlobalUserLinkingTable(db, lang, directory, humans, serviceAccounts)+
+		renderDisplayNameSyncToggleCard(db, lang, directory.SelectedGuild.ID)+
+		renderDisplayNameSyncMembersCard(db, lang, directory.SelectedGuild.ID))
 	fmt.Fprint(w, adminPage(lang, "", r, body))
+}
+
+func renderDisplayNameSyncToggleCard(db *gorm.DB, lang, guildID string) string {
+	checked := ""
+	if model.DisplayNameSyncEnabled(db) {
+		checked = " checked"
+	}
+	guildInput := ""
+	if isDiscordSnowflake(strings.TrimSpace(guildID)) {
+		guildInput = `<input type="hidden" name="discord_guild_id" value="` + esc(strings.TrimSpace(guildID)) + `">`
+	}
+	return `<section class="section-card glass user-linking-name-sync" aria-labelledby="display-name-sync-title">` +
+		`<h2 id="display-name-sync-title">` + esc(tr(lang, "user_linking.display_name_sync_title")) + `</h2>` +
+		`<p class="hint">` + esc(tr(lang, "user_linking.display_name_sync_help")) + `</p>` +
+		`<form method="POST" class="form-stack">` +
+		`<input type="hidden" name="action" value="save_display_name_sync">` +
+		guildInput +
+		`<label class="checkbox-row"><input type="checkbox" name="display_name_sync_enabled" value="1"` + checked + `> <span>` + esc(tr(lang, "user_linking.display_name_sync_enable")) + `</span></label>` +
+		`<div class="button-row"><button class="btn-ghost sm" type="submit">` + esc(tr(lang, "common.save")) + `</button></div>` +
+		`</form></section>`
 }
 
 // splitUserLinkingPeople separates the linkable humans from the Bot and
