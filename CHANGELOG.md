@@ -2,6 +2,10 @@
 
 All notable changes to this project should be recorded here.
 
+## 1.7.0
+
+- Kitsu display names sync from Discord hourly (server nick, then global name, then username). Global and per-member opt-out in admin; original names are recorded before the first overwrite and can be restored from admin.
+
 ## 1.6.3
 
 - The forum thread creation card now mentions the signal recipients (WFA reviewers, RETAKE/DONE assignees), so a status flip inside the aggregation window no longer swallows the reviewer mention.
