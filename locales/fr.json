@@ -1202,5 +1202,19 @@
   "health.forum_validation_hint": "Problèmes détectés lors de la vérification des forums et tags au démarrage. Vérifiez les paramètres de forum concernés.",
   "health.digest_undelivered_title": "Résumés non remis aujourd'hui",
   "health.digest_undelivered_hint": "Envois de résumés annulés après dépassement de l'échéance de rattrapage de 12:00 JST.",
-  "health.digest_undelivered_count": "%d destinataire(s) non envoyé(s)"
+  "health.digest_undelivered_count": "%d destinataire(s) non envoyé(s)",
+  "user_linking.display_name_sync_title": "Synchronisation automatique du nom d'affichage Discord",
+  "user_linking.display_name_sync_help": "Lorsque cette option est activée, les noms d'affichage Kitsu des membres liés sont synchronisés chaque heure sur leur nom d'affichage Discord.",
+  "user_linking.display_name_sync_enable": "Synchroniser automatiquement les noms d'affichage Kitsu depuis Discord",
+  "user_linking.display_name_sync_saved": "Paramètre de synchronisation des noms d'affichage enregistré.",
+  "user_linking.display_name_sync_members_title": "Réglages de synchronisation par membre",
+  "user_linking.display_name_sync_members_help": "Cochez les membres qui doivent conserver leur nom d'affichage Kitsu actuel, puis enregistrez. Un membre dont le nom d'origine a été enregistré peut être restauré, ce qui arrête aussi sa synchronisation.",
+  "user_linking.display_name_sync_original": "Nom d'origine : ",
+  "user_linking.display_name_restore": "Restaurer le nom d'origine",
+  "user_linking.display_name_sync_members_save": "Enregistrer ces réglages",
+  "user_linking.display_name_sync_no_members": "Aucun membre lié pour l'instant.",
+  "user_linking.display_name_sync_members_saved": "Réglages de synchronisation par membre enregistrés.",
+  "user_linking.display_name_restored": "Nom d'origine restauré et synchronisation de ce membre arrêtée.",
+  "user_linking.display_name_restore_failed": "Le nom d'origine n'a pas pu être restauré. Vérifiez la connexion Kitsu et réessayez.",
+  "user_linking.display_name_restore_missing": "Aucun nom d'origine n'est enregistré pour ce membre : il n'y a rien à restaurer."
 }

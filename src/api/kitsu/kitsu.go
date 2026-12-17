@@ -459,6 +459,47 @@ func GetProjectTeam(projectID string) []Person {
 	return response
 }
 
+// GetProjectTeamWithContext reads one Production's team using the runtime
+// Kitsu base URL and JWT token, propagating ctx cancellation and errors.
+func GetProjectTeamWithContext(ctx context.Context, projectID string) ([]Person, error) {
+	projectID = strings.TrimSpace(projectID)
+	if projectID == "" {
+		return nil, errors.New("Kitsu Production ID is required")
+	}
+	var response []Person
+	path := kitsuBase() + "api/data/projects/" + url.PathEscape(projectID) + "/team"
+	_, err := request.DoWithError(ctx, os.Getenv("KitsuJWTToken"), http.MethodGet, path, nil, &response)
+	return response, err
+}
+
+// PersonNameUpdate is the explicit payload for updating a Kitsu person's
+// first_name and last_name without omitting empty last_name.
+type PersonNameUpdate struct {
+	FirstName string `json:"first_name"`
+	LastName  string `json:"last_name"`
+}
+
+// UpdatePersonNameWithContext updates a Kitsu person's first_name and last_name
+// via PUT /api/data/persons/{id}.
+func UpdatePersonNameWithContext(ctx context.Context, personID, firstName, lastName string) (Person, error) {
+	return UpdatePersonNameWithCredentialsAndError(ctx, "", os.Getenv("KitsuJWTToken"), personID, firstName, lastName)
+}
+
+// UpdatePersonNameWithCredentialsAndError updates a Kitsu person's first_name
+// and last_name via PUT /api/data/persons/{id} using the caller's validated
+// runtime endpoint and credential, returning transport failures to the caller.
+func UpdatePersonNameWithCredentialsAndError(ctx context.Context, baseURL, token, personID, firstName, lastName string) (Person, error) {
+	personID = strings.TrimSpace(personID)
+	if personID == "" {
+		return Person{}, errors.New("Kitsu person ID is required")
+	}
+	var response Person
+	path := kitsuBaseFor(baseURL) + "api/data/persons/" + url.PathEscape(personID)
+	payload := PersonNameUpdate{FirstName: firstName, LastName: lastName}
+	_, err := request.DoWithError(ctx, token, http.MethodPut, path, payload, &response)
+	return response, err
+}
+
 // GetProjectTeamWithCredentialsAndError reads one Production's team using the
 // caller's validated runtime endpoint and credential.
 func GetProjectTeamWithCredentialsAndError(baseURL, token, projectID string) ([]Person, error) {

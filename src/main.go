@@ -1535,6 +1535,8 @@ func runOnePollContext(ctx context.Context, conf config.Config, db *gorm.DB) {
 	runForumPoll(baselineResponse, lastPollTaskStatuses, conf, db)
 	// Daily 09:00 JST digest DMs to configured reviewers.
 	runMorningDigestIfDue(conf, db)
+	// Hourly sync of Kitsu display names from live Discord guild members.
+	runDisplayNameSyncIfDue(pollCtx, conf, db)
 	// Per-production visibility and liveness: raw task counts (before age
 	// filtering) tell whether the bot still sees each open production.
 	// Validation-only profile projects are read-only fixtures and must never

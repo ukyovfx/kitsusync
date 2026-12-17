@@ -1868,6 +1868,28 @@ func UsersHandler(db *gorm.DB, kitsuHostname string) http.HandlerFunc {
 			return
 		}
 		if r.URL.Query().Get("legacy") != "1" && strings.TrimSpace(r.URL.Query().Get("project")) == "" && r.Method == http.MethodPost {
+			if r.FormValue("action") == "save_display_name_sync" {
+				enabled := strings.TrimSpace(r.FormValue("display_name_sync_enabled")) != ""
+				val := "false"
+				if enabled {
+					val = "true"
+				}
+				if err := model.SetSettingWithError(db, model.SettingDisplayNameSyncEnabled, val); err != nil {
+					slog.Error("Display name sync setting save failed", "error_class", "setting_persistence_failed", "error", err)
+					safeLocalRedirect(w, r, globalUserLinkingURL(r, userLinkingGuildForRedirect(db, r), "error"), "/bot/admin/users")
+					return
+				}
+				writeAdminMutationAudit(db, r, "save_display_name_sync", "", "", "", val, true, "")
+				safeLocalRedirect(w, r, globalUserLinkingURL(r, userLinkingGuildForRedirect(db, r), "display_name_sync_saved"), "/bot/admin/users")
+				return
+			}
+			if r.FormValue("action") == "save_display_name_sync_members" {
+				restoreID := strings.TrimSpace(r.FormValue("restore_kitsu_id"))
+				msg, ok := saveDisplayNameSyncMembers(db, r)
+				writeAdminMutationAudit(db, r, "save_display_name_sync_members", "", "", "", restoreID, ok, "")
+				safeLocalRedirect(w, r, globalUserLinkingURL(r, userLinkingGuildForRedirect(db, r), msg), "/bot/admin/users")
+				return
+			}
 			if r.FormValue("action") == "save_global_links" {
 				if unlinkID := parseUint(r.FormValue("unlink_user_id")); unlinkID > 0 {
 					if user := model.FindUserMapByID(db, unlinkID); user != nil {

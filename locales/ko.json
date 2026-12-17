@@ -1202,5 +1202,19 @@
   "health.forum_validation_hint": "시작 시 포럼 및 태그 확인에서 감지된 문제입니다. 해당 포럼 설정을 확인해 주세요.",
   "health.digest_undelivered_title": "오늘의 미전송 다이제스트",
   "health.digest_undelivered_hint": "12:00 JST 재전송 기한을 초과하여 오늘 전송이 중단된 수신자 수입니다.",
-  "health.digest_undelivered_count": "%d명의 수신자에게 미전송"
+  "health.digest_undelivered_count": "%d명의 수신자에게 미전송",
+  "user_linking.display_name_sync_title": "Discord 표시 이름 자동 동기화",
+  "user_linking.display_name_sync_help": "활성화하면 1시간마다 연결된 멤버의 Kitsu 표시 이름을 Discord 표시 이름에 맞춥니다.",
+  "user_linking.display_name_sync_enable": "Discord 표시 이름을 Kitsu 표시 이름에 자동 동기화",
+  "user_linking.display_name_sync_saved": "표시 이름 자동 동기화 설정을 저장했습니다.",
+  "user_linking.display_name_sync_members_title": "멤버별 자동 동기화 설정",
+  "user_linking.display_name_sync_members_help": "현재 Kitsu 표시 이름을 유지할 멤버를 선택하고 저장하세요. 원래 이름이 기록된 멤버는 원래 이름으로 되돌릴 수 있으며, 되돌리면 해당 멤버의 동기화가 중지됩니다.",
+  "user_linking.display_name_sync_original": "원래 이름: ",
+  "user_linking.display_name_restore": "원래 이름으로 되돌리기",
+  "user_linking.display_name_sync_members_save": "이 설정 저장",
+  "user_linking.display_name_sync_no_members": "연결된 멤버가 없습니다.",
+  "user_linking.display_name_sync_members_saved": "멤버별 자동 동기화 설정을 저장했습니다.",
+  "user_linking.display_name_restored": "원래 이름으로 되돌리고 이 멤버의 자동 동기화를 중지했습니다.",
+  "user_linking.display_name_restore_failed": "원래 이름으로 되돌리지 못했습니다. Kitsu 연결을 확인한 뒤 다시 시도해 주세요.",
+  "user_linking.display_name_restore_missing": "이 멤버의 원래 이름이 기록되어 있지 않아 되돌릴 이름이 없습니다."
 }

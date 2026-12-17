@@ -1669,6 +1669,24 @@ async function assertLoginFabricGoldStandard(page, locale, viewport) {
         await page.screenshot({ path: path.join(output, `user-linking-${locale.lang}-${viewport.name}-selected.png`), fullPage: true });
         await record(page, '/bot/admin/users', locale.lang, viewport.name, 'ready', 'four-column User Linking table rendered');
 
+        const nameSyncToggle = page.locator('.user-linking-name-sync');
+        if (await nameSyncToggle.count() !== 1) throw new Error(`Display name sync toggle card missing in ${locale.lang}/${viewport.name}`);
+        const syncTitle = locale.lang === 'ja' ? 'Discord表示名の自動同期' : 'Automatic Discord display name sync';
+        if ((await nameSyncToggle.locator('h2').innerText()).trim() !== syncTitle) throw new Error(`Display name sync title is not localized in ${locale.lang}`);
+        const syncToggleBox = nameSyncToggle.locator('input[name="display_name_sync_enabled"]');
+        if (await syncToggleBox.count() !== 1 || !(await syncToggleBox.isChecked())) throw new Error(`Display name sync must default to ON in ${locale.lang}`);
+        const syncMembersCard = page.locator('.user-linking-name-sync-members');
+        if (await syncMembersCard.count() !== 1) throw new Error(`Per-member name sync card missing in ${locale.lang}/${viewport.name}`);
+        const membersTitle = locale.lang === 'ja' ? 'メンバーごとの自動同期設定' : 'Per-member sync settings';
+        if ((await syncMembersCard.locator('h2').innerText()).trim() !== membersTitle) throw new Error(`Per-member name sync title is not localized in ${locale.lang}`);
+        const memberRows = await syncMembersCard.locator('.name-sync-member').count();
+        const memberOptOuts = await syncMembersCard.locator('input[name^="sync_member_excluded."]').count();
+        if (!memberRows || memberOptOuts !== memberRows) throw new Error(`Per-member opt-out checkboxes missing in ${locale.lang}: rows=${memberRows} boxes=${memberOptOuts}`);
+        if (await syncMembersCard.locator('button[name="restore_kitsu_id"]').count()) throw new Error(`Restore action appeared without a recorded original name in ${locale.lang}`);
+        if (await syncMembersCard.locator('input[name="sync_member_kitsu_id"]').count() !== memberRows) throw new Error(`Per-member opt-out rows without a Kitsu identity in ${locale.lang}`);
+        await page.screenshot({ path: path.join(output, `user-linking-${locale.lang}-${viewport.name}-name-sync.png`), fullPage: true });
+        await record(page, '/bot/admin/users', locale.lang, viewport.name, 'name sync', 'global toggle defaulted ON with one opt-out per linked member and no restore before an original name is recorded');
+
         await fixture(page, 'user-linking-long-label');
         await page.goto(`${base}/bot/admin/users?lang=${locale.lang}&discord_guild_id=${guildID}`, { waitUntil: 'networkidle' });
         const longLabelLayout = await page.evaluate(() => {
@@ -1701,6 +1719,37 @@ async function assertLoginFabricGoldStandard(page, locale, viewport) {
         }
         await page.screenshot({ path: path.join(output, `user-linking-${locale.lang}-${viewport.name}-long-label.png`), fullPage: true });
         await record(page, '/bot/admin/users', locale.lang, viewport.name, 'long label', viewport.name === 'desktop' ? 'long Discord nickname ellipsized inside the select beside the Unlink button' : 'long Discord nickname keeps mobile stacking without horizontal overflow');
+        await fixture(page, 'ready');
+
+        await fixture(page, 'name-sync-original');
+        await page.goto(`${base}/bot/admin/users?lang=${locale.lang}&discord_guild_id=${guildID}`, { waitUntil: 'networkidle' });
+        const restoreCard = page.locator('.user-linking-name-sync-members');
+        const restoreButtons = restoreCard.locator('button[name="restore_kitsu_id"]');
+        if (await restoreButtons.count() !== 1) throw new Error(`Restore action must appear once for the one recorded original name in ${locale.lang}/${viewport.name}: ${await restoreButtons.count()}`);
+        if ((await restoreButtons.getAttribute('value')) !== 'person-artist') throw new Error(`Restore action targets the wrong member in ${locale.lang}`);
+        const originalHint = (await restoreCard.locator('.name-sync-original').innerText()).trim();
+        const originalPrefix = locale.lang === 'ja' ? '元の名前: ' : 'Original name: ';
+        if (!originalHint.startsWith(originalPrefix) || !originalHint.includes('Synthetic Artist')) throw new Error(`Recorded original name is not shown in ${locale.lang}: ${JSON.stringify(originalHint)}`);
+        const excludedBox = restoreCard.locator('input[name="sync_member_excluded.person-global-admin"]');
+        if (await excludedBox.count() !== 1 || !(await excludedBox.isChecked())) throw new Error(`An excluded member is not rendered as checked in ${locale.lang}`);
+        const keptBox = restoreCard.locator('input[name="sync_member_excluded.person-artist"]');
+        if (await keptBox.count() !== 1 || await keptBox.isChecked()) throw new Error(`A synced member must stay unchecked in ${locale.lang}`);
+        await page.screenshot({ path: path.join(output, `user-linking-${locale.lang}-${viewport.name}-name-sync-original.png`), fullPage: true });
+        await record(page, '/bot/admin/users', locale.lang, viewport.name, 'name sync original', 'restore action appeared only for the member with a recorded original name, beside the checked opt-out');
+
+        await page.goto(`${base}/bot/admin/users?lang=${locale.lang}&discord_guild_id=${guildID}&msg=display_name_restore_missing`, { waitUntil: 'networkidle' });
+        const missingNotice = page.locator('main .notice-error');
+        if (await missingNotice.count() !== 1) throw new Error(`Restore without a recorded original did not surface a failure notice in ${locale.lang}`);
+        const missingText = locale.lang === 'ja' ? 'このメンバーの元の名前は記録されていません' : 'No original name is recorded for this member';
+        if (!(await missingNotice.innerText()).includes(missingText)) throw new Error(`Restore failure notice is not localized in ${locale.lang}: ${JSON.stringify(await missingNotice.innerText())}`);
+        await record(page, '/bot/admin/users', locale.lang, viewport.name, 'restore without record', 'the missing-original restore result surfaced as a localized failure notice');
+
+        await fixture(page, 'name-sync-clear');
+        await page.goto(`${base}/bot/admin/users?lang=${locale.lang}&discord_guild_id=${guildID}`, { waitUntil: 'networkidle' });
+        if (await page.locator('button[name="restore_kitsu_id"]').count()) throw new Error(`Restore action survived after the original record was cleared in ${locale.lang}`);
+        const clearedBox = page.locator('input[name="sync_member_excluded.person-global-admin"]');
+        if (await clearedBox.count() !== 1 || await clearedBox.isChecked()) throw new Error(`Cleared exclusion stayed checked in ${locale.lang}`);
+        await record(page, '/bot/admin/users', locale.lang, viewport.name, 'name sync cleared', 'clearing the original record removed the restore action and the cleared opt-out');
         await fixture(page, 'ready');
 
         await fixture(page, 'discord-failure');
