@@ -2,6 +2,12 @@
 
 All notable changes to this project should be recorded here.
 
+## 1.7.1
+
+- WFA admin fallback mentions only linked production-team guild administrators; unlinked Discord users are never mentioned.
+- Thread creation posts a single card carrying status, comment quote, and mentions.
+- Later signals edit the thread starter card so the forum list preview shows the latest status.
+
 ## 1.7.0
 
 - Kitsu display names sync from Discord hourly (server nick, then global name, then username). Global and per-member opt-out in admin; original names are recorded before the first overwrite and can be restored from admin.
