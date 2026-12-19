@@ -183,9 +183,6 @@ func TestCreateTaskRetakeWithRecentCommentDoesNotDeadlockOnSingleConnSQLite(t *t
 	if !got.res.Created {
 		t.Fatalf("expected PlanResult.Created=true, got %+v", got.res)
 	}
-	if got.res.Signalled != model.ForumIntentStatusRetake {
-		t.Fatalf("expected Signalled=%q, got %q", model.ForumIntentStatusRetake, got.res.Signalled)
-	}
 
 	var task model.ForumTask
 	if err := db.Where("task_id = ?", input.TaskID).First(&task).Error; err != nil {

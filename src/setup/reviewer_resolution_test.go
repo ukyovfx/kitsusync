@@ -304,3 +304,77 @@ func TestResolveForumWFAReviewerTargetsFailsClosedOnLookupErrors(t *testing.T) {
 		})
 	}
 }
+
+// Defect (owner-reported 2026-12-20): the tier-3 WFA fallback names only Guild
+// administrators who are also linked in the global User Linking and on the
+// Production's live team. An unlinked administrator is never mentioned, however
+// many administrator permissions they hold.
+func TestProductionTeamGuildAdministratorsRequiresLinkedTeamAdministrator(t *testing.T) {
+	db, project := reviewerResolutionTestDB(t)
+	linkedAdmin := "123456789012345601"
+	unlinkedAdmin := "123456789012345602"
+	offTeamAdmin := "123456789012345603"
+	teamNonAdmin := "123456789012345604"
+	adminRole := "123456789012345701"
+	memberRole := "123456789012345702"
+
+	for _, user := range []model.UserMap{
+		{KitsuID: "person-linked-admin", KitsuName: "Linked Admin", DiscordID: linkedAdmin},
+		{KitsuID: "person-off-team", KitsuName: "Off Team Admin", DiscordID: offTeamAdmin},
+		{KitsuID: "person-team-non-admin", KitsuName: "Team Non Admin", DiscordID: teamNonAdmin},
+	} {
+		if err := db.Create(&user).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	membersBody := `[
+		{"user":{"id":"` + linkedAdmin + `"},"roles":["` + adminRole + `"]},
+		{"user":{"id":"` + unlinkedAdmin + `"},"roles":["` + adminRole + `"]},
+		{"user":{"id":"` + offTeamAdmin + `"},"roles":["` + adminRole + `"]},
+		{"user":{"id":"` + teamNonAdmin + `"},"roles":["` + memberRole + `"]}
+	]`
+	rolesBody := `[{"id":"` + adminRole + `","permissions":"8"},{"id":"` + memberRole + `","permissions":"1024"}]`
+	warmGuildDirectoryCache(t, project.DiscordGuildID, membersBody, rolesBody)
+	team := []kitsu.Person{{ID: "person-linked-admin", Active: true}, {ID: "person-team-non-admin", Active: true}}
+	oldTeam := reviewerProductionTeamReader
+	reviewerProductionTeamReader = func(*gorm.DB, string) ([]kitsu.Person, error) { return team, nil }
+	t.Cleanup(func() { reviewerProductionTeamReader = oldTeam })
+
+	got := ProductionTeamGuildAdministrators(db, project.KitsuProjectID, project.DiscordGuildID, "synthetic-token")
+	if len(got) != 1 || got[0] != linkedAdmin {
+		t.Fatalf("admins = %v, want only the linked team administrator %s (unlinked and off-team administrators must fall off)", got, linkedAdmin)
+	}
+}
+
+// An administrator nobody links and a team nobody administrates both leave the
+// fallback empty, which the WFA signal then posts without mentions.
+func TestProductionTeamGuildAdministratorsLeavesUnresolvedSignalsRecipientless(t *testing.T) {
+	adminRole := "123456789012345701"
+	unlinkedAdmin := "123456789012345602"
+	membersBody := `[{"user":{"id":"` + unlinkedAdmin + `"},"roles":["` + adminRole + `"]}]`
+	rolesBody := `[{"id":"` + adminRole + `","permissions":"8"}]`
+
+	for _, tc := range []struct {
+		name    string
+		team    []kitsu.Person
+		teamErr error
+	}{
+		{name: "only an unlinked administrator", team: []kitsu.Person{{ID: "person-linked", Active: true}}},
+		{name: "the team cannot be read", teamErr: errors.New("Kitsu unavailable")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db, project := reviewerResolutionTestDB(t)
+			if err := db.Create(&model.UserMap{KitsuID: "person-linked", KitsuName: "Linked", DiscordID: "123456789012345699"}).Error; err != nil {
+				t.Fatal(err)
+			}
+			warmGuildDirectoryCache(t, project.DiscordGuildID, membersBody, rolesBody)
+			oldTeam := reviewerProductionTeamReader
+			reviewerProductionTeamReader = func(*gorm.DB, string) ([]kitsu.Person, error) { return tc.team, tc.teamErr }
+			t.Cleanup(func() { reviewerProductionTeamReader = oldTeam })
+
+			if got := ProductionTeamGuildAdministrators(db, project.KitsuProjectID, project.DiscordGuildID, "synthetic-token"); len(got) != 0 {
+				t.Fatalf("admins = %v, want none so the signal posts without mentions", got)
+			}
+		})
+	}
+}

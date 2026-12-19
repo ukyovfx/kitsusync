@@ -24,7 +24,10 @@ type Recipients struct {
 	ResolveReviewers func(projectID, taskTypeID, taskTypeName string) ([]discord.ReviewerTarget, error)
 	// ResolveAdmins returns the Discord user IDs of the Production's guild
 	// administrators, the WFA fallback when the reviewer chain (reviewer,
-	// then department supervisor) resolves to nobody (core v2 §2.3).
+	// then department supervisor) resolves to nobody (core v2 §2.3). The
+	// resolver only returns administrators who are also linked in user_maps
+	// and on the Production's team, and an empty result leaves the signal
+	// recipient-less.
 	ResolveAdmins func(projectID string) ([]string, error)
 	// TaskTypeName resolves a display name for the reviewer lookup.
 	TaskTypeName func(taskTypeID string) string

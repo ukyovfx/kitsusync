@@ -698,7 +698,7 @@ func forumAdminDiscordIDs(db *gorm.DB, botToken, projectID string) ([]string, er
 	if !ok || guildID == "" {
 		return nil, nil
 	}
-	return setup.GuildAdministratorDiscordIDs(guildID, botToken), nil
+	return setup.ProductionTeamGuildAdministrators(db, projectID, guildID, botToken), nil
 }
 
 func forumTaskTypeName(db *gorm.DB, taskTypeID string) string {
