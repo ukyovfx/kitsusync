@@ -397,11 +397,11 @@ func TestExecutorRetriedCreateWithoutGuildSkipsThreadSearch(t *testing.T) {
 	}
 }
 
-// A status change that opens a thread must also deliver its mention: the
-// planner queues create + signal, the creation card names the recipients of the
-// transition that opened the thread, and the signal that follows keeps its
-// timeline entry without pinging the same people a second time.
-func TestExecutorDeliversMentionForSignalFromStatusChangeCreate(t *testing.T) {
+// A status change that opens a thread delivers its mention on the creation
+// card, and only that card: the card carries the status, the comment quote and
+// the mention line of the transition that opened the thread, so a second
+// message must never follow it (owner ruling, 2026-12-20).
+func TestExecutorPostsOneMessageWhenStatusChangeCreatesThread(t *testing.T) {
 	db := newForumDB(t)
 	seedForumSettings(t, db)
 	now := time.Date(2026, 11, 15, 9, 0, 0, 0, time.UTC)
@@ -417,48 +417,27 @@ func TestExecutorDeliversMentionForSignalFromStatusChangeCreate(t *testing.T) {
 	}
 
 	executor, fake := newExecutor(t, db)
-	window := planner.Now.Add(model.ForumMentionWindow)
-	// The planner queues the signal at window start + mention window; a drain
-	// 5s earlier must post nothing. A create from an earlier poll may still be
-	// pending then, so assert on the signal row itself.
-	executor.Now = func() time.Time { return window.Add(-5 * time.Second) }
-	if _, err := executor.Drain(10); err != nil {
-		t.Fatalf("Drain before window: %v", err)
-	}
-	for _, request := range fake.snapshot() {
-		if request.Path == "/channels/thread-1/messages" {
-			t.Fatalf("signal posted 5s before the mention window: %+v", request)
-		}
-	}
-	executor.Now = func() time.Time { return window }
+	executor.Now = func() time.Time { return planner.Now.Add(model.ForumMentionWindow) }
 	if _, err := executor.Drain(10); err != nil {
 		t.Fatalf("Drain: %v", err)
 	}
 	requests := fake.snapshot()
-	if len(requests) != 2 {
-		t.Fatalf("requests = %d, want the thread create then the signal message", len(requests))
+	if len(requests) != 1 {
+		t.Fatalf("requests = %d, want the thread creation alone: %+v", len(requests), requests)
 	}
 	if requests[0].Path != "/channels/forum-1/threads" {
-		t.Errorf("thread create path = %q", requests[0].Path)
+		t.Errorf("request path = %q, want the thread creation", requests[0].Path)
 	}
-	if requests[1].Path != "/channels/thread-1/messages" {
-		t.Errorf("signal path = %q, want it posted into the created thread", requests[1].Path)
-	}
-	// The creation card carries the ping now (it is the message that opens the
-	// thread), and the signal of the same transition repeats no mention.
 	first, _ := requests[0].Body["message"].(map[string]any)
 	if content, _ := first["content"].(string); !strings.HasPrefix(content, "<@111111111111111111>") {
 		t.Errorf("thread card content = %q, want the resolved mention first", content)
-	}
-	if content, _ := requests[1].Body["content"].(string); content != "" {
-		t.Errorf("signal content = %q, want no repeated ping after the creation card", content)
 	}
 	var done int64
 	if err := db.Model(&model.ForumOutbox{}).Where("state = ?", model.ForumOutboxDone).Count(&done).Error; err != nil {
 		t.Fatalf("count done rows: %v", err)
 	}
-	if done != 2 {
-		t.Errorf("done rows = %d, want the create and the signal both done", done)
+	if done != 1 {
+		t.Errorf("done rows = %d, want only the create row", done)
 	}
 }
 
@@ -539,12 +518,9 @@ func TestExecutorPostsSignalWithNonce(t *testing.T) {
 	if _, err := executor.Drain(10); err != nil {
 		t.Fatalf("Drain: %v", err)
 	}
-	requests := fake.snapshot()
+	requests := postsTo(fake, "/channels/thread-1/messages")
 	if len(requests) != 1 {
-		t.Fatalf("requests = %d, want 1", len(requests))
-	}
-	if requests[0].Path != "/channels/thread-1/messages" {
-		t.Errorf("path = %q", requests[0].Path)
+		t.Fatalf("posts = %d, want 1", len(requests))
 	}
 	if requests[0].Body["nonce"] != discord.ForumNonce("task-1", row.ID) {
 		t.Errorf("nonce = %v", requests[0].Body["nonce"])

@@ -332,12 +332,11 @@ func (p Planner) createTask(input TaskInput, route model.ProductionForumRoute, c
 		if err := p.queueCreateThreadIn(tx, input, route, input.StatusRole, 0, rendered, &result); err != nil {
 			return fmt.Errorf("queue thread create: %w", err)
 		}
-		// A creation has no previous status, so the signal carries no base:
-		// the round-trip cancel at send time must never eat the opening
-		// announcement of a fresh thread.
-		if err := p.queueStatusSignalIn(tx, input, model.ForumTask{}, &result); err != nil {
-			return fmt.Errorf("queue status signal: %w", err)
-		}
+		// The creation card is the thread's only announcement of this
+		// transition: it carries the status, the comment quote and the
+		// mention line, so no separate status signal is queued behind it
+		// (owner ruling, 2026-12-20). The decision is still logged.
+		p.recordStatusDecision(tx, input, model.ForumTask{})
 		return nil
 	})
 	if err != nil {
@@ -384,12 +383,13 @@ func (p Planner) applyStatusChange(input TaskInput, existing model.ForumTask, ro
 			if err := p.queueCreateThread(input, route, input.StatusRole, existing.ThreadGeneration, card, result); err != nil {
 				return err
 			}
-			// The thread that just opened must also announce the transition
-			// that opened it, exactly like createTask does (create, then
-			// signal). The signal row gets a later id, so the outbox ordering
-			// rules keep it behind the thread creation; window, recipients and
-			// coalescing stay identical to any other status signal.
-			return p.queueStatusSignal(input, existing, result)
+			// The thread that just opened announces the transition that
+			// opened it on the creation card itself (status, quote,
+			// mentions), so nothing is queued behind it: a second message
+			// for the same transition would duplicate the post (owner
+			// ruling, 2026-12-20). The decision is still logged.
+			p.recordStatusDecision(p.DB, input, existing)
+			return nil
 		}
 		return nil
 	}
@@ -724,6 +724,14 @@ func (p Planner) queueStatusSignalIn(db *gorm.DB, input TaskInput, existing mode
 		return err
 	}
 	result.Signalled = intent
+	p.recordStatusDecision(db, input, existing)
+	return nil
+}
+
+// recordStatusDecision logs the status signal of one transition. A thread
+// creation announces its opening transition on the card itself, so it records
+// the same decision without queueing a message.
+func (p Planner) recordStatusDecision(db *gorm.DB, input TaskInput, existing model.ForumTask) {
 	nature := p.NatureForStatus(input.StatusID)
 	chain := "assignee"
 	recipients := model.NormalizeForumAssigneeIDs(input.Assignees)
@@ -747,7 +755,6 @@ func (p Planner) queueStatusSignalIn(db *gorm.DB, input TaskInput, existing mode
 		Outcome:    model.DecisionOutcomeQueued,
 		RefID:      input.StatusID,
 	})
-	return nil
 }
 
 func (p Planner) updateTaskRow(input TaskInput, fromStatusID string, assignees []string) error {

@@ -60,9 +60,8 @@ func (f *forumPipelineDiscord) posts(pathSuffix string) []forumPipelineRequest {
 }
 
 // The forum path end to end through runForumPoll: a baseline poll posts
-// nothing, a later status change opens exactly one thread and one mention
-// message, and polling the same state again posts nothing more. The mention
-// aggregation window is skipped by moving the pending rows into the past.
+// nothing, a later status change opens exactly one thread whose creation card
+// carries the mention, and polling the same state again posts nothing more.
 // RETAKE is used because its recipients (the assignees) resolve through the
 // user map; WFA reviewers need live Kitsu and Discord guild reads.
 func TestForumPollPipelinePostsMentionOnceAfterStatusChange(t *testing.T) {
@@ -119,23 +118,20 @@ func TestForumPollPipelinePostsMentionOnceAfterStatusChange(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Poll 3 drains the now-due mention message; polls 4 and 5 change nothing.
+	// Poll 3 drains the now-due rows; polls 4 and 5 change nothing.
 	for poll := 3; poll <= 5; poll++ {
 		runForumPoll([]kitsu.MessagePayload{retake}, statuses, conf, db)
 		if got := len(fake.posts("/threads")); got != 1 {
 			t.Fatalf("after poll %d: %d thread creations, want 1", poll, got)
 		}
+		// The creation card is the single message of the opening transition:
+		// it names the assignee and nothing follows it into the thread.
 		messages := fake.posts("/channels/thread-1/messages")
-		if len(messages) != 1 {
-			t.Fatalf("after poll %d: %d messages to the thread, want 1", poll, len(messages))
+		if len(messages) != 0 {
+			t.Fatalf("after poll %d: %d messages to the thread, want only the creation card", poll, len(messages))
 		}
-		// The creation card carries the ping, so the signal that follows keeps
-		// its timeline entry without pinging the same assignee again.
 		if card := fake.posts("/threads")[0].Body; !strings.Contains(card, `"users":["222222222222222222"]`) {
 			t.Fatalf("thread creation card has no mention of the assignee: %s", card)
-		}
-		if !strings.Contains(messages[0].Body, `"content":""`) || !strings.Contains(messages[0].Body, `"allowed_mentions":{}`) {
-			t.Fatalf("thread message repeats the creation card's ping: %s", messages[0].Body)
 		}
 	}
 
@@ -143,12 +139,9 @@ func TestForumPollPipelinePostsMentionOnceAfterStatusChange(t *testing.T) {
 	for _, row := range handoffOutboxRows(t, db) {
 		if row.Kind == model.ForumOutboxPostMessage {
 			postRows++
-			if row.State != model.ForumOutboxDone {
-				t.Fatalf("post_message row %d is %q, want %q", row.ID, row.State, model.ForumOutboxDone)
-			}
 		}
 	}
-	if postRows != 1 {
-		t.Fatalf("post_message rows = %d, want 1", postRows)
+	if postRows != 0 {
+		t.Fatalf("post_message rows = %d, want none for the opening transition", postRows)
 	}
 }

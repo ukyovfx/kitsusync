@@ -566,7 +566,10 @@ func (e Executor) executePostMessage(row model.ForumOutbox, token string) error 
 		HandoffEpisodeLabel:   payload.HandoffEpisodeLabel,
 		Components:            handoffComponents(payload),
 	})
-	signal.Embeds = discord.StampForumMarker(signal.Embeds, discord.ForumSendMarker(row.ID))
+	// The bare card is what the starter mirrors below; the signal adds its
+	// send marker on top of a copy (StampForumMarker does not modify input).
+	cardEmbeds := signal.Embeds
+	signal.Embeds = discord.StampForumMarker(cardEmbeds, discord.ForumSendMarker(row.ID))
 	body := discord.ForumSignalMessage(signal, discord.ForumNonce(row.TaskID, row.ID))
 	if err := model.StoreForumOutboxRendered(e.DB, row.ID, signal.Content); err != nil {
 		return err
@@ -574,6 +577,7 @@ func (e Executor) executePostMessage(row model.ForumOutbox, token string) error 
 	if row.Attempts > 1 {
 		if postedID, posted := e.alreadyPostedMessage(token, *task.ThreadID, row); posted {
 			e.recordSend(row, 1, 0, "")
+			e.syncStarterCard(token, row, task, payload, cardEmbeds)
 			return model.FinishForumOutboxRow(e.DB, row.ID, "message="+postedID)
 		}
 	}
@@ -582,7 +586,40 @@ func (e Executor) executePostMessage(row model.ForumOutbox, token string) error 
 		return e.handleFailure(row, err)
 	}
 	e.recordSend(row, 1, 0, "")
+	e.syncStarterCard(token, row, task, payload, cardEmbeds)
 	return model.FinishForumOutboxRow(e.DB, row.ID, "message="+msg.ID)
+}
+
+// syncStarterCard mirrors a just-posted status signal onto its thread's starter
+// message. Discord's forum list preview shows the starter, not the latest
+// message, so without the edit the list keeps announcing the transition that
+// opened the thread while the thread itself carries newer signals. The signal
+// message stays: it carries the mention ping, and an edit never pings. A failed
+// edit is logged and never blocks, retries or duplicates the signal.
+func (e Executor) syncStarterCard(token string, row model.ForumOutbox, task model.ForumTask, payload model.ForumPostMessagePayload, cardEmbeds []discord.Embed) {
+	if !isStatusIntent(payload.Intent) || task.ThreadID == nil || *task.ThreadID == "" || len(cardEmbeds) == 0 {
+		return
+	}
+	// A forum thread's starter message shares its id with the thread
+	// (discord.GetForumThreadStarterMessage), and the ledger stores no
+	// separate starter id.
+	threadID := *task.ThreadID
+	// The starter keeps the task marker the creation stamped on it, so a
+	// retried create still recognises its thread. The send marker stays on the
+	// signal alone: an edited starter must never read back as this row's send.
+	err := discord.EditForumMessage(token, threadID, threadID, discord.ForumMessageEdit{
+		Content:         "",
+		Embeds:          discord.StampForumMarker(cardEmbeds, discord.ForumTaskMarker(row.TaskID)),
+		AllowedMentions: &discord.AllowedMentions{Parse: []string{}},
+	})
+	if err != nil {
+		slog.Warn("Forum thread starter card not updated to the latest signal",
+			"error_class", "forum_starter_edit_failed",
+			"task_id", row.TaskID,
+			"thread_id", threadID,
+			"intent", payload.Intent,
+			"err", err)
+	}
 }
 
 // resolveRecipients calls the configured resolver, reusing the result within

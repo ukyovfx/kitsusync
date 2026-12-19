@@ -3,6 +3,7 @@ package forum
 import (
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -177,14 +178,11 @@ func TestPlannerCreatesThreadOnFirstTriggerAfterBaseline(t *testing.T) {
 		t.Fatalf("expected a thread to be created, got %+v", result)
 	}
 	rows := outboxRows(t, db)
-	if len(rows) != 2 {
-		t.Fatalf("outbox rows = %d, want create_thread + post_message", len(rows))
+	if len(rows) != 1 {
+		t.Fatalf("outbox rows = %d, want the thread creation alone", len(rows))
 	}
 	if rows[0].Kind != model.ForumOutboxCreateThread {
 		t.Errorf("first row kind = %q", rows[0].Kind)
-	}
-	if rows[1].Kind != model.ForumOutboxPostMessage {
-		t.Errorf("second row kind = %q", rows[1].Kind)
 	}
 	var create model.ForumCreateThreadPayload
 	if err := json.Unmarshal([]byte(rows[0].Payload), &create); err != nil {
@@ -199,11 +197,11 @@ func TestPlannerCreatesThreadOnFirstTriggerAfterBaseline(t *testing.T) {
 	if create.ForumID != "forum-1" {
 		t.Errorf("forum id = %q", create.ForumID)
 	}
+	if create.Role != model.ForumRoleWFA {
+		t.Errorf("create role = %q, want the opening transition's role", create.Role)
+	}
 	if len(create.Card) == 0 {
 		t.Error("create payload has no card")
-	}
-	if !rows[1].NotBefore.Equal(now.Add(model.ForumMentionWindow)) {
-		t.Errorf("signal not_before = %v", rows[1].NotBefore)
 	}
 	row, err := model.FindForumTaskWithError(db, "task-1")
 	if err != nil {
@@ -214,9 +212,11 @@ func TestPlannerCreatesThreadOnFirstTriggerAfterBaseline(t *testing.T) {
 	}
 }
 
-// A baselined task whose status change opens the thread must signal that
-// change too: without the signal the new post exists but nobody mentioned.
-func TestPlannerSignalsWFAWhenStatusChangeCreatesThread(t *testing.T) {
+// A baselined task whose status change opens the thread announces that change
+// on the creation card alone: the card carries the status, the comment quote
+// and the mention line, so a second status message for the same transition
+// would duplicate the post (owner ruling, 2026-12-20).
+func TestPlannerAnnouncesOpeningTransitionOnTheCreationCardOnly(t *testing.T) {
 	db := newForumDB(t)
 	now := time.Date(2026, 11, 15, 9, 0, 0, 0, time.UTC)
 	planner := testPlanner(db, now)
@@ -229,37 +229,26 @@ func TestPlannerSignalsWFAWhenStatusChangeCreatesThread(t *testing.T) {
 	if err != nil {
 		t.Fatalf("transition: %v", err)
 	}
-	if !result.Created || result.Signalled != model.ForumIntentStatusWFA {
-		t.Fatalf("result = %+v, want a created thread plus a wfa signal", result)
+	if !result.Created || result.Signalled != "" {
+		t.Fatalf("result = %+v, want a created thread and no separate signal", result)
 	}
 	rows := outboxRows(t, db)
-	if len(rows) != 2 {
-		t.Fatalf("outbox rows = %d, want create_thread + post_message", len(rows))
+	if len(rows) != 1 || rows[0].Kind != model.ForumOutboxCreateThread {
+		t.Fatalf("outbox rows = %+v, want the thread creation alone", rows)
 	}
-	if rows[0].Kind != model.ForumOutboxCreateThread || rows[1].Kind != model.ForumOutboxPostMessage {
-		t.Fatalf("row kinds = %q, %q, want create then signal", rows[0].Kind, rows[1].Kind)
+	// The transition itself is still logged for the audit trail.
+	var decision model.NotificationDecision
+	if err := db.Where("task_id = ? AND rule_id = ?", "task-1", "status.review.reviewer_chain").First(&decision).Error; err != nil {
+		t.Fatalf("expected the opening transition decision: %v", err)
 	}
-	if !rows[1].NotBefore.Equal(planner.Now.Add(model.ForumMentionWindow)) {
-		t.Errorf("signal not_before = %v, want the mention window", rows[1].NotBefore)
-	}
-	if rows[1].CoalesceKey != model.ForumStatusCoalesceKey("task-1") {
-		t.Errorf("signal coalesce key = %q", rows[1].CoalesceKey)
-	}
-	var payload model.ForumPostMessagePayload
-	if err := json.Unmarshal([]byte(rows[1].Payload), &payload); err != nil {
-		t.Fatalf("decode payload: %v", err)
-	}
-	if payload.Intent != model.ForumIntentStatusWFA {
-		t.Errorf("intent = %q", payload.Intent)
-	}
-	if payload.BaseStatusID != "s-wip" {
-		t.Errorf("base status = %q, want the stored status before the change", payload.BaseStatusID)
+	if !strings.Contains(decision.Facts, `"to_status_id":"s-wfa"`) {
+		t.Errorf("decision facts = %s, want the opening status", decision.Facts)
 	}
 }
 
-// RETAKE opens a thread the same way when the task had no post; the signal
-// must be queued there too, with the same shape as the WFA case.
-func TestPlannerSignalsRetakeWhenStatusChangeCreatesThread(t *testing.T) {
+// RETAKE opens a thread the same way when the task had no post: one message,
+// the creation card, with the transition recorded but nothing queued behind it.
+func TestPlannerAnnouncesRetakeOpeningOnTheCreationCardOnly(t *testing.T) {
 	db := newForumDB(t)
 	now := time.Date(2026, 11, 15, 9, 0, 0, 0, time.UTC)
 	planner := testPlanner(db, now)
@@ -272,25 +261,19 @@ func TestPlannerSignalsRetakeWhenStatusChangeCreatesThread(t *testing.T) {
 	if err != nil {
 		t.Fatalf("transition: %v", err)
 	}
-	if !result.Created || result.Signalled != model.ForumIntentStatusRetake {
-		t.Fatalf("result = %+v, want a created thread plus a retake signal", result)
+	if !result.Created || result.Signalled != "" {
+		t.Fatalf("result = %+v, want a created thread and no separate signal", result)
 	}
 	rows := outboxRows(t, db)
-	if len(rows) != 2 {
-		t.Fatalf("outbox rows = %d, want create_thread + post_message", len(rows))
+	if len(rows) != 1 || rows[0].Kind != model.ForumOutboxCreateThread {
+		t.Fatalf("outbox rows = %+v, want the thread creation alone", rows)
 	}
-	if rows[0].Kind != model.ForumOutboxCreateThread || rows[1].Kind != model.ForumOutboxPostMessage {
-		t.Fatalf("row kinds = %q, %q, want create then signal", rows[0].Kind, rows[1].Kind)
+	var create model.ForumCreateThreadPayload
+	if err := json.Unmarshal([]byte(rows[0].Payload), &create); err != nil {
+		t.Fatalf("decode create payload: %v", err)
 	}
-	if !rows[1].NotBefore.Equal(planner.Now.Add(model.ForumMentionWindow)) {
-		t.Errorf("signal not_before = %v, want the mention window", rows[1].NotBefore)
-	}
-	var payload model.ForumPostMessagePayload
-	if err := json.Unmarshal([]byte(rows[1].Payload), &payload); err != nil {
-		t.Fatalf("decode payload: %v", err)
-	}
-	if payload.Intent != model.ForumIntentStatusRetake {
-		t.Errorf("intent = %q", payload.Intent)
+	if create.Role != model.ForumRoleRetake {
+		t.Errorf("create role = %q, want the opening transition's role", create.Role)
 	}
 }
 
@@ -444,9 +427,10 @@ func TestPlannerSyncsBeforeSignallingExistingPost(t *testing.T) {
 		t.Fatalf("unexpected result %+v", result)
 	}
 	rows := outboxRows(t, db)
-	// create_thread, the creation signal, the assignee signal queued by this
-	// poll (assignees went from none to person-1), sync_thread, and the retake
-	// signal. The sync row must sit before the retake signal.
+	// create_thread (the transition announces itself on its card alone), the
+	// assignee signal queued by this poll (assignees went from none to
+	// person-1), sync_thread, and the retake signal. The sync row must sit
+	// before the retake signal.
 	syncIndex := -1
 	for i, row := range rows {
 		if row.Kind == model.ForumOutboxSyncThread {
@@ -479,7 +463,8 @@ func TestPlannerMergesWindowSignalsIntoOneFinalStateMessage(t *testing.T) {
 
 	// A retake and a progression to DONE inside the same mention window must
 	// land in the one pending signal the window opened with: no second row,
-	// and the window start stays at the creation time.
+	// and the window start stays at the first follow-up transition — the
+	// creation card already announced the opening one.
 	planner.Now = now.Add(10 * time.Second)
 	if _, err := planner.PlanTask(taskInput("s-retake", model.ForumRoleRetake), stubCard()); err != nil {
 		t.Fatalf("retake: %v", err)
@@ -496,8 +481,9 @@ func TestPlannerMergesWindowSignalsIntoOneFinalStateMessage(t *testing.T) {
 	if len(signals) != 1 {
 		t.Fatalf("signals = %d, want one final-state row per window", len(signals))
 	}
-	if !signals[0].NotBefore.Equal(now.Add(model.ForumMentionWindow)) {
-		t.Errorf("coalesced not_before = %v, want the window the task opened with", signals[0].NotBefore)
+	windowOpened := now.Add(10 * time.Second)
+	if !signals[0].NotBefore.Equal(windowOpened.Add(model.ForumMentionWindow)) {
+		t.Errorf("coalesced not_before = %v, want the window the first follow-up opened", signals[0].NotBefore)
 	}
 	var payload model.ForumPostMessagePayload
 	if err := json.Unmarshal([]byte(signals[0].Payload), &payload); err != nil {
@@ -509,8 +495,8 @@ func TestPlannerMergesWindowSignalsIntoOneFinalStateMessage(t *testing.T) {
 	if payload.BaseStatusID != "s-wfa" {
 		t.Errorf("base status = %q, want the status the window opened from", payload.BaseStatusID)
 	}
-	if !payload.WindowOpenedAt.Equal(now) {
-		t.Errorf("window opened at = %v, want the creation time (never extended)", payload.WindowOpenedAt)
+	if !payload.WindowOpenedAt.Equal(windowOpened) {
+		t.Errorf("window opened at = %v, want the first follow-up transition (never extended)", payload.WindowOpenedAt)
 	}
 }
 

@@ -62,15 +62,22 @@ func creationExecutor(t *testing.T, db *gorm.DB, recipients Recipients) (Executo
 }
 
 // planWFAThread baselines a task in WIP and then moves it to WFA, so the
-// planner queues a thread creation and the status signal that follows it.
+// planner queues the thread creation that announces the transition alone.
 func planWFAThread(t *testing.T, db *gorm.DB, now time.Time) Planner {
 	t.Helper()
+	return planWFAThreadWithCard(t, db, now, stubCard())
+}
+
+// planWFAThreadWithCard is planWFAThread with a caller-supplied card, so a test
+// can carry a comment quote into the creation card.
+func planWFAThreadWithCard(t *testing.T, db *gorm.DB, now time.Time, card func() (json.RawMessage, error)) Planner {
+	t.Helper()
 	planner := testPlanner(db, now)
-	if _, err := planner.PlanTask(taskInput("s-wip", model.ForumRoleWIP), stubCard()); err != nil {
+	if _, err := planner.PlanTask(taskInput("s-wip", model.ForumRoleWIP), card); err != nil {
 		t.Fatalf("baseline: %v", err)
 	}
 	planner.Now = now.Add(time.Minute)
-	if _, err := planner.PlanTask(taskInput("s-wfa", model.ForumRoleWFA, "person-1"), stubCard()); err != nil {
+	if _, err := planner.PlanTask(taskInput("s-wfa", model.ForumRoleWFA, "person-1"), card); err != nil {
 		t.Fatalf("transition: %v", err)
 	}
 	return planner
@@ -116,13 +123,18 @@ func allowedIDs(body map[string]any, key string) []string {
 }
 
 // The card that opens a thread for a WFA transition names the resolved
-// reviewers, so the ping is not left to a signal that a status flip inside the
-// 30s window can re-derive away.
+// reviewers, and it is the only message the creation posts: the card itself
+// carries the transition's status and comment quote, so nothing has to follow
+// it to deliver them.
 func TestExecutorCreationCardMentionsWFAReviewers(t *testing.T) {
 	db := newForumDB(t)
 	seedForumSettings(t, db)
 	now := time.Date(2026, 11, 15, 9, 0, 0, 0, time.UTC)
-	planner := planWFAThread(t, db, now)
+	// The poller renders the card for the transition, so a transition with a
+	// comment puts the quote in the card the creation posts.
+	planner := planWFAThreadWithCard(t, db, now, func() (json.RawMessage, error) {
+		return json.RawMessage(`{"embeds":[{"description":"card\n> ここを直してください"}]}`), nil
+	})
 	executor, fake := creationExecutor(t, db, creationRecipients(db, reviewerChain()))
 	executor.Now = func() time.Time { return planner.Now.Add(model.ForumMentionWindow) }
 
@@ -130,13 +142,21 @@ func TestExecutorCreationCardMentionsWFAReviewers(t *testing.T) {
 		t.Fatalf("Drain: %v", err)
 	}
 	requests := fake.snapshot()
-	if len(requests) != 2 {
-		t.Fatalf("requests = %d, want the thread create and the signal: %+v", len(requests), requests)
+	if len(requests) != 1 {
+		t.Fatalf("requests = %d, want the thread creation alone: %+v", len(requests), requests)
 	}
 	message := messageBody(t, requests[0])
 	want := "<@" + testReviewerDiscordID + "> <@&" + testReviewerRoleID + ">"
 	if content := bodyString(message, "content"); content != want {
 		t.Errorf("creation card content = %q, want %q", content, want)
+	}
+	embeds, _ := message["embeds"].([]any)
+	if len(embeds) != 1 {
+		t.Fatalf("creation card embeds = %d, want the rendered card", len(embeds))
+	}
+	embed, _ := embeds[0].(map[string]any)
+	if description, _ := embed["description"].(string); !strings.Contains(description, "ここを直してください") {
+		t.Errorf("creation card description = %q, want the transition's comment quote", description)
 	}
 	if got := allowedIDs(message, "users"); !sameIDs(got, []string{testReviewerDiscordID}) {
 		t.Errorf("allowed users = %v, want only the reviewer", got)
@@ -190,9 +210,10 @@ func TestExecutorCreationCardExcludesOwnAssignees(t *testing.T) {
 	}
 }
 
-// The status signal of the transition that opened the thread still records the
-// state, but it does not ping the people the creation card already named.
-func TestExecutorStatusSignalDoesNotRepeatCreationCardMentions(t *testing.T) {
+// The transition that opened the thread posts nothing of its own: the creation
+// card is its single message, so the reminder of the state never arrives as a
+// second, duplicate post.
+func TestExecutorCreationPostsNoSecondMessageForTheOpeningTransition(t *testing.T) {
 	db := newForumDB(t)
 	seedForumSettings(t, db)
 	now := time.Date(2026, 11, 15, 9, 0, 0, 0, time.UTC)
@@ -203,28 +224,24 @@ func TestExecutorStatusSignalDoesNotRepeatCreationCardMentions(t *testing.T) {
 	if _, err := executor.Drain(10); err != nil {
 		t.Fatalf("Drain: %v", err)
 	}
-	requests := fake.snapshot()
-	var signal *recordedRequest
-	for i := range requests {
-		if requests[i].Method == http.MethodPost && strings.HasSuffix(requests[i].Path, "/messages") {
-			signal = &requests[i]
+	for _, request := range fake.snapshot() {
+		if strings.HasSuffix(request.Path, "/messages") {
+			t.Errorf("a second message was posted for the opening transition: %+v", request)
 		}
-	}
-	if signal == nil {
-		t.Fatalf("no signal posted: %+v", requests)
-	}
-	if content := bodyString(signal.Body, "content"); content != "" {
-		t.Errorf("signal content = %q, want no repeated ping", content)
-	}
-	if got := allowedIDs(signal.Body, "users"); len(got) != 0 {
-		t.Errorf("signal allowed users = %v, want none", got)
 	}
 	var pending int64
 	if err := db.Model(&model.ForumOutbox{}).Where("state = ?", model.ForumOutboxPending).Count(&pending).Error; err != nil {
 		t.Fatalf("count pending rows: %v", err)
 	}
 	if pending != 0 {
-		t.Errorf("pending rows = %d, want the signal finished", pending)
+		t.Errorf("pending rows = %d, want only the creation row, already sent", pending)
+	}
+	var signals int64
+	if err := db.Model(&model.ForumOutbox{}).Where("kind = ?", model.ForumOutboxPostMessage).Count(&signals).Error; err != nil {
+		t.Fatalf("count signal rows: %v", err)
+	}
+	if signals != 0 {
+		t.Errorf("post_message rows = %d, want none for the opening transition", signals)
 	}
 }
 
@@ -266,9 +283,9 @@ func TestExecutorStatusFlipInsideWindowStillSignalsNewStatus(t *testing.T) {
 	}
 }
 
-// A recipient resolution failure must not block the thread: the card is posted
-// without mentions and the queued signal still delivers the ping once
-// resolution recovers.
+// A recipient resolution failure must not block the thread: the card opens the
+// thread without mentions, and no second message follows to retry the ping —
+// the creation card is the only message the transition posts.
 func TestExecutorCreationCardPostsWithoutMentionsWhenResolutionFails(t *testing.T) {
 	db := newForumDB(t)
 	seedForumSettings(t, db)
@@ -298,7 +315,7 @@ func TestExecutorCreationCardPostsWithoutMentionsWhenResolutionFails(t *testing.
 		t.Errorf("recorded creation mentions = %v / %v, want none", payload.MentionUsers, payload.MentionRoles)
 	}
 
-	// The signal retries resolution on its own schedule and pings after all.
+	// Resolution recovering later posts nothing: one creation, one message.
 	executor.RecipientsWithSuppress = func(taskID string, payload model.ForumPostMessagePayload) ([]string, []string, bool, error) {
 		return creationRecipients(db, reviewerChain()).ForTaskSignal(taskID, payload)
 	}
@@ -306,17 +323,8 @@ func TestExecutorCreationCardPostsWithoutMentionsWhenResolutionFails(t *testing.
 	if _, err := executor.Drain(10); err != nil {
 		t.Fatalf("Drain retry: %v", err)
 	}
-	var signal map[string]any
-	for _, request := range fake.snapshot() {
-		if request.Method == http.MethodPost && strings.HasSuffix(request.Path, "/messages") {
-			signal = request.Body
-		}
-	}
-	if signal == nil {
-		t.Fatalf("the signal never delivered the lost mention")
-	}
-	if content := bodyString(signal, "content"); !strings.Contains(content, "<@"+testReviewerDiscordID+">") {
-		t.Errorf("signal content = %q, want the reviewer ping once resolution recovers", content)
+	if requests := fake.snapshot(); len(requests) != 1 {
+		t.Fatalf("requests = %d, want only the mention-less creation card: %+v", len(requests), requests)
 	}
 }
 

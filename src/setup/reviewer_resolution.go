@@ -17,13 +17,66 @@ var reviewerGuildRolesReader = ListGuildRoles
 
 // ResolveForumWFAReviewerTargets resolves WFA reviewers in three tiers: valid
 // explicit targets only; else the Department Supervisors; else empty (callers
-// then fall back to Guild administrators). Every Discord target is validated
+// then fall back to Guild administrators through
+// ProductionTeamGuildAdministrators). Every Discord target is validated
 // against the live Production Team and linked Guild immediately before
 // delivery. Posts are
 // sent by the Bot into the Task Type's forum channel, so role targets are
 // proven against the Bot's forum permissions.
 func ResolveForumWFAReviewerTargets(db *gorm.DB, kitsuBaseURL, kitsuToken, discordToken, kitsuProjectID, taskTypeID string) ([]model.ProjectReviewerTarget, error) {
 	return resolveWFAReviewerTargets(db, kitsuBaseURL, kitsuToken, discordToken, kitsuProjectID, taskTypeID)
+}
+
+// ProductionTeamGuildAdministrators resolves the tier-3 fallback of a WFA
+// signal: the Guild members holding an Administrator role who are also linked
+// in the global Kitsu User Linking and are on the Production's live team. All
+// three must hold, so an unlinked Discord user is never named however many
+// administrator permissions they hold, and a linked administrator outside the
+// Production stays unnamed too. A team that cannot be read resolves to nobody,
+// leaving the signal recipient-less rather than pinging a stranger.
+func ProductionTeamGuildAdministrators(db *gorm.DB, productionID, guildID, botToken string) []string {
+	productionID = strings.TrimSpace(productionID)
+	if db == nil || productionID == "" {
+		return nil
+	}
+	admins := GuildAdministratorDiscordIDs(guildID, botToken)
+	if len(admins) == 0 {
+		return nil
+	}
+	adminSet := make(map[string]struct{}, len(admins))
+	for _, id := range admins {
+		adminSet[id] = struct{}{}
+	}
+	team, err := reviewerProductionTeamReader(db, productionID)
+	if err != nil {
+		return nil
+	}
+	var globalUsers []model.UserMap
+	if err := db.Order("id asc").Find(&globalUsers).Error; err != nil {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(admins))
+	linked := make([]string, 0, len(admins))
+	for _, person := range team {
+		if person.IsBot || strings.TrimSpace(person.ID) == "" {
+			continue
+		}
+		user := globalUserForKitsuPerson(globalUsers, person)
+		if user == nil {
+			continue
+		}
+		discordID := strings.TrimSpace(user.DiscordID)
+		if _, isAdmin := adminSet[discordID]; !isAdmin {
+			continue
+		}
+		if _, duplicate := seen[discordID]; duplicate {
+			continue
+		}
+		seen[discordID] = struct{}{}
+		linked = append(linked, discordID)
+	}
+	sort.Strings(linked)
+	return linked
 }
 
 func resolveWFAReviewerTargets(db *gorm.DB, kitsuBaseURL, kitsuToken, discordToken, kitsuProjectID, taskTypeID string) ([]model.ProjectReviewerTarget, error) {

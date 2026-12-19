@@ -64,6 +64,16 @@ type ForumMessageCreate struct {
 	EnforceNonce    bool             `json:"enforce_nonce,omitempty"`
 }
 
+// ForumMessageEdit is the request body for PATCH
+// /channels/{thread}/messages/{message}. Content has no omitempty: an edit that
+// drops the old mention line must send an empty string instead of leaving the
+// field out, which would keep the previous content.
+type ForumMessageEdit struct {
+	Content         string           `json:"content"`
+	Embeds          []Embed          `json:"embeds"`
+	AllowedMentions *AllowedMentions `json:"allowed_mentions,omitempty"`
+}
+
 // ForumAPIError carries the HTTP status and Discord error code of a failed call.
 type ForumAPIError struct {
 	Operation  string
@@ -146,6 +156,13 @@ func ListForumThreadMessages(botToken, threadID string, limit int) ([]ForumMessa
 	var messages []ForumMessage
 	err := forumRequest(http.MethodGet, fmt.Sprintf("/channels/%s/messages?limit=%d", threadID, limit), botToken, nil, &messages, "list forum messages")
 	return messages, err
+}
+
+// EditForumMessage replaces the content and embeds of a message the Bot posted
+// in a thread. It keeps the thread's starter card — the message Discord shows
+// in the forum list preview — on the latest signal; an edit never pings.
+func EditForumMessage(botToken, threadID, messageID string, body ForumMessageEdit) error {
+	return forumRequest(http.MethodPatch, fmt.Sprintf("/channels/%s/messages/%s", threadID, messageID), botToken, body, nil, "edit forum message")
 }
 
 // GetForumThreadStarterMessage reads the first message of a forum thread. In a
