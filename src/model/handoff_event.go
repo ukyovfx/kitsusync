@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gookit/slog"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -194,9 +195,27 @@ func SaveHandoffTransitionWatermark(db *gorm.DB, watermark uint) error {
 	return SetSettingWithError(db, SettingHandoffTransitionWatermark, strconv.FormatUint(uint64(watermark), 10))
 }
 
+// forumTransitionMaxID returns the current MAX(id) of forum_task_transitions,
+// or 0 when the table holds no row.
+func forumTransitionMaxID(db *gorm.DB) (uint, error) {
+	var maxID *uint
+	if err := db.Model(&ForumTransition{}).Select("MAX(id)").Scan(&maxID).Error; err != nil {
+		return 0, err
+	}
+	if maxID == nil {
+		return 0, nil
+	}
+	return *maxID, nil
+}
+
 // InitHandoffTransitionWatermark returns the persisted watermark if present, or
 // anchors it at the current MAX(id) of forum_transitions so pre-existing
 // transitions are not replayed on first run.
+//
+// A persisted watermark above MAX(id) is clamped to MAX(id) and saved back:
+// when the transition rows are pruned or recreated, the ids restart below the
+// old watermark, so id > watermark would never match a new row again and the
+// handoff watcher would stay silent for every later transition.
 func InitHandoffTransitionWatermark(db *gorm.DB) (uint, error) {
 	if db == nil {
 		return 0, nil
@@ -205,16 +224,21 @@ func InitHandoffTransitionWatermark(db *gorm.DB) (uint, error) {
 	if err != nil {
 		return 0, err
 	}
-	if found {
-		return wm, nil
-	}
-	var maxID *uint
-	if err := db.Model(&ForumTransition{}).Select("MAX(id)").Scan(&maxID).Error; err != nil {
+	maxID, err := forumTransitionMaxID(db)
+	if err != nil {
 		return 0, err
 	}
-	if maxID != nil {
-		wm = *maxID
+	if found && wm <= maxID {
+		return wm, nil
 	}
+	if found {
+		slog.Warn("Handoff watermark is ahead of the transition ids; clamped to the current max id",
+			"error_class", "handoff_watermark_ahead_of_transitions",
+			"watermark", wm,
+			"max_transition_id", maxID,
+		)
+	}
+	wm = maxID
 	if err := SaveHandoffTransitionWatermark(db, wm); err != nil {
 		return 0, err
 	}
