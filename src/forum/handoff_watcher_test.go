@@ -708,3 +708,56 @@ func TestHandoffWatcherBotOnlyReceiverUsesLegacyFallback(t *testing.T) {
 		t.Fatalf("event = %+v, want legacy admin fallback", events[0])
 	}
 }
+
+// The production failure of 2026-12-20: the persisted watermark outlived the
+// transition rows (pruned and recreated with lower ids), so id > watermark
+// matched nothing and a task entering Done wrote no handoff decision at all.
+// InitHandoffTransitionWatermark must clamp the stale watermark and the next
+// Done entry must fire through the normal watcher path.
+func TestHandoffWatcherFiresAfterStaleWatermarkIsClamped(t *testing.T) {
+	db := newForumDB(t)
+	migrateWatcherTables(t, db)
+	if err := db.AutoMigrate(&model.Setting{}); err != nil {
+		t.Fatalf("migrate setting: %v", err)
+	}
+	seedWatcherSettings(t, db)
+	if err := db.Create(&model.UserMap{KitsuID: "person-comp", DiscordID: "discord-comp"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	// The only surviving transition row, and a watermark far above it.
+	insertTransition(t, db, "task-gone", "s-wip", "s-done")
+	if err := model.SaveHandoffTransitionWatermark(db, 41); err != nil {
+		t.Fatalf("seed stale watermark: %v", err)
+	}
+
+	wm, err := model.InitHandoffTransitionWatermark(db)
+	if err != nil {
+		t.Fatalf("init watermark: %v", err)
+	}
+	if wm >= 41 {
+		t.Fatalf("watermark = %d, want it clamped below the stale 41", wm)
+	}
+
+	// A new done-nature entry after the clamp, as the planner writes it.
+	transition := insertTransition(t, db, "task-lay-1", "s-wip", "s-done")
+	if transition.ID <= wm {
+		t.Fatalf("new transition id %d is not above the clamped watermark %d", transition.ID, wm)
+	}
+	result, err := (HandoffWatcher{DB: db}).WatchHandoffs(watcherPayloads("s-wip"), wm)
+	if err != nil {
+		t.Fatalf("watch: %v", err)
+	}
+	if result.Fired != 1 {
+		t.Fatalf("fired = %d, want 1 (watermark %d)", result.Fired, wm)
+	}
+	if events := episodeEvents(t, db); len(events) != 1 {
+		t.Fatalf("events = %+v, want 1", events)
+	}
+	var decisions int64
+	if err := db.Model(&model.NotificationDecision{}).Where("signal_kind = ?", "handoff").Count(&decisions).Error; err != nil {
+		t.Fatalf("count decisions: %v", err)
+	}
+	if decisions == 0 {
+		t.Fatal("no handoff decision row written")
+	}
+}
