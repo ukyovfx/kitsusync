@@ -2,6 +2,10 @@
 
 All notable changes to this project should be recorded here.
 
+## 1.7.2
+
+- Handoff notifications no longer stay silent when the persisted transition watermark is ahead of the transitions table; it is clamped to the current maximum and the repair is saved.
+
 ## 1.7.1
 
 - WFA admin fallback mentions only linked production-team guild administrators; unlinked Discord users are never mentioned.
