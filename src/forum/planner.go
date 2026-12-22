@@ -359,7 +359,7 @@ func (p Planner) applyStatusChange(input TaskInput, existing model.ForumTask, ro
 				EntityName:     input.EntityName,
 				SignalKind:     "status",
 				RuleID:         "status.unclassified",
-				Facts:          model.DecisionFactsJSON(map[string]interface{}{"status_id": input.StatusID, "status_name": input.StatusName, "nature": nature}),
+				Facts:          model.DecisionFactsJSON(map[string]any{"status_id": input.StatusID, "status_name": input.StatusName, "nature": nature}),
 				Outcome:        model.DecisionOutcomeSuppressed,
 				SuppressReason: "unclassified_status",
 				RefID:          input.StatusID,
@@ -436,7 +436,7 @@ func (p Planner) queueCommentSignal(input TaskInput, mentions []string) error {
 		EntityName:   input.EntityName,
 		SignalKind:   "comment_mention",
 		RuleID:       "comment.mention",
-		Facts:        model.DecisionFactsJSON(map[string]interface{}{"comment_id": input.Comment.ID}),
+		Facts:        model.DecisionFactsJSON(map[string]any{"comment_id": input.Comment.ID}),
 		Recipients:   model.DecisionRecipientsJSON(mentions),
 		Outcome:      model.DecisionOutcomeQueued,
 		RefID:        input.Comment.ID,
@@ -500,7 +500,7 @@ func (p Planner) recordFlap(input TaskInput, existing model.ForumTask) (bool, er
 		EntityName:     input.EntityName,
 		SignalKind:     "status",
 		RuleID:         ruleID,
-		Facts:          model.DecisionFactsJSON(map[string]interface{}{"transitions": transitions, "span_seconds": int(span.Seconds())}),
+		Facts:          model.DecisionFactsJSON(map[string]any{"transitions": transitions, "span_seconds": int(span.Seconds())}),
 		Outcome:        model.DecisionOutcomeSuppressed,
 		SuppressReason: "flap_detected",
 		RefID:          input.StatusID,
@@ -745,7 +745,7 @@ func (p Planner) recordStatusDecision(db *gorm.DB, input TaskInput, existing mod
 		EntityName:   input.EntityName,
 		SignalKind:   "status",
 		RuleID:       "status." + nature + "." + chain,
-		Facts: model.DecisionFactsJSON(map[string]interface{}{
+		Facts: model.DecisionFactsJSON(map[string]any{
 			"from_status_id": existing.StatusID,
 			"to_status_id":   input.StatusID,
 			"nature":         nature,
@@ -770,7 +770,7 @@ func (p Planner) updateTaskRow(input TaskInput, fromStatusID string, assignees [
 }
 
 func updateTaskRowIn(db *gorm.DB, now time.Time, input TaskInput, fromStatusID string, assignees []string) error {
-	updates := map[string]interface{}{
+	updates := map[string]any{
 		"status_id":        input.StatusID,
 		"assignee_ids":     encodeIDs(assignees),
 		"kitsu_updated_at": input.KitsuUpdated,

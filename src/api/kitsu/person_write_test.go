@@ -11,7 +11,7 @@ import (
 
 func TestUpdatePersonNameWithContextSendsPutAndExplicitEmptyLastName(t *testing.T) {
 	var gotMethod, gotPath, gotAuth string
-	var gotRaw map[string]interface{}
+	var gotRaw map[string]any
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotMethod, gotPath, gotAuth = r.Method, r.URL.Path, r.Header.Get("Authorization")
 		raw, _ := io.ReadAll(r.Body)

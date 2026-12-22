@@ -355,7 +355,7 @@ func page(lang, title, color, sub, listItems, footer string) string {
 	return appShell("KitsuSync", "", lang, nil, "", body)
 }
 
-func renderKitsuConnectionError(lang string, args ...interface{}) string {
+func renderKitsuConnectionError(lang string, args ...any) string {
 	errMsg := "Kitsu connection could not be verified."
 	if len(args) > 0 {
 		if message, ok := args[len(args)-1].(string); ok && message != "" {

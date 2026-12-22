@@ -183,7 +183,7 @@ func (r Recipients) adminFallback(task model.ForumTask) ([]string, []string, err
 			TaskTypeName: name,
 			SignalKind:   "status",
 			RuleID:       "status.review.admin_fallback",
-			Facts: model.DecisionFactsJSON(map[string]interface{}{
+			Facts: model.DecisionFactsJSON(map[string]any{
 				"admin_discord_ids": admins,
 				"task_title":        task.Title,
 			}),

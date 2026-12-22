@@ -39,19 +39,19 @@ func normalizeKitsuBase(h string) string {
 }
 
 type Task struct {
-	Assignees       []string    `json:"assignees,omitempty"`
-	ID              string      `json:"id,omitempty"`
-	CreatedAt       string      `json:"created_at,omitempty"`
-	UpdatedAt       string      `json:"updated_at,omitempty"`
-	Name            string      `json:"name,omitempty"`
-	LastCommentDate string      `json:"last_comment_date,omitempty"`
-	Data            interface{} `json:"data,omitempty"`
-	ProjectID       string      `json:"project_id,omitempty"`
-	TaskTypeID      string      `json:"task_type_id,omitempty"`
-	TaskStatusID    string      `json:"task_status_id,omitempty"`
-	EntityID        string      `json:"entity_id,omitempty"`
-	AssignerID      string      `json:"assigner_id,omitempty"`
-	Type            string      `json:"type,omitempty"`
+	Assignees       []string `json:"assignees,omitempty"`
+	ID              string   `json:"id,omitempty"`
+	CreatedAt       string   `json:"created_at,omitempty"`
+	UpdatedAt       string   `json:"updated_at,omitempty"`
+	Name            string   `json:"name,omitempty"`
+	LastCommentDate string   `json:"last_comment_date,omitempty"`
+	Data            any      `json:"data,omitempty"`
+	ProjectID       string   `json:"project_id,omitempty"`
+	TaskTypeID      string   `json:"task_type_id,omitempty"`
+	TaskStatusID    string   `json:"task_status_id,omitempty"`
+	EntityID        string   `json:"entity_id,omitempty"`
+	AssignerID      string   `json:"assigner_id,omitempty"`
+	Type            string   `json:"type,omitempty"`
 }
 type Tasks struct {
 	Each []Task
@@ -89,25 +89,25 @@ type Persons struct {
 }
 
 type Entity struct {
-	EntitiesOut     []interface{} `json:"entities_out,omitempty"`
-	InstanceCasting []interface{} `json:"instance_casting,omitempty"`
-	CreatedAt       string        `json:"created_at,omitempty"`
-	UpdatedAt       string        `json:"updated_at,omitempty"`
-	ID              string        `json:"id,omitempty"`
-	Name            string        `json:"name,omitempty"`
-	Code            interface{}   `json:"code,omitempty"`
-	Description     interface{}   `json:"description,omitempty"`
-	ShotgunID       interface{}   `json:"shotgun_id,omitempty"`
-	Canceled        bool          `json:"canceled,omitempty"`
-	NbFrames        interface{}   `json:"nb_frames,omitempty"`
-	ProjectID       string        `json:"project_id,omitempty"`
-	EntityTypeID    string        `json:"entity_type_id,omitempty"`
-	ParentID        string        `json:"parent_id,omitempty"`
-	SourceID        interface{}   `json:"source_id,omitempty"`
-	PreviewFileID   interface{}   `json:"preview_file_id,omitempty"`
-	Data            interface{}   `json:"data,omitempty"`
-	EntitiesIn      []interface{} `json:"entities_in,omitempty"`
-	Type            string        `json:"type,omitempty"`
+	EntitiesOut     []any  `json:"entities_out,omitempty"`
+	InstanceCasting []any  `json:"instance_casting,omitempty"`
+	CreatedAt       string `json:"created_at,omitempty"`
+	UpdatedAt       string `json:"updated_at,omitempty"`
+	ID              string `json:"id,omitempty"`
+	Name            string `json:"name,omitempty"`
+	Code            any    `json:"code,omitempty"`
+	Description     any    `json:"description,omitempty"`
+	ShotgunID       any    `json:"shotgun_id,omitempty"`
+	Canceled        bool   `json:"canceled,omitempty"`
+	NbFrames        any    `json:"nb_frames,omitempty"`
+	ProjectID       string `json:"project_id,omitempty"`
+	EntityTypeID    string `json:"entity_type_id,omitempty"`
+	ParentID        string `json:"parent_id,omitempty"`
+	SourceID        any    `json:"source_id,omitempty"`
+	PreviewFileID   any    `json:"preview_file_id,omitempty"`
+	Data            any    `json:"data,omitempty"`
+	EntitiesIn      []any  `json:"entities_in,omitempty"`
+	Type            string `json:"type,omitempty"`
 }
 
 type Entities struct {
@@ -128,31 +128,31 @@ type TaskStatuses struct {
 }
 
 type TaskStatus struct {
-	ID                string      `json:"id,omitempty"`
-	CreatedAt         string      `json:"created_at,omitempty"`
-	UpdatedAt         string      `json:"updated_at,omitempty"`
-	Name              string      `json:"name,omitempty"`
-	ShortName         string      `json:"short_name,omitempty"`
-	Color             string      `json:"color,omitempty"`
-	IsDone            bool        `json:"is_done,omitempty"`
-	IsArtistAllowed   bool        `json:"is_artist_allowed,omitempty"`
-	IsClientAllowed   bool        `json:"is_client_allowed,omitempty"`
-	IsRetake          bool        `json:"is_retake,omitempty"`
-	IsFeedbackRequest bool        `json:"is_feedback_request,omitempty"`
-	ShotgunID         interface{} `json:"shotgun_id,omitempty"`
-	IsReviewable      bool        `json:"is_reviewable,omitempty"`
-	Type              string      `json:"type,omitempty"`
+	ID                string `json:"id,omitempty"`
+	CreatedAt         string `json:"created_at,omitempty"`
+	UpdatedAt         string `json:"updated_at,omitempty"`
+	Name              string `json:"name,omitempty"`
+	ShortName         string `json:"short_name,omitempty"`
+	Color             string `json:"color,omitempty"`
+	IsDone            bool   `json:"is_done,omitempty"`
+	IsArtistAllowed   bool   `json:"is_artist_allowed,omitempty"`
+	IsClientAllowed   bool   `json:"is_client_allowed,omitempty"`
+	IsRetake          bool   `json:"is_retake,omitempty"`
+	IsFeedbackRequest bool   `json:"is_feedback_request,omitempty"`
+	ShotgunID         any    `json:"shotgun_id,omitempty"`
+	IsReviewable      bool   `json:"is_reviewable,omitempty"`
+	Type              string `json:"type,omitempty"`
 }
 
 type Comment struct {
-	ID           string      `json:"id,omitempty"`
-	CreatedAt    string      `json:"created_at,omitempty"`
-	UpdatedAt    string      `json:"updated_at,omitempty"`
-	ShotgunID    interface{} `json:"shotgun_id,omitempty"`
-	ObjectID     string      `json:"object_id,omitempty"`
-	PersonID     string      `json:"person_id,omitempty"`
-	TaskStatusID string      `json:"task_status_id,omitempty"`
-	Text         string      `json:"text,omitempty"`
+	ID           string `json:"id,omitempty"`
+	CreatedAt    string `json:"created_at,omitempty"`
+	UpdatedAt    string `json:"updated_at,omitempty"`
+	ShotgunID    any    `json:"shotgun_id,omitempty"`
+	ObjectID     string `json:"object_id,omitempty"`
+	PersonID     string `json:"person_id,omitempty"`
+	TaskStatusID string `json:"task_status_id,omitempty"`
+	Text         string `json:"text,omitempty"`
 	// Mentions holds the person IDs @-mentioned in the comment (Zou fills it).
 	Mentions []string `json:"mentions,omitempty"`
 }

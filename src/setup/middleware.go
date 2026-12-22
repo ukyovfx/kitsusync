@@ -47,7 +47,7 @@ var (
 	sessions        = map[string]sessionData{}
 	revokedSessions = map[string]time.Time{}
 	sessionStoreDB  *gorm.DB
-	sessionTTL = 30 * 24 * time.Hour
+	sessionTTL      = 30 * 24 * time.Hour
 	// recentAuthWindow is how long a fresh login counts as recently
 	// authenticated for the bot-token and destructive-action step-ups.
 	recentAuthWindow = 12 * time.Hour
@@ -947,7 +947,7 @@ func updateWizardState(r *http.Request, update func(*wizardState)) {
 	sessions[cookie.Value] = session
 	sessionMu.Unlock()
 	if db != nil {
-		_ = db.Model(&model.AdminSession{}).Where("token_hash = ?", sessionTokenHash(cookie.Value)).Updates(map[string]interface{}{"updated_at": time.Now()}).Error
+		_ = db.Model(&model.AdminSession{}).Where("token_hash = ?", sessionTokenHash(cookie.Value)).Updates(map[string]any{"updated_at": time.Now()}).Error
 	}
 }
 

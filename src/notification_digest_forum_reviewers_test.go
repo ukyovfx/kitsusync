@@ -52,7 +52,7 @@ func TestForumDigestResolvesReviewersPerTaskType(t *testing.T) {
 	yesterday := now.AddDate(0, 0, -1)
 	seedForumDigestTask(t, db, "task-comp", "s-wfa", yesterday)
 	seedForumDigestTask(t, db, "task-anim", "s-wfa", yesterday)
-	if err := db.Model(&model.ForumTask{}).Where("task_id = ?", "task-anim").Updates(map[string]interface{}{
+	if err := db.Model(&model.ForumTask{}).Where("task_id = ?", "task-anim").Updates(map[string]any{
 		"task_type_id": "tt-anim", "forum_id": "forum-2",
 	}).Error; err != nil {
 		t.Fatal(err)

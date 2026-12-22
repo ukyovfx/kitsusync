@@ -315,7 +315,7 @@ func RecordNotificationDecision(db *gorm.DB, decision NotificationDecision) erro
 }
 
 // DecisionFactsJSON encodes a facts map for the log.
-func DecisionFactsJSON(facts map[string]interface{}) string {
+func DecisionFactsJSON(facts map[string]any) string {
 	if len(facts) == 0 {
 		return ""
 	}

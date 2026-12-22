@@ -335,7 +335,7 @@ func classifyBotTokenReadFailure(read BotTokenReadResult) string {
 
 var safeKitsuPathSegmentPattern = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 
-func botTokenGET(client *http.Client, connection KitsuURLModel, apiPath, token string, target interface{}) ([]byte, BotTokenReadResult) {
+func botTokenGET(client *http.Client, connection KitsuURLModel, apiPath, token string, target any) ([]byte, BotTokenReadResult) {
 	read := BotTokenReadResult{Endpoint: endpointPath(apiPath)}
 	if len(connection.VerifiedIPs) == 0 {
 		read.ErrorClass = "invalid_endpoint"

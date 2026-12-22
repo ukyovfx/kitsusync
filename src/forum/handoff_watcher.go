@@ -171,7 +171,7 @@ func (w HandoffWatcher) fireEpisode(source kitsu.MessagePayload, transition mode
 		decision.RuleID = "handoff.no_route"
 		decision.Outcome = model.DecisionOutcomeSuppressed
 		decision.SuppressReason = reason
-		decision.Facts = model.DecisionFactsJSON(map[string]interface{}{"origin": origin})
+		decision.Facts = model.DecisionFactsJSON(map[string]any{"origin": origin})
 		_ = model.RecordNotificationDecision(w.DB, decision)
 		return 0, 1, nil
 	}
@@ -190,7 +190,7 @@ func (w HandoffWatcher) fireEpisode(source kitsu.MessagePayload, transition mode
 		decision.RuleID = "handoff.no_receiving_task"
 		decision.Outcome = model.DecisionOutcomeSuppressed
 		decision.SuppressReason = "no_receiving_task"
-		decision.Facts = model.DecisionFactsJSON(map[string]interface{}{"origin": origin, "notify_task_type_ids": notifyIDs})
+		decision.Facts = model.DecisionFactsJSON(map[string]any{"origin": origin, "notify_task_type_ids": notifyIDs})
 		_ = model.RecordNotificationDecision(w.DB, decision)
 		return 0, 1, nil
 	}
@@ -224,7 +224,7 @@ func (w HandoffWatcher) fireEpisode(source kitsu.MessagePayload, transition mode
 			decision.RuleID = "handoff.status_route"
 			decision.Outcome = model.DecisionOutcomeSuppressed
 			decision.SuppressReason = "receiver_closed"
-			decision.Facts = model.DecisionFactsJSON(map[string]interface{}{"origin": origin, "receiver_task_id": receiverTaskID})
+			decision.Facts = model.DecisionFactsJSON(map[string]any{"origin": origin, "receiver_task_id": receiverTaskID})
 			_ = model.RecordNotificationDecision(w.DB, decision)
 			suppressed++
 			continue
@@ -294,7 +294,7 @@ func (w HandoffWatcher) fireEpisode(source kitsu.MessagePayload, transition mode
 		decision := base
 		decision.RuleID = "handoff.status_route"
 		decision.Recipients = model.DecisionRecipientsJSON(ids)
-		decision.Facts = model.DecisionFactsJSON(map[string]interface{}{
+		decision.Facts = model.DecisionFactsJSON(map[string]any{
 			"origin":           origin,
 			"receiver_task_id": receiverTaskID,
 			"episode":          episodeNo,

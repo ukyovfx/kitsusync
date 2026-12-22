@@ -407,7 +407,7 @@ func TestPlannerSyncsBeforeSignallingExistingPost(t *testing.T) {
 		t.Fatalf("create: %v", err)
 	}
 	// Pretend the thread now exists.
-	if err := db.Model(&model.ForumTask{}).Where("task_id = ?", "task-1").Updates(map[string]interface{}{
+	if err := db.Model(&model.ForumTask{}).Where("task_id = ?", "task-1").Updates(map[string]any{
 		"thread_id": "thread-1",
 		"forum_id":  "forum-1",
 	}).Error; err != nil {

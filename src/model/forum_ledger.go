@@ -373,7 +373,7 @@ func RequeueFailedForumThreadCreations(db *gorm.DB, productionID string, routes 
 		if err != nil {
 			return requeued, err
 		}
-		updates := map[string]interface{}{
+		updates := map[string]any{
 			"state":            ForumOutboxPending,
 			"attempts":         0,
 			"not_before":       now,
@@ -597,7 +597,7 @@ func ClaimNextForumOutboxRow(db *gorm.DB, now time.Time) (*ForumOutbox, error) {
 		}
 		res := tx.Model(&ForumOutbox{}).
 			Where("id = ? AND state = ?", row.ID, ForumOutboxPending).
-			Updates(map[string]interface{}{
+			Updates(map[string]any{
 				"state":      ForumOutboxSending,
 				"claimed_at": now,
 				"attempts":   gorm.Expr("attempts + 1"),
@@ -623,7 +623,7 @@ func ClaimNextForumOutboxRow(db *gorm.DB, now time.Time) (*ForumOutbox, error) {
 // FinishForumOutboxRow marks a row done.
 func FinishForumOutboxRow(db *gorm.DB, id uint, result string) error {
 	now := time.Now().UTC()
-	return db.Model(&ForumOutbox{}).Where("id = ?", id).Updates(map[string]interface{}{
+	return db.Model(&ForumOutbox{}).Where("id = ?", id).Updates(map[string]any{
 		"state":       ForumOutboxDone,
 		"result":      result,
 		"rendered":    "",
@@ -634,7 +634,7 @@ func FinishForumOutboxRow(db *gorm.DB, id uint, result string) error {
 // FailForumOutboxRow marks a row failed permanently.
 func FailForumOutboxRow(db *gorm.DB, id uint, errorClass, note string) error {
 	now := time.Now().UTC()
-	return db.Model(&ForumOutbox{}).Where("id = ?", id).Updates(map[string]interface{}{
+	return db.Model(&ForumOutbox{}).Where("id = ?", id).Updates(map[string]any{
 		"state":            ForumOutboxFailed,
 		"last_error_class": errorClass,
 		"note":             truncateForumNote(note),
@@ -645,7 +645,7 @@ func FailForumOutboxRow(db *gorm.DB, id uint, errorClass, note string) error {
 // CancelForumOutboxRow cancels a pending row with a reason.
 func CancelForumOutboxRow(db *gorm.DB, id uint, note string) error {
 	now := time.Now().UTC()
-	return db.Model(&ForumOutbox{}).Where("id = ? AND state IN ?", id, []string{ForumOutboxPending, ForumOutboxSending}).Updates(map[string]interface{}{
+	return db.Model(&ForumOutbox{}).Where("id = ? AND state IN ?", id, []string{ForumOutboxPending, ForumOutboxSending}).Updates(map[string]any{
 		"state":       ForumOutboxCancelled,
 		"note":        truncateForumNote(note),
 		"finished_at": now,
@@ -654,7 +654,7 @@ func CancelForumOutboxRow(db *gorm.DB, id uint, note string) error {
 
 // RetryForumOutboxRow returns a row to pending after a transient failure.
 func RetryForumOutboxRow(db *gorm.DB, id uint, errorClass string, next time.Time) error {
-	return db.Model(&ForumOutbox{}).Where("id = ?", id).Updates(map[string]interface{}{
+	return db.Model(&ForumOutbox{}).Where("id = ?", id).Updates(map[string]any{
 		"state":            ForumOutboxPending,
 		"last_error_class": errorClass,
 		"next_attempt_at":  next,
@@ -665,7 +665,7 @@ func RetryForumOutboxRow(db *gorm.DB, id uint, errorClass string, next time.Time
 // ReleaseForumOutboxRow returns a row to pending without consuming the attempt
 // (used after a 429, which must not count against the retry budget).
 func ReleaseForumOutboxRow(db *gorm.DB, id uint, next time.Time) error {
-	return db.Model(&ForumOutbox{}).Where("id = ?", id).Updates(map[string]interface{}{
+	return db.Model(&ForumOutbox{}).Where("id = ?", id).Updates(map[string]any{
 		"state":           ForumOutboxPending,
 		"next_attempt_at": next,
 		"claimed_at":      nil,
@@ -681,7 +681,7 @@ func StoreForumOutboxRendered(db *gorm.DB, id uint, rendered string) error {
 
 // ResetForumOutboxToPending re-queues a sending row (startup reconciliation).
 func ResetForumOutboxToPending(db *gorm.DB, id uint, note string) error {
-	return db.Model(&ForumOutbox{}).Where("id = ?", id).Updates(map[string]interface{}{
+	return db.Model(&ForumOutbox{}).Where("id = ?", id).Updates(map[string]any{
 		"state":      ForumOutboxPending,
 		"claimed_at": nil,
 		"note":       truncateForumNote(note),
@@ -699,7 +699,7 @@ func ListForumOutboxSending(db *gorm.DB) ([]ForumOutbox, error) {
 // create_thread row in the same transaction.
 func SetForumTaskThread(db *gorm.DB, taskID, forumID, threadID string, outboxID uint) error {
 	return db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Model(&ForumTask{}).Where("task_id = ?", taskID).Updates(map[string]interface{}{
+		if err := tx.Model(&ForumTask{}).Where("task_id = ?", taskID).Updates(map[string]any{
 			"thread_id":    threadID,
 			"forum_id":     forumID,
 			"last_seen_at": time.Now().UTC(),
@@ -723,7 +723,7 @@ func ClearForumTaskThread(db *gorm.DB, taskID string) (int, error) {
 			return err
 		}
 		generation = row.ThreadGeneration + 1
-		return tx.Model(&ForumTask{}).Where("task_id = ?", taskID).Updates(map[string]interface{}{
+		return tx.Model(&ForumTask{}).Where("task_id = ?", taskID).Updates(map[string]any{
 			"thread_id":         gorm.Expr("NULL"),
 			"thread_generation": generation,
 		}).Error

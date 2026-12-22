@@ -332,7 +332,7 @@ func DeleteProductionOperationalState(db *gorm.DB, productionID string) error {
 	if err := deleteProductionForumLedger(db, productionID); err != nil {
 		return err
 	}
-	for _, table := range []interface{}{
+	for _, table := range []any{
 		&ProductionNotificationRoute{},
 		&ProductionNotificationConfig{},
 		&ProductionChannelMapping{},
@@ -365,7 +365,7 @@ func HasProductionOperationalState(db *gorm.DB, productionID string) bool {
 	}
 	productionID = strings.TrimSpace(productionID)
 	var count int64
-	for _, table := range []interface{}{
+	for _, table := range []any{
 		&ProductionNotificationRoute{},
 		&ProductionNotificationConfig{},
 		&ProductionChannelMapping{},
@@ -624,7 +624,7 @@ func UpdateUserMap(db *gorm.DB, id uint, kitsuName, kitsuEmail, discordID string
 	if db == nil {
 		return errors.New("database is nil")
 	}
-	return db.Model(&UserMap{}).Where("id = ?", id).Updates(map[string]interface{}{
+	return db.Model(&UserMap{}).Where("id = ?", id).Updates(map[string]any{
 		"kitsu_name":  kitsuName,
 		"kitsu_email": kitsuEmail,
 		"discord_id":  discordID,
@@ -644,7 +644,7 @@ func UpdateUserMapDiscordIdentity(db *gorm.DB, id uint, guildID, displayName str
 	if db == nil {
 		return errors.New("database is nil")
 	}
-	return db.Model(&UserMap{}).Where("id = ?", id).Updates(map[string]interface{}{
+	return db.Model(&UserMap{}).Where("id = ?", id).Updates(map[string]any{
 		"discord_guild_id":     strings.TrimSpace(guildID),
 		"discord_display_name": strings.TrimSpace(displayName),
 	}).Error
@@ -692,7 +692,7 @@ func DeleteUserMapByID(db *gorm.DB, id uint) {
 }
 
 func UpdateProjectUserMap(db *gorm.DB, id uint, kitsuName, kitsuEmail, discordUserID string) {
-	db.Model(&ProjectUserMap{}).Where("id = ?", id).Updates(map[string]interface{}{
+	db.Model(&ProjectUserMap{}).Where("id = ?", id).Updates(map[string]any{
 		"kitsu_name":      kitsuName,
 		"kitsu_email":     kitsuEmail,
 		"discord_user_id": discordUserID,
@@ -817,7 +817,7 @@ func UpdateCheckerMapWithOverrideAndTaskTypeID(db *gorm.DB, id uint, taskTypeID,
 	}
 	discordID := FindDiscordIDByKitsuNameOrEmail(db, kitsuName, kitsuEmail)
 	overrideDiscordID = strings.TrimSpace(overrideDiscordID)
-	updates := map[string]interface{}{
+	updates := map[string]any{
 		"task_type":           taskType,
 		"kitsu_name":          kitsuName,
 		"kitsu_email":         kitsuEmail,
@@ -1010,7 +1010,7 @@ func DeleteProjectScopedData(db *gorm.DB, projectRowID uint) error {
 	if db == nil || projectRowID == 0 {
 		return gorm.ErrInvalidData
 	}
-	for _, table := range []interface{}{
+	for _, table := range []any{
 		&ProjectUserMap{},
 		&ProjectCheckerMap{},
 		&ProjectReviewerTarget{},
@@ -1045,7 +1045,7 @@ func UpsertProjectUserMap(db *gorm.DB, projectRowID uint, kitsuName, kitsuEmail,
 	var row ProjectUserMap
 	err := db.Where("project_id = ? AND kitsu_name = ?", projectRowID, kitsuName).First(&row).Error
 	if err == nil {
-		db.Model(&row).Updates(map[string]interface{}{
+		db.Model(&row).Updates(map[string]any{
 			"kitsu_email":     kitsuEmail,
 			"discord_user_id": discordUserID,
 		})
@@ -1077,7 +1077,7 @@ func UpsertProjectCheckerMapWithTaskTypeID(db *gorm.DB, projectRowID uint, taskT
 		err = db.Where("project_id = ? AND task_type = ?", projectRowID, taskType).First(&row).Error
 	}
 	if err == nil {
-		updates := map[string]interface{}{"discord_user_id": discordUserID}
+		updates := map[string]any{"discord_user_id": discordUserID}
 		if taskTypeID != "" {
 			updates["task_type_id"] = taskTypeID
 			var nameConflict ProjectCheckerMap
@@ -1112,7 +1112,7 @@ func UpsertProjectCheckerMapWithUserAndTaskTypeID(db *gorm.DB, projectRowID uint
 		err = db.Where("project_id = ? AND task_type = ?", projectRowID, taskType).First(&row).Error
 	}
 	if err == nil {
-		updates := map[string]interface{}{
+		updates := map[string]any{
 			"kitsu_name":          kitsuName,
 			"kitsu_email":         kitsuEmail,
 			"discord_user_id":     discordUserID,
@@ -1140,7 +1140,7 @@ func UpsertProjectCheckerMapWithUserAndTaskTypeID(db *gorm.DB, projectRowID uint
 }
 
 func UpdateProjectCheckerMapWithUser(db *gorm.DB, id uint, taskType, kitsuName, kitsuEmail, discordUserID, overrideDiscordID string) {
-	db.Model(&ProjectCheckerMap{}).Where("id = ?", id).Updates(map[string]interface{}{
+	db.Model(&ProjectCheckerMap{}).Where("id = ?", id).Updates(map[string]any{
 		"task_type":           taskType,
 		"kitsu_name":          kitsuName,
 		"kitsu_email":         kitsuEmail,

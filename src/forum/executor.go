@@ -513,7 +513,7 @@ func (e Executor) executePostMessage(row model.ForumOutbox, token string) error 
 				EntityName:     payload.EntityName,
 				SignalKind:     signalKind,
 				RuleID:         "executor." + payload.Intent,
-				Facts:          model.DecisionFactsJSON(map[string]interface{}{"intent": payload.Intent, "outbox_id": row.ID}),
+				Facts:          model.DecisionFactsJSON(map[string]any{"intent": payload.Intent, "outbox_id": row.ID}),
 				Outcome:        model.DecisionOutcomeSuppressed,
 				SuppressReason: reason,
 				RefID:          task.StatusID,

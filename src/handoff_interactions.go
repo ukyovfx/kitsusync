@@ -91,8 +91,8 @@ func (in discordInteraction) clicker() discordInteractionUser {
 }
 
 type interactionResponse struct {
-	Type int                    `json:"type"`
-	Data map[string]interface{} `json:"data,omitempty"`
+	Type int            `json:"type"`
+	Data map[string]any `json:"data,omitempty"`
 }
 
 // verifyDiscordInteractionSignature checks Discord's Ed25519 signature over
@@ -171,7 +171,7 @@ func writeInteractionResponse(w http.ResponseWriter, response interactionRespons
 func ephemeralInteractionMessage(w http.ResponseWriter, text string) {
 	writeInteractionResponse(w, interactionResponse{
 		Type: interactionResponseMessage,
-		Data: map[string]interface{}{"content": text, "flags": interactionEphemeralFlag},
+		Data: map[string]any{"content": text, "flags": interactionEphemeralFlag},
 	})
 }
 
@@ -344,9 +344,9 @@ func completeHandoffReply(db *gorm.DB, interaction discordInteraction, event mod
 		}
 	}
 	audit("handoff replied answered", true)
-	data := map[string]interface{}{
+	data := map[string]any{
 		"components":       handoffAnsweredRows(interaction, event.ID, lang),
-		"allowed_mentions": map[string]interface{}{"parse": []string{}},
+		"allowed_mentions": map[string]any{"parse": []string{}},
 	}
 	if interaction.Message != nil {
 		data["content"] = interaction.Message.Content
@@ -443,13 +443,13 @@ var handoffDiscordAPIBase = "https://discord.com/api/v10"
 
 // editHandoffInteractionMessage updates the pressed (original) message after
 // a deferred acknowledgement.
-var editHandoffInteractionMessage = func(ctx context.Context, applicationID, token string, data map[string]interface{}) error {
+var editHandoffInteractionMessage = func(ctx context.Context, applicationID, token string, data map[string]any) error {
 	return callInteractionWebhook(ctx, http.MethodPatch, applicationID, token, "/messages/@original", data)
 }
 
 // sendHandoffInteractionFollowup tells only the presser what happened.
 var sendHandoffInteractionFollowup = func(ctx context.Context, applicationID, token, text string) error {
-	return callInteractionWebhook(ctx, http.MethodPost, applicationID, token, "", map[string]interface{}{
+	return callInteractionWebhook(ctx, http.MethodPost, applicationID, token, "", map[string]any{
 		"content": text,
 		"flags":   interactionEphemeralFlag,
 	})
@@ -457,7 +457,7 @@ var sendHandoffInteractionFollowup = func(ctx context.Context, applicationID, to
 
 var interactionWebhookID = regexp.MustCompile(`^[0-9A-Za-z._-]+$`)
 
-func callInteractionWebhook(ctx context.Context, method, applicationID, token, suffix string, body map[string]interface{}) error {
+func callInteractionWebhook(ctx context.Context, method, applicationID, token, suffix string, body map[string]any) error {
 	if !interactionWebhookID.MatchString(applicationID) || !interactionWebhookID.MatchString(token) {
 		return errors.New("interaction webhook identity missing")
 	}
