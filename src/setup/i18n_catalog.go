@@ -12,70 +12,16 @@ import (
 // must be passed separately and are never translated.
 var uiText = map[string]map[string]string{
 	"ja": {
-		"ia.dashboard": "\u30c0\u30c3\u30b7\u30e5\u30dc\u30fc\u30c9", "ia.productions": "プロダクション", "ia.production_list": "プロダクション\u4e00\u89a7", "ia.overview": "\u6982\u8981", "ia.notifications": "\u901a\u77e5", "ia.user_settings": "\u30e6\u30fc\u30b6\u30fc\u8a2d\u5b9a", "ia.storage_settings": "\u30b9\u30c8\u30ec\u30fc\u30b8\u8a2d\u5b9a", "ia.activity": "\u30a2\u30af\u30c6\u30a3\u30d3\u30c6\u30a3", "ia.troubleshooting": "\u30c8\u30e9\u30d6\u30eb\u30b7\u30e5\u30fc\u30c6\u30a3\u30f3\u30b0", "ia.advanced": "\u8a73\u7d30\u8a2d\u5b9a", "ia.danger": "危険な操作", "ia.new_connection": "\u65b0\u3057\u3044プロダクション\u3092\u63a5\u7d9a", "ia.user_mapping": "\u30e6\u30fc\u30b6\u30fc\u7d10\u3065\u3051", "ia.bot_connection": "Bot\u63a5\u7d9a", "ia.system_status": "\u30b7\u30b9\u30c6\u30e0\u72b6\u614b", "ia.audit_log": "\u76e3\u67fb\u30ed\u30b0", "ia.discord_server": "Discord\u30b5\u30fc\u30d0\u30fc", "ia.check_without_sending": "\u9001\u4fe1\u305b\u305a\u306b\u78ba\u8a8d", "ia.pause_notifications": "\u901a\u77e5\u3092\u4e00\u6642\u505c\u6b62", "ia.resume_notifications": "\u901a\u77e5\u3092\u518d\u958b", "ia.disconnect_production": "プロダクション\u306e\u9023\u643a\u3092\u89e3\u9664", "ia.delete_discord_resources": "Discord\u5074\u306e\u30ea\u30bd\u30fc\u30b9\u3092\u524a\u9664", "channel_plan.select_server": "Discord\u30b5\u30fc\u30d0\u30fc\u3092\u9078\u629e", "channel_plan.server": "Discord\u30b5\u30fc\u30d0\u30fc", "channel_plan.check_without_sending": "\u9001\u4fe1\u305b\u305a\u306b\u78ba\u8a8d", "connections.title": "\u63a5\u7d9a\u8a2d\u5b9a", "connections.edit": "\u63a5\u7d9a\u8a2d\u5b9a\u3092\u7de8\u96c6", "connections.kitsu": "Kitsu\u63a5\u7d9a", "connections.discord": "Discord Bot\u63a5\u7d9a", "connections.host": "Kitsu\u30db\u30b9\u30c8", "connections.account": "Kitsu\u9023\u643a\u30a2\u30ab\u30a6\u30f3\u30c8", "wizard.error.select_production": "プロダクション\u3092\u9078\u629e\u3057\u3066\u304f\u3060\u3055\u3044", "wizard.error.invalid_production": "\u9078\u629e\u3057\u305fプロダクション\u3092\u78ba\u8a8d\u3067\u304d\u307e\u305b\u3093\u3067\u3057\u305f", "wizard.error.already_connected": "\u3053\u306eプロダクション\u306f\u3059\u3067\u306b\u9023\u643a\u3055\u308c\u3066\u3044\u307e\u3059", "ia.advanced_current": "\u8a73\u7d30\u60c5\u5831", "production_routing.current_editor": "\u901a\u77e5\u30eb\u30fc\u30c6\u30a3\u30f3\u30b0", "production_routing.kitsu_task_type": "Kitsu Task Type", "production_routing.discord_channel": "Discord Channel",
-		"wizard.description": "プロダクションとDiscordサーバーを順に選び、実行前に内容を確認します。", "wizard.progress": "接続設定の進行状況", "wizard.step_prerequisites": "準備状況", "wizard.step_production": "プロダクション", "wizard.step_server": "Discordサーバー", "wizard.step_plan": "フォーラム", "wizard.step_review": "内容確認", "wizard.step_execute": "実行", "wizard.step_complete": "完了", "wizard.prerequisites_title": "接続の準備状況", "wizard.notification_state": "通知の状態", "wizard.connected": "接続済み", "wizard.not_configured": "未設定", "wizard.available": "利用可能", "wizard.unavailable": "利用不可", "wizard.unavailable_explanation": "Bot接続が完了するまで通知は利用できません。", "wizard.bot_required_explanation": "通知設定とサーバー選択にはBot接続が必要です。", "wizard.blocked_bot": "Bot接続が未設定のため、通知設定とサーバー選択はまだ開始できません。先にBot接続を完了してください。", "wizard.open_bot": "Bot接続を設定", "wizard.prerequisites_ready": "必要な接続がそろいました。プロダクションを選択できます。", "wizard.next": "次へ", "wizard.back": "戻る", "wizard.production_title": "Kitsu プロダクションを選択", "wizard.production_label": "プロダクション", "wizard.production_help": "接続済みのプロダクションは選択できません。", "wizard.select_production": "プロダクションを選択", "wizard.already_connected": "接続済み", "wizard.server_title": "Discordサーバーを選択", "wizard.server_label": "Discordサーバー", "wizard.server_help": "Botがアクセスできるサーバーだけが表示されます。", "wizard.select_server": "Discordサーバーを選択", "wizard.plan_title": "Discordカテゴリと通知言語を選択", "wizard.plan_hint": "管理対象カテゴリと、今後のDiscord通知に使う言語を選びます。ここではDiscordへの変更は行いません。", "wizard.plan_caption": "Task Typeごとのフォーラム", "wizard.task_type": "Task Type", "wizard.channel": "Discordチャンネル", "wizard.result": "結果", "wizard.details": "詳細", "wizard.create": "作成", "wizard.reuse": "再利用", "wizard.conflict": "競合", "wizard.review_required": "要確認", "wizard.detail_create": "不足しているチャンネルを作成します。", "wizard.detail_reuse": "既存の正確なチャンネルを再利用します。", "wizard.detail_conflict": "名前または所有情報を確認してください。", "wizard.detail_review": "安全を確認するまで実行できません。", "wizard.plan_blocked": "チャンネル名の重複または所有情報を解決してください。競合が残っているため、次へ進めません。", "wizard.plan_unavailable": "サーバーのチャンネルを確認できませんでした。変更は行われていません。", "wizard.no_write": "この画面は確認専用です。明示的に確認するまでDiscordへの変更は行いません。", "wizard.review": "内容を確認する", "wizard.update_plan": "計画を更新", "wizard.confirm": "接続内容とDiscordへの変更計画を確認しました", "wizard.review_title": "接続内容の最終確認", "wizard.review_hint": "この内容でDiscordに変更を行います。実行前に対象とチャンネル順を確認してください。", "wizard.production_summary": "Kitsuプロダクション", "wizard.server_summary": "Discordサーバー", "wizard.area_summary": "Discordカテゴリ", "wizard.selected_server": "選択したDiscordサーバー", "wizard.channels_create": "%dチャンネルを作成します。", "wizard.channels_reuse": "%dチャンネルを再利用します。", "wizard.order_title": "最終チャンネル順", "wizard.plan_ready": "準備完了", "wizard.plan_needs_attention": "要確認", "wizard.execute_title": "接続を実行", "wizard.execute_hint": "実行は内容確認画面で明示的に同意した場合だけ行われます。", "wizard.back_to_review": "内容確認に戻る", "wizard.execute": "接続する", "wizard.complete_title": "接続設定が完了しました", "wizard.complete_message": "%s のチャンネル設定を保存しました。", "wizard.open_production": "プロダクションを開く", "status.action_required": "対応が必要", "status.needs_review": "要確認", "status.incomplete": "未設定", "status.paused": "一時停止中", "status.active": "有効",
-		"bot_runtime.action_required":           "要対応",
+		"ia.dashboard": "\u30c0\u30c3\u30b7\u30e5\u30dc\u30fc\u30c9", "ia.productions": "プロダクション", "ia.production_list": "プロダクション\u4e00\u89a7", "ia.overview": "\u6982\u8981", "ia.notifications": "\u901a\u77e5", "ia.advanced": "\u8a73\u7d30\u8a2d\u5b9a", "ia.danger": "危険な操作", "ia.new_connection": "\u65b0\u3057\u3044プロダクション\u3092\u63a5\u7d9a", "ia.user_mapping": "\u30e6\u30fc\u30b6\u30fc\u7d10\u3065\u3051", "ia.bot_connection": "Bot\u63a5\u7d9a", "ia.system_status": "\u30b7\u30b9\u30c6\u30e0\u72b6\u614b", "ia.audit_log": "\u76e3\u67fb\u30ed\u30b0", "ia.discord_server": "Discord\u30b5\u30fc\u30d0\u30fc", "ia.disconnect_production": "プロダクション\u306e\u9023\u643a\u3092\u89e3\u9664", "ia.delete_discord_resources": "Discord\u5074\u306e\u30ea\u30bd\u30fc\u30b9\u3092\u524a\u9664", "connections.title": "\u63a5\u7d9a\u8a2d\u5b9a", "connections.edit": "\u63a5\u7d9a\u8a2d\u5b9a\u3092\u7de8\u96c6", "connections.kitsu": "Kitsu\u63a5\u7d9a", "connections.discord": "Discord Bot\u63a5\u7d9a", "connections.host": "Kitsu\u30db\u30b9\u30c8", "connections.account": "Kitsu\u9023\u643a\u30a2\u30ab\u30a6\u30f3\u30c8", "wizard.error.select_production": "プロダクション\u3092\u9078\u629e\u3057\u3066\u304f\u3060\u3055\u3044", "wizard.error.invalid_production": "\u9078\u629e\u3057\u305fプロダクション\u3092\u78ba\u8a8d\u3067\u304d\u307e\u305b\u3093\u3067\u3057\u305f", "wizard.error.already_connected": "\u3053\u306eプロダクション\u306f\u3059\u3067\u306b\u9023\u643a\u3055\u308c\u3066\u3044\u307e\u3059", "production_routing.current_editor": "\u901a\u77e5\u30eb\u30fc\u30c6\u30a3\u30f3\u30b0", "production_routing.kitsu_task_type": "Kitsu Task Type",
+		"wizard.description": "プロダクションとDiscordサーバーを順に選び、実行前に内容を確認します。", "wizard.progress": "接続設定の進行状況", "wizard.step_prerequisites": "準備状況", "wizard.step_production": "プロダクション", "wizard.step_server": "Discordサーバー", "wizard.step_plan": "フォーラム", "wizard.step_review": "内容確認", "wizard.step_execute": "実行", "wizard.step_complete": "完了", "wizard.prerequisites_title": "接続の準備状況", "wizard.connected": "接続済み", "wizard.not_configured": "未設定", "wizard.available": "利用可能", "wizard.unavailable": "利用不可", "wizard.next": "次へ", "wizard.back": "戻る", "wizard.production_title": "Kitsu プロダクションを選択", "wizard.production_label": "プロダクション", "wizard.production_help": "接続済みのプロダクションは選択できません。", "wizard.select_production": "プロダクションを選択", "wizard.already_connected": "接続済み", "wizard.server_title": "Discordサーバーを選択", "wizard.server_label": "Discordサーバー", "wizard.server_help": "Botがアクセスできるサーバーだけが表示されます。", "wizard.select_server": "Discordサーバーを選択", "wizard.plan_title": "Discordカテゴリと通知言語を選択", "wizard.plan_hint": "管理対象カテゴリと、今後のDiscord通知に使う言語を選びます。ここではDiscordへの変更は行いません。", "wizard.result": "結果", "wizard.details": "詳細", "wizard.create": "作成", "wizard.reuse": "再利用", "wizard.plan_blocked": "チャンネル名の重複または所有情報を解決してください。競合が残っているため、次へ進めません。", "wizard.plan_unavailable": "サーバーのチャンネルを確認できませんでした。変更は行われていません。", "wizard.no_write": "この画面は確認専用です。明示的に確認するまでDiscordへの変更は行いません。", "wizard.review": "内容を確認する", "wizard.confirm": "接続内容とDiscordへの変更計画を確認しました", "wizard.review_title": "接続内容の最終確認", "wizard.review_hint": "この内容でDiscordに変更を行います。実行前に対象とチャンネル順を確認してください。", "wizard.production_summary": "Kitsuプロダクション", "wizard.server_summary": "Discordサーバー", "wizard.area_summary": "Discordカテゴリ", "wizard.selected_server": "選択したDiscordサーバー", "wizard.plan_ready": "準備完了", "wizard.execute_title": "接続を実行", "wizard.execute_hint": "実行は内容確認画面で明示的に同意した場合だけ行われます。", "wizard.back_to_review": "内容確認に戻る", "wizard.execute": "接続する", "wizard.complete_title": "接続設定が完了しました", "wizard.complete_message": "%s のチャンネル設定を保存しました。", "wizard.open_production": "プロダクションを開く", "status.action_required": "対応が必要", "status.needs_review": "要確認", "status.incomplete": "未設定", "status.active": "有効",
 		"bot_runtime.complete_setup":            "Bot 設定を完了",
 		"bot_runtime.reauthenticate":            "再認証して編集",
 		"bot_runtime.kitsu_hostname":            "Kitsu ホスト名",
 		"bot_runtime.bot_token":                 "Bot トークン",
-		"production_routing.title":              "プロダクション 通知ルーティング",
-		"production_routing.description":        "プロダクション、Kitsu Task Type、設定済み送信先を選択します。未設定または一時停止中の プロダクション は何も送信しません。",
-		"production_routing.select_production":  "接続済み プロダクション を選択",
-		"production_routing.select_task_type":   "Task Type を選択",
 		"production_routing.select_destination": "送信先を選択",
-		"production_routing.save":               "保存して有効化",
-		"production_routing.dry_run":            "dry-run を確認",
-		"production_routing.pause":              "ルーティングを一時停止",
-		"production_routing.resume":             "ルーティングを再開",
-		"production_routing.unconfigured":       "未設定",
-		"production_routing.enabled":            "有効",
-		"production_routing.paused":             "一時停止中",
-		"production_routing.diagnoses":          "最近のルーティング診断",
-		"production_routing.no_diagnoses":       "記録されたスキップはありません。",
-		"production_routing.advanced":           "詳細な識別子",
 		"production_routing.status":             "状態",
-		"production_routing.task_type":          "Task Type",
-		"production_routing.display_name":       "表示名",
 		"production_routing.destination":        "送信先",
-		"production_routing.no_selection":       "ルートを設定し、非機密の診断を確認する プロダクション を選択してください。",
-		"channel_plan.title":                    "Task Type チャンネル",
-		"channel_plan.select_guild":             "既存の Discord Guild を選択",
-		"channel_plan.preview":                  "チャンネル計画を確認",
-		"channel_plan.confirm":                  "この計画を確認して不足チャンネルを作成",
-		"channel_plan.confirmed":                "この正確な計画を確認しました。",
-		"channel_plan.description":              "選択した プロダクション の既存 Discord Guild を選びます。完全な計画は明示的に確認するまで読み取り専用です。",
-		"channel_plan.no_token":                 "Guild の読み取りには有効な Discord bot token が必要です。",
-		"channel_plan.no_guild":                 "現在の text channel を読み取る Guild を選択してください。",
-		"channel_plan.no_write":                 "Discord への書き込みは行いません。",
-		"channel_plan.read_failed":              "選択した Guild を読み取れませんでした。Discord への書き込みは行いません。",
-		"channel_plan.exact_plan":               "正確な Task Type チャンネル計画",
-		"channel_plan.task_type":                "Task Type",
-		"channel_plan.channel":                  "チャンネル",
 		"channel_plan.action":                   "操作",
-		"channel_plan.create_only":              "この計画では不足している text channel だけを作成します。既存の正確なチャンネルは再利用します。既存チャンネルの名前変更、削除、上書き、権限変更は行いません。",
-		"channel_plan.blocked":                  "この計画はブロックされています。競合または stale reference を解消してから確認してください。Discord への書き込みは行いません。",
-		"channel_plan.result_title":             "Task Type チャンネル計画",
-		"channel_plan.review":                   "Connected プロダクションs を確認",
-		"channel_plan.no_confirmation":          "確認を受け取れませんでした。Discord への書き込みは行いません。",
-		"channel_plan.production_missing":       "選択した プロダクション は接続済みではありません。Discord への書き込みは行いません。",
-		"channel_plan.guild_revalidate_failed":  "選択した Guild を再検証できませんでした。Discord への書き込みは行いません。",
-		"channel_plan.stale":                    "プロダクション、Task Types、または Guild のチャンネルが変更されたため、計画が stale です。新しい計画を確認してから再度確認してください。Discord への書き込みは行いません。",
-		"channel_plan.invalid":                  "所有権、名前、または stale reference の問題により計画がブロックされています。Discord への書き込みは行いません。",
-		"channel_plan.partial":                  "%d 件の書き込み後にチャンネル作成を停止しました。ルーティングは無効のままです。Discord を確認して更新された計画を再試行してください。",
-		"channel_plan.verify_failed":            "Discord から完全な検証結果を取得できませんでした。ルーティングは無効のままで、mapping は保存していません。",
-		"channel_plan.persist_failed":           "検証済み Discord 結果を保存できませんでした。ルーティングは無効のままです。",
-		"channel_plan.routing_persist_failed":   "新しい通知ルーティングを保存できませんでした。ルーティングは無効のままです。",
-		"channel_plan.guild_save_failed":        "mapping は検証できましたが、プロダクション の Guild 割り当てを保存できませんでした。再試行前に結果を確認してください。",
-		"channel_plan.completed":                "チャンネル計画が完了しました。不足チャンネル %d 件を作成し、既存チャンネル %d 件を再利用しました。ルーティング mapping は有効です。",
-		"workflow.title":                        "Workflow Diagnosis",
-		"workflow.read_only":                    "読み取り専用です。Kitsu または Discord への変更は行いません。",
-		"workflow.disconnected":                 "Kitsu runtime は接続されていません。診断を実行するには再接続が必要です。",
-		"workflow.back":                         "Connected プロダクションs に戻る",
-		"workflow.summary":                      "ルーティング概要",
-		"workflow.template":                     "現在の cg template 比較",
-		"workflow.similar_names":                "類似名は参考情報のみで、完全一致として扱いません。",
-		"dry_run.select_production_task_type":   "接続済み プロダクション と Task Type を選択してください。",
 		"login.admin_access":                    "管理者ログイン",
 		"login.description":                     "Kitsu のスタジオマネージャー / 管理者アカウントでログインしてください。",
 		"login.email":                           "メールアドレス",
@@ -83,70 +29,16 @@ var uiText = map[string]map[string]string{
 		"login.submit":                          "ログイン",
 	},
 	"en": {
-		"ia.dashboard": "Dashboard", "ia.productions": "Productions", "ia.production_list": "Production list", "ia.overview": "Overview", "ia.notifications": "Notifications", "ia.user_settings": "User settings", "ia.storage_settings": "Storage settings", "ia.activity": "Activity", "ia.troubleshooting": "Troubleshooting", "ia.advanced": "Advanced settings", "ia.danger": "Danger Zone", "ia.new_connection": "New Production Connection", "ia.user_mapping": "User Linking", "ia.bot_connection": "Bot Connection", "ia.system_status": "System Status", "ia.audit_log": "Audit Log", "ia.discord_server": "Discord server", "ia.check_without_sending": "Check without sending", "ia.pause_notifications": "Pause notifications", "ia.resume_notifications": "Resume notifications", "ia.disconnect_production": "Disconnect Production", "ia.delete_discord_resources": "Delete Discord resources", "channel_plan.select_server": "Select a Discord server", "channel_plan.server": "Discord server", "channel_plan.check_without_sending": "Check without sending", "connections.title": "Connections", "connections.edit": "Edit connections", "connections.kitsu": "Kitsu connection", "connections.discord": "Discord Bot connection", "connections.host": "Kitsu host", "connections.account": "Kitsu integration account", "wizard.error.select_production": "Select a Production", "wizard.error.invalid_production": "The selected Production could not be verified", "wizard.error.already_connected": "This Production is already connected", "ia.advanced_current": "Details", "production_routing.current_editor": "Notification routing", "production_routing.kitsu_task_type": "Kitsu Task Type", "production_routing.discord_channel": "Discord Channel",
-		"wizard.description": "Select a Production and Discord server in order, then review the exact plan before execution.", "wizard.progress": "Connection setup progress", "wizard.step_prerequisites": "Prerequisites", "wizard.step_production": "Production", "wizard.step_server": "Discord server", "wizard.step_plan": "Forum", "wizard.step_review": "Review", "wizard.step_execute": "Execute", "wizard.step_complete": "Complete", "wizard.prerequisites_title": "Connection prerequisites", "wizard.notification_state": "Notification state", "wizard.connected": "Connected", "wizard.not_configured": "Not configured", "wizard.available": "Available", "wizard.unavailable": "Unavailable", "wizard.unavailable_explanation": "Notifications are unavailable until Bot Connection is complete.", "wizard.bot_required_explanation": "Bot Connection is required for notification setup and server selection.", "wizard.blocked_bot": "Bot Connection is not configured, so server selection and notification setup are unavailable. Complete Bot Connection first.", "wizard.open_bot": "Set up Bot Connection", "wizard.prerequisites_ready": "All prerequisites are ready. Select a Production to continue.", "wizard.next": "Next", "wizard.back": "Back", "wizard.production_title": "Select a Kitsu Production", "wizard.production_label": "Production", "wizard.production_help": "Already-connected Productions cannot be selected.", "wizard.select_production": "Select a Production", "wizard.already_connected": "Already connected", "wizard.server_title": "Select a Discord server", "wizard.server_label": "Discord server", "wizard.server_help": "Only servers accessible to the bot are listed.", "wizard.select_server": "Select a Discord server", "wizard.plan_title": "Choose the Discord category and notification language", "wizard.plan_hint": "Choose the managed category and the language for future Discord notifications. No Discord change occurs here.", "wizard.plan_caption": "Task Type forum", "wizard.task_type": "Task Type", "wizard.channel": "Discord channel", "wizard.result": "Result", "wizard.details": "Details", "wizard.create": "Create", "wizard.reuse": "Reuse", "wizard.conflict": "Conflict", "wizard.review_required": "Review required", "wizard.detail_create": "A missing channel will be created.", "wizard.detail_reuse": "An exact existing channel will be reused.", "wizard.detail_conflict": "Review the name or ownership information.", "wizard.detail_review": "Execution is blocked until this is safe.", "wizard.plan_blocked": "This plan requires review and cannot be executed.", "wizard.plan_unavailable": "The server channels could not be read. No changes were made.", "wizard.no_write": "This is a review-only screen. No Discord change occurs until you explicitly confirm.", "wizard.review": "Review changes", "wizard.update_plan": "Update plan", "wizard.confirm": "I have reviewed the connection and planned Discord changes", "wizard.review_title": "Final connection review", "wizard.review_hint": "These are the Discord changes that will be made. Confirm the target and final channel order before connecting.", "wizard.production_summary": "Kitsu Production", "wizard.server_summary": "Discord server", "wizard.area_summary": "Discord Category", "wizard.selected_server": "Selected Discord server", "wizard.channels_create": "%d channels will be created.", "wizard.channels_reuse": "%d existing channels will be reused.", "wizard.order_title": "Final channel order", "wizard.plan_ready": "Ready", "wizard.plan_needs_attention": "Needs attention", "wizard.execute_title": "Execute connection", "wizard.execute_hint": "Execution is available only after explicit confirmation on the review screen.", "wizard.back_to_review": "Back to review", "wizard.execute": "Connect", "wizard.complete_title": "Connection setup complete", "wizard.complete_message": "Channel settings were saved for %s.", "wizard.open_production": "Open Production", "status.action_required": "Action required", "status.needs_review": "Needs review", "status.incomplete": "Incomplete", "status.paused": "Paused", "status.active": "Active",
-		"bot_runtime.action_required":           "Action required",
+		"ia.dashboard": "Dashboard", "ia.productions": "Productions", "ia.production_list": "Production list", "ia.overview": "Overview", "ia.notifications": "Notifications", "ia.advanced": "Advanced settings", "ia.danger": "Danger Zone", "ia.new_connection": "New Production Connection", "ia.user_mapping": "User Linking", "ia.bot_connection": "Bot Connection", "ia.system_status": "System Status", "ia.audit_log": "Audit Log", "ia.discord_server": "Discord server", "ia.disconnect_production": "Disconnect Production", "ia.delete_discord_resources": "Delete Discord resources", "connections.title": "Connections", "connections.edit": "Edit connections", "connections.kitsu": "Kitsu connection", "connections.discord": "Discord Bot connection", "connections.host": "Kitsu host", "connections.account": "Kitsu integration account", "wizard.error.select_production": "Select a Production", "wizard.error.invalid_production": "The selected Production could not be verified", "wizard.error.already_connected": "This Production is already connected", "production_routing.current_editor": "Notification routing", "production_routing.kitsu_task_type": "Kitsu Task Type",
+		"wizard.description": "Select a Production and Discord server in order, then review the exact plan before execution.", "wizard.progress": "Connection setup progress", "wizard.step_prerequisites": "Prerequisites", "wizard.step_production": "Production", "wizard.step_server": "Discord server", "wizard.step_plan": "Forum", "wizard.step_review": "Review", "wizard.step_execute": "Execute", "wizard.step_complete": "Complete", "wizard.prerequisites_title": "Connection prerequisites", "wizard.connected": "Connected", "wizard.not_configured": "Not configured", "wizard.available": "Available", "wizard.unavailable": "Unavailable", "wizard.next": "Next", "wizard.back": "Back", "wizard.production_title": "Select a Kitsu Production", "wizard.production_label": "Production", "wizard.production_help": "Already-connected Productions cannot be selected.", "wizard.select_production": "Select a Production", "wizard.already_connected": "Already connected", "wizard.server_title": "Select a Discord server", "wizard.server_label": "Discord server", "wizard.server_help": "Only servers accessible to the bot are listed.", "wizard.select_server": "Select a Discord server", "wizard.plan_title": "Choose the Discord category and notification language", "wizard.plan_hint": "Choose the managed category and the language for future Discord notifications. No Discord change occurs here.", "wizard.result": "Result", "wizard.details": "Details", "wizard.create": "Create", "wizard.reuse": "Reuse", "wizard.plan_blocked": "This plan requires review and cannot be executed.", "wizard.plan_unavailable": "The server channels could not be read. No changes were made.", "wizard.no_write": "This is a review-only screen. No Discord change occurs until you explicitly confirm.", "wizard.review": "Review changes", "wizard.confirm": "I have reviewed the connection and planned Discord changes", "wizard.review_title": "Final connection review", "wizard.review_hint": "These are the Discord changes that will be made. Confirm the target and final channel order before connecting.", "wizard.production_summary": "Kitsu Production", "wizard.server_summary": "Discord server", "wizard.area_summary": "Discord Category", "wizard.selected_server": "Selected Discord server", "wizard.plan_ready": "Ready", "wizard.execute_title": "Execute connection", "wizard.execute_hint": "Execution is available only after explicit confirmation on the review screen.", "wizard.back_to_review": "Back to review", "wizard.execute": "Connect", "wizard.complete_title": "Connection setup complete", "wizard.complete_message": "Channel settings were saved for %s.", "wizard.open_production": "Open Production", "status.action_required": "Action required", "status.needs_review": "Needs review", "status.incomplete": "Incomplete", "status.active": "Active",
 		"bot_runtime.complete_setup":            "Complete Bot Setup",
 		"bot_runtime.reauthenticate":            "Re-authenticate to edit",
 		"bot_runtime.kitsu_hostname":            "KITSU HOSTNAME",
 		"bot_runtime.bot_token":                 "BOT TOKEN",
-		"production_routing.title":              "Production Notification Routing",
-		"production_routing.description":        "Choose a Production, Kitsu Task Type, and configured destination. Unconfigured or paused Productions send nothing.",
-		"production_routing.select_production":  "Select a connected Production",
-		"production_routing.select_task_type":   "Select a Task Type",
 		"production_routing.select_destination": "Select a destination",
-		"production_routing.save":               "Save and activate",
-		"production_routing.dry_run":            "Check without sending",
-		"production_routing.pause":              "Pause notifications",
-		"production_routing.resume":             "Resume notifications",
-		"production_routing.unconfigured":       "Unconfigured",
-		"production_routing.enabled":            "Enabled",
-		"production_routing.paused":             "Paused",
-		"production_routing.diagnoses":          "Recent routing diagnoses",
-		"production_routing.no_diagnoses":       "No routing skips recorded.",
-		"production_routing.advanced":           "Advanced identifiers",
 		"production_routing.status":             "Status",
-		"production_routing.task_type":          "Task Type",
-		"production_routing.display_name":       "Display name",
 		"production_routing.destination":        "Destination",
-		"production_routing.no_selection":       "Select a Production to configure routes and inspect non-secret diagnoses.",
-		"channel_plan.title":                    "Task Type Channels",
-		"channel_plan.select_guild":             "Select an existing Discord Guild",
-		"channel_plan.preview":                  "Preview exact channel plan",
-		"channel_plan.confirm":                  "Confirm and create missing channels",
-		"channel_plan.confirmed":                "I reviewed and confirm this exact plan.",
-		"channel_plan.description":              "Select the Production's existing Discord Guild. The complete plan is read-only until you explicitly confirm it.",
-		"channel_plan.no_token":                 "A valid Discord bot token is required to read Guilds.",
-		"channel_plan.no_guild":                 "Select a Guild to read its current text channels.",
-		"channel_plan.no_write":                 "No Discord write occurs.",
-		"channel_plan.read_failed":              "The selected Guild could not be read. No Discord write occurs.",
-		"channel_plan.exact_plan":               "Exact Task Type channel plan",
-		"channel_plan.task_type":                "Task Type",
-		"channel_plan.channel":                  "Channel",
 		"channel_plan.action":                   "Action",
-		"channel_plan.create_only":              "This exact plan will create only missing text channels. Existing exact channels are reused. Existing channels are never renamed, deleted, overwritten, or permission-edited.",
-		"channel_plan.blocked":                  "This plan is blocked. Resolve the conflict or stale reference before confirmation. No Discord write occurs.",
-		"channel_plan.result_title":             "Task Type channel plan",
-		"channel_plan.review":                   "Review Connected Productions",
-		"channel_plan.no_confirmation":          "Confirmation was not recorded. No Discord write occurred.",
-		"channel_plan.production_missing":       "The selected Production is no longer connected. No Discord write occurred.",
-		"channel_plan.guild_revalidate_failed":  "The selected Guild could not be revalidated. No Discord write occurred.",
-		"channel_plan.stale":                    "The plan is stale because Production, Task Types, or Guild channels changed. Review the new plan before confirming again. No Discord write occurred.",
-		"channel_plan.invalid":                  "The plan is blocked by a naming, ownership, or stale-reference issue. No Discord write occurred.",
-		"channel_plan.partial":                  "Channel creation stopped after %d write(s). Routing remains inactive; review Discord and retry the refreshed plan.",
-		"channel_plan.verify_failed":            "Discord did not return a complete verified result. Routing remains inactive and no mappings were saved.",
-		"channel_plan.persist_failed":           "The verified Discord result could not be persisted. Routing remains inactive.",
-		"channel_plan.routing_persist_failed":   "The new notification routing model could not be persisted. Routing remains inactive.",
-		"channel_plan.guild_save_failed":        "Mappings were verified, but the Production Guild assignment could not be saved. Review the result before retrying.",
-		"channel_plan.completed":                "Channel plan completed: %d missing text channel(s) created and %d exact channel(s) reused. Routing mappings are active.",
-		"workflow.title":                        "Workflow Diagnosis",
-		"workflow.read_only":                    "Read-only. No changes will be applied to Kitsu or Discord.",
-		"workflow.disconnected":                 "Kitsu runtime is disconnected; reconnect is required before diagnosis can run.",
-		"workflow.back":                         "Back to Connected Productions",
-		"workflow.summary":                      "Routing summary",
-		"workflow.template":                     "Current cg template comparison",
-		"workflow.similar_names":                "Similar names are informational only and are never treated as exact matches.",
-		"dry_run.select_production_task_type":   "Select a connected Production and Task Type.",
 		"login.admin_access":                    "Admin Access",
 		"login.description":                     "Sign in with a Kitsu studio manager or admin account.",
 		"login.email":                           "Email",
@@ -166,47 +58,23 @@ var uiText = map[string]map[string]string{
 	uiText["en"]["production.unconnected.explanation"] = "This Production is not yet connected to KitsuSync. Discord server, notification, user, and storage settings become available after connection."
 	uiText["en"]["production.unconnected.configure"] = "Configure connection"
 	uiText["en"]["production.unconnected.back"] = "Back to Productions"
-	uiText["ja"]["channel_plan.duplicate_name"] = "\u8907\u6570\u306eTask Type\u304c\u540c\u3058\u540d\u524d\u3067\u3001\u540c\u3058Discord\u30c1\u30e3\u30f3\u30cd\u30eb\u540d\u306b\u306a\u308a\u307e\u3059\u3002Kitsu\u5074\u3067Task Type\u540d\u3092\u5909\u66f4\u3059\u308b\u304b\u3001\u63a5\u7d9a\u524d\u306b\u5225\u3005\u306e\u30c1\u30e3\u30f3\u30cd\u30eb\u540d\u3092\u6307\u5b9a\u3057\u3066\u304f\u3060\u3055\u3044\u3002"
-	uiText["en"]["channel_plan.duplicate_name"] = "Multiple Task Types have the same name and resolve to the same Discord channel. Rename the Task Types in Kitsu or assign distinct channel names before connecting."
-	uiText["ja"]["connections.status_required"] = "\u5bfe\u5fdc\u304c\u5fc5\u8981"
 	uiText["ja"]["connections.status_configured"] = "\u8a2d\u5b9a\u6e08\u307f"
-	uiText["ja"]["connections.hint_separate"] = "Kitsu\u63a5\u7d9a\u3068Discord Bot\u63a5\u7d9a\u3092\u305d\u308c\u305e\u308c\u78ba\u8a8d\u3057\u3066\u304f\u3060\u3055\u3044"
-	uiText["ja"]["connections.hint_kitsu"] = "Kitsu\u63a5\u7d9a\u3092\u8a2d\u5b9a\u3057\u3066\u304f\u3060\u3055\u3044"
-	uiText["ja"]["connections.hint_discord"] = "Discord Bot\u63a5\u7d9a\u3092\u8a2d\u5b9a\u3057\u3066\u304f\u3060\u3055\u3044"
-	uiText["ja"]["connections.persistence_now"] = "変更は実行中のプロセスに反映され、アプリ設定にも保存されます。"
-	uiText["ja"]["connections.persistence_restart"] = "再起動後は保存済みの設定が優先されます。環境変数は予備の設定としてのみ使用します。"
-	uiText["ja"]["connections.persistence_now"] = "\u5909\u66f4\u306f\u5b9f\u884c\u4e2d\u306e\u30d7\u30ed\u30bb\u30b9\u306b\u53cd\u6620\u3055\u308c\u3001\u30a2\u30d7\u30ea\u8a2d\u5b9a\u306b\u3082\u4fdd\u5b58\u3055\u308c\u307e\u3059\u3002"
-	uiText["ja"]["connections.persistence_restart"] = "\u518d\u8d77\u52d5\u5f8c\u306f\u4fdd\u5b58\u6e08\u307f\u306e\u8a2d\u5b9a\u304c\u512a\u5148\u3055\u308c\u307e\u3059\u3002\u74b0\u5883\u5909\u6570\u306f\u4e88\u5099\u306e\u8a2d\u5b9a\u3068\u3057\u3066\u306e\u307f\u4f7f\u7528\u3057\u307e\u3059\u3002"
-	uiText["ja"]["system.kitsu"] = "Kitsu接続"
 	uiText["ja"]["system.discord"] = "Discord接続"
-	uiText["ja"]["system.bot"] = "Bot状態"
 	uiText["ja"]["system.notifications"] = "通知状態"
-	uiText["ja"]["system.overall"] = "全体の状態"
-	uiText["ja"]["system.next_action"] = "次に必要な操作"
-	uiText["en"]["system.kitsu"] = "Kitsu connection"
 	uiText["en"]["system.discord"] = "Discord connection"
-	uiText["en"]["system.bot"] = "Bot state"
 	uiText["en"]["system.notifications"] = "Notifications"
-	uiText["en"]["system.overall"] = "Overall status"
-	uiText["en"]["system.next_action"] = "Next required action"
 }
 
 */
 
 func init() {
 	uiText["ja"]["production.unconnected.source"] = "Kitsu\u304b\u3089\u53d6\u5f97"
-	uiText["ja"]["system.kitsu"] = "Kitsu\u63a5\u7d9a"
 	uiText["ja"]["system.discord"] = "Discord Bot"
 	uiText["ja"]["system.production"] = "プロダクション接続"
 	uiText["ja"]["system.notifications"] = "\u901a\u77e5\u72b6\u614b"
-	uiText["ja"]["system.overall"] = "\u5168\u4f53\u306e\u72b6\u614b"
-	uiText["ja"]["system.next_action"] = "\u6b21\u306b\u5fc5\u8981\u306a\u64cd\u4f5c"
-	uiText["en"]["system.kitsu"] = "Kitsu connection"
 	uiText["en"]["system.discord"] = "Discord Bot"
 	uiText["en"]["system.production"] = "Production connections"
 	uiText["en"]["system.notifications"] = "Notifications"
-	uiText["en"]["system.overall"] = "Overall status"
-	uiText["en"]["system.next_action"] = "Next required action"
 	uiText["ja"]["production.unconnected.status"] = "\u672a\u63a5\u7d9a"
 	uiText["ja"]["production.unconnected.explanation"] = "\u3053\u306e\u30d7\u30ed\u30c0\u30af\u30b7\u30e7\u30f3\u306f\u307e\u3060KitsuSync\u306b\u63a5\u7d9a\u3055\u308c\u3066\u3044\u307e\u305b\u3093\u3002Discord\u30b5\u30fc\u30d0\u30fc\u3001\u901a\u77e5\u8a2d\u5b9a\u3001Team\u3001\u30b9\u30c8\u30ec\u30fc\u30b8\u8a2d\u5b9a\u306f\u63a5\u7d9a\u5f8c\u306b\u5229\u7528\u3067\u304d\u307e\u3059\u3002"
 	uiText["ja"]["production.unconnected.configure"] = "\u63a5\u7d9a\u3092\u8a2d\u5b9a"
@@ -216,15 +84,7 @@ func init() {
 	uiText["en"]["production.unconnected.explanation"] = "This Production is not yet connected to KitsuSync. Discord server, notification, Team, and storage settings become available after connection."
 	uiText["en"]["production.unconnected.configure"] = "Configure connection"
 	uiText["en"]["production.unconnected.back"] = "Back to Productions"
-	uiText["ja"]["channel_plan.duplicate_name"] = "\u8907\u6570\u306eTask Type\u304c\u540c\u3058\u540d\u524d\u3067\u3001\u540c\u3058Discord\u30c1\u30e3\u30f3\u30cd\u30eb\u540d\u306b\u306a\u308a\u307e\u3059\u3002Kitsu\u5074\u3067Task Type\u540d\u3092\u5909\u66f4\u3059\u308b\u304b\u3001\u63a5\u7d9a\u524d\u306b\u5225\u3005\u306e\u30c1\u30e3\u30f3\u30cd\u30eb\u540d\u3092\u6307\u5b9a\u3057\u3066\u304f\u3060\u3055\u3044\u3002"
-	uiText["en"]["channel_plan.duplicate_name"] = "Multiple Task Types have the same name and resolve to the same Discord channel. Rename the Task Types in Kitsu or assign distinct channel names before connecting."
-	uiText["ja"]["connections.status_required"] = "\u5bfe\u5fdc\u304c\u5fc5\u8981"
 	uiText["ja"]["connections.status_configured"] = "\u8a2d\u5b9a\u6e08\u307f"
-	uiText["ja"]["connections.hint_separate"] = "Kitsu\u63a5\u7d9a\u3068Discord Bot\u63a5\u7d9a\u3092\u305d\u308c\u305e\u308c\u78ba\u8a8d\u3057\u3066\u304f\u3060\u3055\u3044"
-	uiText["ja"]["connections.hint_kitsu"] = "Kitsu\u63a5\u7d9a\u3092\u8a2d\u5b9a\u3057\u3066\u304f\u3060\u3055\u3044"
-	uiText["ja"]["connections.hint_discord"] = "Discord Bot\u63a5\u7d9a\u3092\u8a2d\u5b9a\u3057\u3066\u304f\u3060\u3055\u3044"
-	uiText["ja"]["connections.persistence_now"] = "\u5909\u66f4\u306f\u5b9f\u884c\u4e2d\u306e\u30d7\u30ed\u30bb\u30b9\u306b\u53cd\u6620\u3055\u308c\u3001\u30a2\u30d7\u30ea\u8a2d\u5b9a\u306b\u3082\u4fdd\u5b58\u3055\u308c\u307e\u3059\u3002"
-	uiText["ja"]["connections.persistence_restart"] = "\u518d\u8d77\u52d5\u5f8c\u306f\u4fdd\u5b58\u6e08\u307f\u306e\u8a2d\u5b9a\u304c\u512a\u5148\u3055\u308c\u307e\u3059\u3002\u74b0\u5883\u5909\u6570\u306f\u4e88\u5099\u306e\u8a2d\u5b9a\u3068\u3057\u3066\u306e\u307f\u4f7f\u7528\u3057\u307e\u3059\u3002"
 	uiText["ja"]["wizard.error.select_production"] = "\u30d7\u30ed\u30c0\u30af\u30b7\u30e7\u30f3\u3092\u9078\u629e\u3057\u3066\u304f\u3060\u3055\u3044"
 	uiText["ja"]["wizard.error.invalid_production"] = "\u9078\u629e\u3057\u305f\u30d7\u30ed\u30c0\u30af\u30b7\u30e7\u30f3\u3092\u78ba\u8a8d\u3067\u304d\u307e\u305b\u3093\u3067\u3057\u305f"
 	uiText["ja"]["wizard.error.already_connected"] = "\u3053\u306e\u30d7\u30ed\u30c0\u30af\u30b7\u30e7\u30f3\u306f\u3059\u3067\u306b\u9023\u643a\u3055\u308c\u3066\u3044\u307e\u3059"
@@ -235,21 +95,7 @@ func init() {
 	uiText["ja"]["wizard.already_connected"] = "\u9023\u643a\u6e08\u307f"
 	uiText["ja"]["wizard.next"] = "\u6b21\u3078"
 	uiText["ja"]["wizard.back"] = "\u623b\u308b"
-	uiText["en"]["connections.status_required"] = "Action required"
 	uiText["en"]["connections.status_configured"] = "Configured"
-	uiText["en"]["connections.hint_separate"] = "Review Kitsu and Discord Bot connections separately."
-	uiText["en"]["connections.hint_kitsu"] = "Complete the Kitsu connection first."
-	uiText["en"]["connections.hint_discord"] = "Complete the Discord Bot connection."
-	uiText["en"]["connections.persistence_now"] = "Token changes take effect immediately for the running process and are also saved in app settings."
-	uiText["en"]["connections.persistence_restart"] = "After restart, the saved token is used first. Environment variables remain fallback sources only."
-	uiText["ja"]["connections.host_help"] = "Kitsuサーバーの接続先を入力してください。"
-	uiText["ja"]["connections.account_help"] = "Kitsuへの接続に使用するアカウントです。"
-	uiText["ja"]["connections.password_help"] = "保存済みのパスワードは表示されません。"
-	uiText["ja"]["connections.token_help"] = "必要な場合だけ、新しいTokenを入力してください。保存済みのTokenは表示されません。変更は保存後に反映されます。"
-	uiText["en"]["connections.host_help"] = "Enter the address of the Kitsu server."
-	uiText["en"]["connections.account_help"] = "This account is used to connect to Kitsu."
-	uiText["en"]["connections.password_help"] = "The saved password is not displayed."
-	uiText["en"]["connections.token_help"] = "Enter a new token only when needed. The saved token is not displayed. Changes take effect after saving."
 	uiText["en"]["wizard.error.select_production"] = "Select a Production"
 	uiText["en"]["wizard.error.invalid_production"] = "The selected Production could not be verified"
 	uiText["en"]["wizard.error.already_connected"] = "This Production is already connected"
@@ -257,8 +103,6 @@ func init() {
 	uiText["en"]["dashboard.no_recent_activity"] = "No recent activity."
 	uiText["ja"]["dashboard.setup_required"] = "初期設定が必要です"
 	uiText["en"]["dashboard.setup_required"] = "Setup required"
-	uiText["ja"]["dashboard.unavailable"] = "利用不可"
-	uiText["en"]["dashboard.unavailable"] = "Unavailable"
 	uiText["ja"]["copy.task_type_check"] = "\u78ba\u8a8d\u3059\u308bTask Type"
 	uiText["en"]["copy.task_type_check"] = "Task Type to check"
 	uiText["ja"]["copy.check_without_sending"] = "\u9001\u4fe1\u305b\u305a\u306b\u78ba\u8a8d"
@@ -360,7 +204,6 @@ func init() {
 	uiText["ja"]["wizard.error.select_production"] = "プロダクションを選択してください"
 	uiText["ja"]["wizard.error.invalid_production"] = "選択したプロダクションを確認できませんでした"
 	uiText["ja"]["wizard.error.already_connected"] = "このプロダクションはすでに連携済みです"
-	uiText["ja"]["wizard.prerequisites_ready"] = "必要な接続がそろいました。プロダクションを選択できます。"
 	uiText["ja"]["wizard.prerequisites_title"] = "接続の前提条件"
 	uiText["ja"]["wizard.open_kitsu"] = "Kitsu接続を設定"
 	uiText["ja"]["wizard.already_connected"] = "連携済み"
@@ -371,23 +214,9 @@ func init() {
 	uiText["ja"]["copy.select_production_type"] = "プロダクションの種類を選択"
 	uiText["en"]["system.production"] = "Production connections"
 	uiText["en"]["wizard.open_kitsu"] = "Configure Kitsu connection"
-	uiText["ja"]["wizard.exclude"] = "通知対象から外す"
-	uiText["en"]["wizard.exclude"] = "Exclude from notifications"
-	uiText["ja"]["wizard.add_task_type"] = "Task Typeを追加"
-	uiText["en"]["wizard.add_task_type"] = "Add Task Type"
-	uiText["ja"]["wizard.select_task_type"] = "Task Typeを選択"
-	uiText["en"]["wizard.select_task_type"] = "Select a Task Type"
 	uiText["ja"]["wizard.add"] = "追加"
 	uiText["en"]["wizard.add"] = "Add"
-	uiText["ja"]["wizard.row_move_hint"] = "%s。Alt+↑/↓で順序を変更できます。"
-	uiText["en"]["wizard.row_move_hint"] = "%s. Use Alt+Arrow Up/Down to reorder."
-	uiText["ja"]["wizard.exclude"] = "\u901a\u77e5\u5bfe\u8c61\u304b\u3089\u5916\u3059"
-	uiText["ja"]["wizard.add_task_type"] = "Task Type\u3092\u8ffd\u52a0"
-	uiText["ja"]["wizard.select_task_type"] = "Task Type\u3092\u9078\u629e"
 	uiText["ja"]["wizard.add"] = "\u8ffd\u52a0"
-	uiText["ja"]["wizard.row_move_hint"] = "%s\u3002Alt+\u2191/\u2193\u3067\u9806\u5e8f\u3092\u5909\u66f4\u3067\u304d\u307e\u3059\u3002"
-	uiText["ja"]["wizard.all_task_types_included"] = "すべて追加済み"
-	uiText["en"]["wizard.all_task_types_included"] = "All included"
 	uiText["ja"]["wizard.execute_title"] = "接続を実行"
 	uiText["ja"]["wizard.execute_hint"] = "内容確認で同意した内容を安全に反映しています。"
 	uiText["ja"]["wizard.execute_started"] = "接続を開始しています。"
@@ -783,8 +612,6 @@ func init() {
 	uiText["en"]["connections.discord_bot_connection_failed_check_the"] = "Discord Bot connection failed. Check the token and connection status."
 	uiText["ja"]["connections.discord_bot_connection_saved"] = "Discord Bot接続を保存しました。"
 	uiText["en"]["connections.discord_bot_connection_saved"] = "Discord Bot connection saved."
-	uiText["ja"]["connections.discord_bot_is_connected"] = "Discord Botは接続済みです。"
-	uiText["en"]["connections.discord_bot_is_connected"] = "Discord Bot is connected."
 	uiText["ja"]["connections.discord_bot_token"] = "Discord Botトークン"
 	uiText["en"]["connections.discord_bot_token"] = "Discord Bot Token"
 	uiText["ja"]["connections.edit_connection_settings"] = "接続設定を編集"
@@ -821,8 +648,6 @@ func init() {
 	uiText["en"]["connections.kitsu_endpoint_for_api"] = "Kitsu endpoint (for API)"
 	uiText["ja"]["connections.manual_setup"] = "手動設定"
 	uiText["en"]["connections.manual_setup"] = "Manual setup"
-	uiText["ja"]["connections.morning_digest_setting_saved"] = "朝のダイジェスト設定を保存しました。"
-	uiText["en"]["connections.morning_digest_setting_saved"] = "Morning digest setting saved."
 	uiText["ja"]["connections.no_task_statuses_are_available"] = "利用可能なステータスがありません。"
 	uiText["en"]["connections.no_task_statuses_are_available"] = "No task statuses are available."
 	uiText["ja"]["connections.no_task_types_are_available"] = "利用可能なタスクタイプがありません。"
@@ -847,8 +672,6 @@ func init() {
 	uiText["en"]["connections.save_failed"] = "Save failed"
 	uiText["ja"]["connections.saved"] = "保存済み"
 	uiText["en"]["connections.saved"] = "Saved"
-	uiText["ja"]["connections.saved_token_hidden"] = "保存済みtokenは非表示"
-	uiText["en"]["connections.saved_token_hidden"] = "Saved token hidden"
 	uiText["ja"]["connections.shared_bot_runtime"] = "共有Bot / Runtime 設定"
 	uiText["en"]["connections.shared_bot_runtime"] = "Shared Bot / Runtime"
 	uiText["ja"]["connections.task_statuses_saved"] = "タスクステータスを保存しました。"
@@ -875,8 +698,6 @@ func init() {
 	uiText["en"]["connections.the_kitsu_connection_settings_could_not"] = "The Kitsu connection settings could not be saved safely."
 	uiText["ja"]["connections.the_kitsu_endpoint_is_pinned_by"] = "Kitsuの接続先は運用者が環境変数 KITSU_HOSTNAME で固定しているため、画面から変更できません。変更するには環境変数を更新して再起動してください。"
 	uiText["en"]["connections.the_kitsu_endpoint_is_pinned_by"] = "The Kitsu endpoint is pinned by the operator through the KITSU_HOSTNAME environment variable and cannot be changed from this screen. Update the environment variable and restart to change it."
-	uiText["ja"]["connections.the_morning_digest_setting_could_not"] = "朝のダイジェスト設定を保存できませんでした。"
-	uiText["en"]["connections.the_morning_digest_setting_could_not"] = "The morning digest setting could not be saved."
 	uiText["ja"]["connections.the_operation_pattern_setting_could_not"] = "運用設定を保存できませんでした。"
 	uiText["en"]["connections.the_operation_pattern_setting_could_not"] = "The operation pattern setting could not be saved."
 	uiText["ja"]["connections.too_many_attempts_wait_about_a"] = "試行回数が多すぎます。1分ほど待ってから再試行してください。"
@@ -1491,10 +1312,6 @@ func init() {
 	uiText["en"]["ia.check_bot_connection"] = "Check Bot Connection"
 	uiText["ja"]["ia.check_server_members_intent_in_the"] = "Discord Developer PortalのServer Members Intentを確認してください。"
 	uiText["en"]["ia.check_server_members_intent_in_the"] = "Check Server Members Intent in the Discord Developer Portal."
-	uiText["ja"]["ia.complete_bot_connection_setup"] = "Bot接続を設定してください。"
-	uiText["en"]["ia.complete_bot_connection_setup"] = "Complete Bot Connection setup."
-	uiText["ja"]["ia.complete_kitsu_connection_setup"] = "Kitsu接続を設定してください。"
-	uiText["en"]["ia.complete_kitsu_connection_setup"] = "Complete Kitsu connection setup."
 	uiText["ja"]["ia.configuration_changed"] = "設定変更"
 	uiText["en"]["ia.configuration_changed"] = "Configuration changed"
 	uiText["ja"]["ia.configure_the_discord_bot_before_continuing"] = "Discord Botを設定してください。"
@@ -1505,8 +1322,6 @@ func init() {
 	uiText["en"]["ia.configured_routes"] = "Configured routes"
 	uiText["ja"]["ia.conflicts"] = "件"
 	uiText["en"]["ia.conflicts"] = " conflicts"
-	uiText["ja"]["ia.connect_at_least_one_production_before"] = "プロダクションの接続を設定すると通知を利用できます。"
-	uiText["en"]["ia.connect_at_least_one_production_before"] = "Connect at least one Production before notifications can be used."
 	uiText["ja"]["ia.connected_productions"] = "プロダクション"
 	uiText["en"]["ia.connected_productions"] = "Connected Productions"
 	uiText["ja"]["ia.connection_and_routing_diagnostics"] = "接続・ルーティング診断"
@@ -1531,8 +1346,6 @@ func init() {
 	uiText["en"]["ia.forum_settings_could_not_be_loaded"] = "Forum settings could not be loaded. Review the details before changing them."
 	uiText["ja"]["ia.internal_data"] = "内部データ"
 	uiText["en"]["ia.internal_data"] = "Internal data"
-	uiText["ja"]["ia.kitsu_and_discord_are_ready_to"] = "KitsuとDiscordの接続を利用できます。"
-	uiText["en"]["ia.kitsu_and_discord_are_ready_to"] = "Kitsu and Discord are ready to use."
 	uiText["ja"]["ia.kitsusync_operational_status"] = "KitsuSync処理状態"
 	uiText["en"]["ia.kitsusync_operational_status"] = "KitsuSync operational status"
 	uiText["ja"]["ia.last_observation"] = "最終観測"
@@ -1655,12 +1468,8 @@ func init() {
 	uiText["en"]["kitsu_validation.kitsu_could_not_be_reached_check"] = "Kitsu could not be reached. Check the configured host."
 	uiText["ja"]["kitsu_validation.the_bot_token_is_invalid_expired"] = "Bot tokenが無効、期限切れ、または無効化されています。Botの状態を確認してください。"
 	uiText["en"]["kitsu_validation.the_bot_token_is_invalid_expired"] = "The Bot token is invalid, expired, or inactive. Check the Bot status."
-	uiText["ja"]["kitsu_validation.the_bot_token_is_invalid_expired_2"] = "Bot tokenが無効または期限切れです。Botの状態を確認してください。"
-	uiText["en"]["kitsu_validation.the_bot_token_is_invalid_expired_2"] = "The Bot token is invalid, expired, or inactive. Check the Bot status."
 	uiText["ja"]["kitsu_validation.the_bot_token_is_valid_but"] = "Bot tokenは有効ですが、Kitsu APIの読み取り権限が不足しています。"
 	uiText["en"]["kitsu_validation.the_bot_token_is_valid_but"] = "The Bot token is valid, but it lacks a required Kitsu API read permission."
-	uiText["ja"]["kitsu_validation.the_bot_token_is_valid_but_2"] = "Bot tokenは有効ですが、必要なKitsu APIの読み取り権限が不足しています。"
-	uiText["en"]["kitsu_validation.the_bot_token_is_valid_but_2"] = "The Bot token is valid, but it lacks a required Kitsu API read permission."
 	uiText["ja"]["kitsu_validation.the_kitsu_bot_token_could_not"] = "Kitsu Bot tokenを確認できませんでした。"
 	uiText["en"]["kitsu_validation.the_kitsu_bot_token_could_not"] = "The Kitsu Bot token could not be verified."
 	uiText["ja"]["production.category_id"] = "カテゴリID"
