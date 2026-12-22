@@ -77,17 +77,6 @@ type DiscordPermissionInfo struct {
 	SendMessagesInThreads bool `json:"send_messages_in_threads"`
 }
 
-func discordPermissionInfoFromBits(perms uint64) DiscordPermissionInfo {
-	const administrator = uint64(1 << 3)
-	const manageChannels = uint64(1 << 4)
-	const manageWebhooks = uint64(1 << 29)
-	isAdministrator := perms&administrator != 0
-	return DiscordPermissionInfo{
-		ManageChannels: isAdministrator || perms&manageChannels != 0,
-		ManageWebhooks: isAdministrator || perms&manageWebhooks != 0,
-	}
-}
-
 type discordRolePermission struct {
 	ID          string `json:"id"`
 	Permissions string `json:"permissions"`
@@ -127,27 +116,6 @@ func discordPermissionsFromRoles(guildID string, roles []discordRolePermission, 
 		CreatePublicThreads:   permissions&(1<<35) != 0,
 		SendMessagesInThreads: permissions&(1<<38) != 0,
 	}, nil
-}
-
-// discordPermissionBitsFromRoles is kept for focused legacy unit tests; the
-// effective permission calculation intentionally ignores member.Permissions.
-func discordPermissionBitsFromRoles(guildID string, memberRoleIDs []string, rolePermissions map[string]string, _ string) uint64 {
-	roles := make([]discordRolePermission, 0, len(rolePermissions))
-	for id, permissions := range rolePermissions {
-		roles = append(roles, discordRolePermission{ID: id, Permissions: permissions})
-	}
-	info, err := discordPermissionsFromRoles(guildID, roles, memberRoleIDs)
-	if err != nil {
-		return 0
-	}
-	var bits uint64
-	if info.ManageChannels {
-		bits |= 1 << 4
-	}
-	if info.ManageWebhooks {
-		bits |= 1 << 29
-	}
-	return bits
 }
 
 func fetchDiscordEffectivePermissions(guildID, botUserID, botToken string) (DiscordPermissionInfo, error) {
@@ -217,34 +185,6 @@ type SetupProjectItem struct {
 	TaskTypeCount int    `json:"task_type_count"`
 	IsConfigured  bool   `json:"is_configured"`
 	GuildID       string `json:"guild_id,omitempty"`
-}
-
-type PreviewProjectRequest struct {
-	ProjectID       string            `json:"project_id"`
-	Template        string            `json:"template"`
-	Language        string            `json:"language"`
-	GuildID         string            `json:"guild_id"`
-	Mode            string            `json:"mode"`
-	ChannelBindings map[string]string `json:"channel_bindings,omitempty"`
-}
-
-type PreviewProjectChannel struct {
-	Name      string   `json:"name"`
-	TaskTypes []string `json:"task_types"`
-}
-
-type PreviewProjectResponse struct {
-	OK                bool                    `json:"ok"`
-	ProjectID         string                  `json:"project_id"`
-	ProjectName       string                  `json:"project_name,omitempty"`
-	DiscordServerName string                  `json:"discord_server_name,omitempty"`
-	GuildID           string                  `json:"guild_id,omitempty"`
-	CategoryName      string                  `json:"category_name,omitempty"`
-	ChannelsToCreate  []PreviewProjectChannel `json:"channels_to_create,omitempty"`
-	ChannelsToReuse   []PreviewProjectChannel `json:"channels_to_reuse,omitempty"`
-	WebhooksToCreate  int                     `json:"webhooks_to_create"`
-	Warnings          []string                `json:"warnings,omitempty"`
-	Error             *string                 `json:"error,omitempty"`
 }
 
 // TestKitsuRequest is the request body for POST /api/setup/test-kitsu.
@@ -1056,44 +996,6 @@ func mappingTaskTypes(settings model.ProductionForumSettings) []string {
 		}
 	}
 	return names
-}
-
-func resolveProjectGuildForSetup(db *gorm.DB, projectID, requestedGuildID, fallbackGuildID string) (string, bool) {
-	guildID := strings.TrimSpace(requestedGuildID)
-	if guildID != "" {
-		return guildID, false
-	}
-	projectGuild := projectGuildSetting(db, projectID)
-	if projectGuild != "" {
-		return projectGuild, false
-	}
-	guildID = model.ResolveProjectGuildID(db, projectID, fallbackGuildID)
-	return guildID, strings.TrimSpace(guildID) != "" && projectGuild == ""
-}
-
-func projectGuildSetting(db *gorm.DB, projectID string) string {
-	project := model.FindProjectByKitsuID(db, projectID)
-	if project == nil {
-		return ""
-	}
-	return strings.TrimSpace(project.DiscordGuildID)
-}
-
-func buildTemplatePreviewChannels(tmpl ProjectTemplate, language string) []PreviewProjectChannel {
-	groups := make(map[string][]string)
-	order := make([]string, 0, len(tmpl.Channels))
-	for _, ch := range tmpl.Channels {
-		name := ch.Name(language)
-		if _, ok := groups[name]; !ok {
-			order = append(order, name)
-		}
-		groups[name] = append(groups[name], ch.TaskType)
-	}
-	out := make([]PreviewProjectChannel, 0, len(order))
-	for _, name := range order {
-		out = append(out, PreviewProjectChannel{Name: name, TaskTypes: groups[name]})
-	}
-	return out
 }
 
 // SaveUserMappingHandler handles POST /api/setup/mapping/users.
