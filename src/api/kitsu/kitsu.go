@@ -187,11 +187,6 @@ type Projects struct {
 	Each []Project
 }
 
-type ProjectStatus struct {
-	ID   string `json:"id,omitempty"`
-	Name string `json:"name,omitempty"`
-}
-
 type MessagePayload struct {
 	PreviousStatusName   string // we store task status from DB and consider it 'old/prevous'
 	IsCommentOnly        bool   // true when only the comment changed (no status/timestamp change)
@@ -230,14 +225,6 @@ type MessagePayload struct {
 		Person
 	}
 	Assignees []Person
-}
-
-func GetCommentsWithContext(ctx context.Context) (Comments, error) {
-	path := kitsuBase() + "api/data/comments"
-	response := Comments{}
-	_, err := request.DoWithError(ctx, os.Getenv("KitsuJWTToken"), http.MethodGet, path, nil, &response.Each)
-
-	return response, err
 }
 
 // ConnectionKey identifies the current Kitsu connection (API base and token) for
@@ -336,14 +323,6 @@ func getPersonsWithContext(ctx context.Context, baseURL, token string) (Persons,
 	path := kitsuBaseFor(baseURL) + "api/data/persons/"
 	response := Persons{}
 	_, err := request.DoWithError(ctx, token, http.MethodGet, path, nil, &response.Each)
-
-	return response, err
-}
-
-func GetEntitiesWithContext(ctx context.Context) (Entities, error) {
-	path := kitsuBase() + "api/data/entities/"
-	response := Entities{}
-	_, err := request.DoWithError(ctx, os.Getenv("KitsuJWTToken"), http.MethodGet, path, nil, &response.Each)
 
 	return response, err
 }

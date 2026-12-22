@@ -41,12 +41,6 @@ const (
 	HandoffFallbackNone = "none"
 )
 
-// ValidHandoffTiming reports whether a notification timing is one of the three
-// the settings page offers.
-func ValidHandoffTiming(timing string) bool {
-	return timing == HandoffTimingImmediate || timing == HandoffTimingDigest || timing == HandoffTimingMixed
-}
-
 func validHandoffFallback(fallback string) bool {
 	switch fallback {
 	case HandoffFallbackAdmin, HandoffFallbackUsers, HandoffFallbackDisabled:
@@ -322,20 +316,6 @@ func SaveProductionHandoffSettings(db *gorm.DB, settings ProductionHandoffSettin
 		return err
 	}
 	return nil
-}
-
-// DeleteProductionHandoffSettings removes a Production's handoff configuration.
-func DeleteProductionHandoffSettings(db *gorm.DB, productionID string) error {
-	if db == nil || strings.TrimSpace(productionID) == "" {
-		return gorm.ErrInvalidData
-	}
-	productionID = strings.TrimSpace(productionID)
-	return db.Transaction(func(tx *gorm.DB) error {
-		if err := deleteProductionHandoffChildren(tx, productionID); err != nil {
-			return err
-		}
-		return tx.Where("production_id = ?", productionID).Delete(&ProductionHandoffConfig{}).Error
-	})
 }
 
 func deleteProductionHandoffChildren(tx *gorm.DB, productionID string) error {
