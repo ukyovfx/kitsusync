@@ -291,7 +291,7 @@ func FitEmbedTextLimits(embed *Embed) {
 		return
 	}
 	if descriptionLength := len([]rune(embed.Description)); descriptionLength > 0 {
-		embed.Description = truncateNotificationText(embed.Description, maxInt(0, descriptionLength-over))
+		embed.Description = truncateNotificationText(embed.Description, max(0, descriptionLength-over))
 		over = embedTextLength(*embed) - maxDiscordEmbedText
 	}
 	for over > 0 && len(embed.Fields) > 0 {
@@ -300,26 +300,19 @@ func FitEmbedTextLimits(embed *Embed) {
 		if valueLength == 0 {
 			embed.Fields = embed.Fields[:last]
 		} else {
-			embed.Fields[last].Value = truncateNotificationText(embed.Fields[last].Value, maxInt(0, valueLength-over))
+			embed.Fields[last].Value = truncateNotificationText(embed.Fields[last].Value, max(0, valueLength-over))
 		}
 		over = embedTextLength(*embed) - maxDiscordEmbedText
 	}
 	if over > 0 {
-		embed.Footer.Text = truncateNotificationText(embed.Footer.Text, maxInt(0, len([]rune(embed.Footer.Text))-over))
+		embed.Footer.Text = truncateNotificationText(embed.Footer.Text, max(0, len([]rune(embed.Footer.Text))-over))
 		over = embedTextLength(*embed) - maxDiscordEmbedText
 	}
 	if over > 0 {
-		embed.Author.Name = truncateNotificationText(embed.Author.Name, maxInt(0, len([]rune(embed.Author.Name))-over))
+		embed.Author.Name = truncateNotificationText(embed.Author.Name, max(0, len([]rune(embed.Author.Name))-over))
 		over = embedTextLength(*embed) - maxDiscordEmbedText
 	}
 	if over > 0 {
-		embed.Title = truncateNotificationText(embed.Title, maxInt(0, len([]rune(embed.Title))-over))
+		embed.Title = truncateNotificationText(embed.Title, max(0, len([]rune(embed.Title))-over))
 	}
-}
-
-func maxInt(left, right int) int {
-	if left > right {
-		return left
-	}
-	return right
 }

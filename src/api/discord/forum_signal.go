@@ -2,6 +2,7 @@ package discord
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"app/src/model"
@@ -490,7 +491,7 @@ func PlanForumSync(current ForumThread, managedTags []string, roleTag string, ro
 	// first so the role tag survives.
 	if len(next) > 5 {
 		next = next[len(next)-5:]
-		if roleTag != "" && !containsString(next, roleTag) {
+		if roleTag != "" && !slices.Contains(next, roleTag) {
 			next = append(next[:4], roleTag)
 		}
 	}
@@ -534,15 +535,6 @@ func dedupeStrings(values []string) []string {
 		out = append(out, value)
 	}
 	return out
-}
-
-func containsString(values []string, target string) bool {
-	for _, value := range values {
-		if value == target {
-			return true
-		}
-	}
-	return false
 }
 
 func sameStringSet(left, right []string) bool {

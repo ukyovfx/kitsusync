@@ -72,13 +72,6 @@ func liveProjectPreview(db *gorm.DB, projectID string) *model.Project {
 // statusSummaryRow is the shared normal-user status presentation. The action
 // is supplied as already-rendered HTML so links remain escaped at the call
 // site and never become part of the badge itself.
-func ifNonEmpty(value, wrapped string) string {
-	if strings.TrimSpace(value) == "" {
-		return ""
-	}
-	return wrapped
-}
-
 func iaStatus(db *gorm.DB, project model.Project, lang string) (string, string, string) {
 	if project.ReadOnlyPreview && lang == "en" {
 		return "neutral", "Disconnected", "This Production is not connected to KitsuSync yet. Notifications are unavailable."
@@ -97,20 +90,6 @@ func iaStatus(db *gorm.DB, project model.Project, lang string) (string, string, 
 		return "bad", tr(lang, "status.incomplete"), tr(lang, "ia.no_forum_settings_found_configure_per")
 	}
 	return "ok", tr(lang, "status.active"), tr(lang, "ia.forum_notification_settings_are_active")
-}
-
-func iaReadiness(db *gorm.DB, lang string) (string, string, string) {
-	r := sharedBotRuntimeReadiness(db, model.GetSetting(db, "kitsu.hostname"), storedRuntimeDiscordBotToken(db))
-	if r.OverallReady {
-		return "ok", tr(lang, "wizard.connected"), tr(lang, "ia.kitsu_and_discord_are_ready_to")
-	}
-	if !r.KitsuConfigured {
-		return "bad", tr(lang, "status.action_required"), tr(lang, "ia.complete_kitsu_connection_setup")
-	}
-	if !r.DiscordConfigured {
-		return "bad", tr(lang, "status.action_required"), tr(lang, "ia.complete_bot_connection_setup")
-	}
-	return "warn", tr(lang, "status.action_required"), tr(lang, "ia.connect_at_least_one_production_before")
 }
 
 type readinessView struct {
@@ -185,10 +164,6 @@ func statusSummaryRow(label, class, value, explanation, actionHTML string) strin
 		explanationCell = `<dd class="status-row-explanation" aria-hidden="true"></dd>`
 	}
 	return `<div class="status-row"><dt class="status-row-label">` + esc(label) + `</dt><dd class="status-row-value"><span class="status-badge status-badge-` + esc(class) + `" role="status">` + esc(value) + `</span></dd>` + explanationCell + action + `</div>`
-}
-
-func dashboardStatusRow(label, class, value string) string {
-	return `<div class="dashboard-status-row"><span class="dashboard-status-label">` + esc(label) + `</span><span class="status-badge status-badge-` + esc(normalizeStatusClass(class)) + `" role="status">` + esc(value) + `</span></div>`
 }
 
 func dashboardProblemAction(r *http.Request, p model.Project, lang, hint string) (string, string) {
@@ -270,7 +245,7 @@ func replaceSystemStatusRefreshScript(body string) string {
 		return body
 	}
 	end := start + relEnd + len(`</script>`)
-	return body[:start] + systemStatusRefreshScriptCanonical() + body[end:]
+	return body[:start] + systemStatusRefreshScriptCanonicalRaw() + body[end:]
 }
 
 func systemStatusRefreshScriptCanonicalRaw() string {
@@ -323,10 +298,6 @@ function refresh(){
 }
 window.setInterval(refresh,interval);refresh()
 })();</script>`
-}
-
-func systemStatusRefreshScriptCanonical() string {
-	return systemStatusRefreshScriptCanonicalRaw()
 }
 
 func applyDashboardMetricSemantics(body string, attentionCount, failureCount int, readinessClass string) string {
@@ -1003,35 +974,6 @@ func renderCurrentProductionTeam(db *gorm.DB, r *http.Request, p model.Project, 
 		hiddenContent.String() +
 		`</details>`
 	return `<section id="production-team" class="production-team-page"><h2>` + esc(userText("チーム", "Team")) + `</h2><p class="field-help">` + esc(userText("メンバーはKitsuから読み取り専用で表示します。この場でDiscordユーザーとの紐づけや解除を保存できます。", "Members are shown read-only from Kitsu. You can link or unlink Discord users here.")) + `</p>` + guildNoticeMarkup(guildNotice) + tableHTML + hiddenSection + `</section>`
-}
-
-func productionDepartmentNames(taskTypes []kitsu.TaskType) map[string]string {
-	names := make(map[string]string)
-	for _, taskType := range taskTypes {
-		id, name := strings.TrimSpace(taskType.DepartmentID), strings.TrimSpace(taskType.DepartmentName)
-		if id != "" && name != "" && names[id] == "" {
-			names[id] = name
-		}
-	}
-	return names
-}
-
-func productionPersonDepartmentSummary(person kitsu.Person, departmentNames map[string]string) string {
-	seen := make(map[string]struct{})
-	var names []string
-	for _, id := range person.Departments {
-		name := strings.TrimSpace(departmentNames[strings.TrimSpace(id)])
-		if name == "" {
-			continue
-		}
-		if _, ok := seen[name]; ok {
-			continue
-		}
-		seen[name] = struct{}{}
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	return strings.Join(names, ", ")
 }
 
 // reviewerGuildMembersForGuild and reviewerDiscordRolesForGuild are the live
@@ -3600,10 +3542,6 @@ func dashboardProductionMetric(lang string, counts productionCounts) string {
 
 func productionListConnectionSummary(lang string, counts productionCounts) string {
 	return `<div class="production-list-summary" aria-label="` + esc(tr(lang, "production.production_connection_summary")) + `"><span>` + esc(tr(lang, "wizard.connected")) + ` <strong>` + strconv.Itoa(counts.Connected) + `</strong></span><span>` + esc(tr(lang, "production.unconnected.status")) + ` <strong>` + strconv.Itoa(counts.Disconnected) + `</strong></span></div>`
-}
-
-func connectedProductionCount(projects []model.Project) int {
-	return productionConnectionCounts(projects).Connected
 }
 
 func connectedProductionCountWithDB(db *gorm.DB, projects []model.Project) int {

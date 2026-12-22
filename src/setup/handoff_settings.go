@@ -284,16 +284,6 @@ func routeSelectionSummary(joined string, taskTypes []kitsu.TaskType, namesByID 
 	return strings.Join(names, ", ")
 }
 
-// routeSummaryClass marks a wiring summary line as wired or unwired so the
-// stylesheet can keep unwired rows muted and reserve the accent color for
-// the open/interactive state.
-func routeSummaryClass(joined string) string {
-	if joined == "" || joined == model.TaskRouteNone {
-		return "handoff-route-summary is-unwired"
-	}
-	return "handoff-route-summary is-wired"
-}
-
 // routeTargetCheckboxes renders one row's notify checkboxes, folded by the
 // caller into a <details> block. The source Task Type itself is never
 // offered — a Task Type cannot hand off to itself — but a stored
@@ -477,24 +467,6 @@ func renderStudioWiringApplicationState(db *gorm.DB, lang string) string {
 // mode and chips: in normal mode rows stay read-only without × buttons; in
 // edit mode every row exposes × chips and the right-pinned destination adder.
 const studioRoutesEditorScript = `<script data-studio-routes-editor>(function(){var root=document.querySelector("[data-route-editor-root]");if(!root)return;var noWiringLabel=root.getAttribute("data-no-wiring-label")||"配線なし";var editing=root.classList.contains("is-editing");var editStart=root.querySelector("[data-route-edit-start]");var editCancel=root.querySelector("[data-route-edit-cancel]");var editActions=root.querySelector("[data-route-edit-actions]");var backLink=root.querySelector("[data-route-back]");function rebuild(item){var row=item.querySelector("[data-route-row]");var editor=item.querySelector("[data-route-editor]");if(!row||!editor)return;var chips=row.querySelector("[data-route-chips]");var boxes=editor.querySelectorAll("input[type=checkbox][name^=\"st_notify_\"]");var select=editor.querySelector("[data-route-add-select]");var checked=[];boxes.forEach(function(box){if(box.checked){checked.push(box)}});chips.innerHTML="";if(checked.length===0){var empty=document.createElement("span");empty.className="route-none-label";empty.textContent=noWiringLabel;chips.appendChild(empty)}else{checked.forEach(function(box){var chip=document.createElement("span");chip.className=editing?"route-chip":"route-chip route-chip-static";chip.textContent=box.getAttribute("data-route-name")||box.value;if(editing){var remove=document.createElement("button");remove.type="button";remove.textContent="×";remove.setAttribute("aria-label",chip.textContent);remove.addEventListener("click",function(){box.checked=false;rebuild(item)});chip.appendChild(remove)}chips.appendChild(chip)})}if(select){var current=select.value;var first=select.querySelector("option[value=\"\"]");select.innerHTML="";if(first)select.appendChild(first);boxes.forEach(function(box){if(box.checked)return;var option=document.createElement("option");option.value=box.value;option.textContent=box.getAttribute("data-route-name")||box.value;select.appendChild(option)});select.value=current}}function setEditing(next){editing=!!next;root.classList.toggle("is-editing",editing);if(editStart)editStart.hidden=editing;if(backLink)backLink.hidden=editing;if(editActions)editActions.hidden=!editing;root.querySelectorAll("[data-route-item]").forEach(function(item){var editor=item.querySelector("[data-route-editor]");item.classList.toggle("is-editing",editing);if(editor)editor.hidden=!editing;if(editing)rebuild(item)})}root.querySelectorAll("[data-route-item]").forEach(function(item){var editor=item.querySelector("[data-route-editor]");if(!editor)return;var boxes=editor.querySelectorAll("input[type=checkbox][name^=\"st_notify_\"]");var add=editor.querySelector("[data-route-add]");var select=editor.querySelector("[data-route-add-select]");if(add&&select){add.addEventListener("click",function(){var value=select.value;if(!value)return;boxes.forEach(function(box){if(box.value===value){box.checked=true}});rebuild(item)})}});if(editStart){editStart.addEventListener("click",function(){setEditing(true)})}if(editCancel){editCancel.addEventListener("click",function(){root.reset();setEditing(false);root.querySelectorAll("[data-route-item]").forEach(rebuild)})}if(editing){setEditing(true)}})();</script>`
-
-// renderStudioRoutesDisplay is the read-only wiring list on the connection
-// page's normal mode: every source with its targets as chips.
-func renderStudioRoutesDisplay(db *gorm.DB, lang string, r *http.Request) string {
-	taskTypes := studioTaskTypes(db)
-	if len(taskTypes) == 0 {
-		return ""
-	}
-	namesByID := taskTypeNamesByID(taskTypes)
-	states := studioRouteStates(db, taskTypes)
-	var rows strings.Builder
-	for _, state := range states {
-		rows.WriteString(`<div class="route-row"><span class="route-src">` + esc(state.taskType.Name) + `</span><span class="route-chips">` + routeChipsStatic(state, namesByID, lang) + `</span></div>`)
-	}
-	return `<section class="flat-section" aria-labelledby="studio-routes-display-title"><div class="flat-section-head"><h2 id="studio-routes-display-title">` + esc(tr(lang, "connections.handoff_wiring")) + `</h2><a class="btn-ghost" href="` + esc(withLang("/bot/admin/bot/wiring", r)) + `">` + esc(tr(lang, "common.edit")) + `</a></div>` +
-		`<p class="field-help">` + esc(tr(lang, "handoff.wiring_that_tells_the_next_task")) + `</p>` +
-		rows.String() + `</section>`
-}
 
 func renderHandoffSettingsPage(db *gorm.DB, r *http.Request, lang string, project model.Project, saveErr error) string {
 	productionID := project.KitsuProjectID

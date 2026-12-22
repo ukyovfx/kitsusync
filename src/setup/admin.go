@@ -2358,12 +2358,6 @@ func opsAlertDMUserLabel(db *gorm.DB, userID string) string {
 	return userID
 }
 
-// discordUserStateText resolves a saved Discord user ID to its visible user
-// name, falling back to the ID itself.
-func discordUserStateText(db *gorm.DB, userID string) string {
-	return opsAlertDMUserLabel(db, userID)
-}
-
 func connectionHealthStatus(lang string, configured, healthy bool) connectionStatus {
 	if !configured {
 		return connectionStatus{Class: "warning", Label: tr(lang, "wizard.not_configured")}
@@ -2622,7 +2616,7 @@ func saveOpsAlertDMUserSetting(w http.ResponseWriter, lang string, db *gorm.DB, 
 
 func renderOpsAlertDMUserDisplayRow(lang string, db *gorm.DB) string {
 	userID := AppOpsAlertDMUserID(db)
-	value := discordUserStateText(db, userID)
+	value := opsAlertDMUserLabel(db, userID)
 	if value == "" {
 		return connectionValueRow(tr(lang, "connections.ops_alert_dm_user"), tr(lang, "wizard.not_configured"), true)
 	}
@@ -2673,7 +2667,7 @@ func renderOpsAlertDMUserField(lang string, db *gorm.DB) string {
 
 // opsAlertDMUserHead states the saved DM recipient above its control.
 func opsAlertDMUserHead(lang string, db *gorm.DB, userID string) string {
-	value := discordUserStateText(db, userID)
+	value := opsAlertDMUserLabel(db, userID)
 	if value == "" {
 		return connectionFieldHead(tr(lang, "connections.ops_alert_dm_user"), "ops-alert-dm-user-id", tr(lang, "wizard.not_configured"), true)
 	}
@@ -3036,10 +3030,6 @@ func renderConnectionsDisplayBodyWithHealth(lang string, r *http.Request, db *go
 func renderConnectionsEditFormWithIdentityRows(lang string, r *http.Request, db *gorm.DB, statusHint, statusClass, statusLabel, runtimeHost string, kitsuHealthy, discordHealthy bool, discordBotName string) string {
 	externalURL := ExternalKitsuURL(db)
 	return renderConnectionsEditFormWithExternalURLStateAndBotID(lang, r, db, statusHint, statusClass, statusLabel, runtimeHost, kitsuHealthy, discordHealthy, discordBotName, "", externalURL, externalURL, "")
-}
-
-func renderConnectionsEditFormWithExternalURLState(lang string, r *http.Request, db *gorm.DB, statusHint, statusClass, statusLabel, runtimeHost string, kitsuHealthy, discordHealthy bool, discordBotName, externalURLDraft, externalURLInitialValue, externalURLSaveError string) string {
-	return renderConnectionsEditFormWithExternalURLStateAndBotID(lang, r, db, statusHint, statusClass, statusLabel, runtimeHost, kitsuHealthy, discordHealthy, discordBotName, "", externalURLDraft, externalURLInitialValue, externalURLSaveError)
 }
 
 func renderConnectionsEditFormWithExternalURLStateAndBotID(lang string, r *http.Request, db *gorm.DB, statusHint, statusClass, statusLabel, runtimeHost string, kitsuHealthy, discordHealthy bool, discordBotName, discordBotID, externalURLDraft, externalURLInitialValue, externalURLSaveError string) string {
@@ -3859,7 +3849,7 @@ func renderExternalKitsuURLSaveError(w http.ResponseWriter, r *http.Request, db 
 		statusHint = tr(lang, "admin.review_kitsu_and_discord_bot_connections")
 	}
 	externalURLInitialValue := ExternalKitsuURL(db)
-	form := renderConnectionsEditFormWithExternalURLState(lang, r, db, statusHint, pageStatus.Class, pageStatus.Label, host, kitsuStatus.Class == "ok", discordStatus.Class == "ok", "", draft, externalURLInitialValue, message)
+	form := renderConnectionsEditFormWithExternalURLStateAndBotID(lang, r, db, statusHint, pageStatus.Class, pageStatus.Label, host, kitsuStatus.Class == "ok", discordStatus.Class == "ok", "", "", draft, externalURLInitialValue, message)
 	w.WriteHeader(status)
 	fmt.Fprint(w, adminPage(lang, tr(lang, "connections.title"), r, form))
 }

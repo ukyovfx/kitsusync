@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"strings"
 	"time"
 
@@ -956,11 +955,6 @@ func ReconcileSendingRows(db *gorm.DB) error {
 		}
 	}
 	return nil
-}
-
-// StatusIsRetryable reports whether an HTTP status is worth retrying.
-func StatusIsRetryable(status int) bool {
-	return status == http.StatusTooManyRequests || status >= 500
 }
 
 // handoffComponents decodes the pre-built action rows of a handoff payload;

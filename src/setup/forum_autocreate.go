@@ -294,11 +294,6 @@ func ForumChannelLister() func(guildID, botToken string) ([]forum.ForumChannel, 
 	}
 }
 
-// CheckForumPermissions reports missing Bot permissions for forum mode.
-func CheckForumPermissions(settings model.ProductionForumSettings, botToken string) []string {
-	return checkForumPermissions(settings, botToken)
-}
-
 // mergeForumCreateRoutes builds the Task Type list the create action works on:
 // the rows the submitted form carried (a row with an empty forum is a row the
 // operator pressed the button on, displayed as unassigned), plus every route

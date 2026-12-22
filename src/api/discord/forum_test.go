@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -350,7 +351,7 @@ func TestPlanForumSyncKeepsRoleTagAtFiveTagLimit(t *testing.T) {
 	if len(plan.AppliedTags) > 5 {
 		t.Fatalf("applied tags = %d, Discord allows 5", len(plan.AppliedTags))
 	}
-	if !containsString(plan.AppliedTags, "role-tag") {
+	if !slices.Contains(plan.AppliedTags, "role-tag") {
 		t.Errorf("role tag dropped: %v", plan.AppliedTags)
 	}
 }

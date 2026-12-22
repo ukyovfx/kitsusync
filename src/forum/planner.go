@@ -11,7 +11,6 @@ import (
 	"gorm.io/gorm"
 
 	"app/src/api/discord"
-	"app/src/api/kitsu"
 	"app/src/model"
 	"app/src/utils/commenttext"
 )
@@ -971,9 +970,6 @@ func EntityKindFor(entityTypeName string) string {
 	}
 	return model.ForumEntityKindAsset
 }
-
-// KitsuTask mirrors the payload fields the planner needs.
-type KitsuTask = kitsu.MessagePayload
 
 // PlanHandoff queues the forum signal for one recorded handoff event on the
 // RECEIVING task: the signal lives in that task's post, opening the thread

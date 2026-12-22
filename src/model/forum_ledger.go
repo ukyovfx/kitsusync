@@ -279,13 +279,6 @@ type ForumDMChannel struct {
 
 func (ForumDMChannel) TableName() string { return "forum_dm_channels" }
 
-// ForumTaskState is the ledger view a planner needs.
-type ForumTaskState struct {
-	Row     ForumTask
-	Exists  bool
-	HasPost bool
-}
-
 // ForumAssigneeIDs decodes the stored assignee list.
 func ForumAssigneeIDs(row ForumTask) []string {
 	if strings.TrimSpace(row.AssigneeIDs) == "" {
@@ -702,15 +695,6 @@ func ListForumOutboxSending(db *gorm.DB) ([]ForumOutbox, error) {
 	return rows, err
 }
 
-// PendingForumOutboxForTask reports whether the task still has queued work.
-func PendingForumOutboxForTask(db *gorm.DB, taskID string) (bool, error) {
-	var count int64
-	err := db.Model(&ForumOutbox{}).
-		Where("task_id = ? AND state IN ?", taskID, []string{ForumOutboxPending, ForumOutboxSending}).
-		Count(&count).Error
-	return count > 0, err
-}
-
 // SetForumTaskThread records the thread created for a task and completes the
 // create_thread row in the same transaction.
 func SetForumTaskThread(db *gorm.DB, taskID, forumID, threadID string, outboxID uint) error {
@@ -784,20 +768,6 @@ func ForumStatusCoalesceKey(taskID string) string {
 // comment carries its own ID so two different comments are never merged.
 func ForumCommentCoalesceKey(commentID, taskID string) string {
 	return fmt.Sprintf("msg:comment:%s:%s", commentID, taskID)
-}
-
-// ForumWarnDedupeKey builds the dedupe key for a flap warning of one
-// episode. Rows are no longer queued (the warning was abolished); the key
-// remains for rows written by older versions.
-func ForumWarnDedupeKey(taskID string, episode time.Time) string {
-	return fmt.Sprintf("warn:%s:%d", taskID, episode.Unix())
-}
-
-// RecentForumTransitions returns the transitions of a task since a point in time.
-func RecentForumTransitions(db *gorm.DB, taskID string, since time.Time) ([]ForumTransition, error) {
-	var rows []ForumTransition
-	err := db.Where("task_id = ? AND at >= ?", taskID, since).Order("at asc, id asc").Find(&rows).Error
-	return rows, err
 }
 
 // ForumFlapWarned reports whether the current episode was already warned about.
@@ -897,28 +867,6 @@ func ForumTasksWithPosts(db *gorm.DB, projectID string) ([]ForumTask, error) {
 		active = append(active, row)
 	}
 	return active, nil
-}
-
-// ForumDMChannelID returns the cached DM channel of a recipient.
-func ForumDMChannelID(db *gorm.DB, discordUserID string) (string, bool, error) {
-	var row ForumDMChannel
-	err := db.Where("discord_user_id = ?", discordUserID).First(&row).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return "", false, nil
-	}
-	if err != nil {
-		return "", false, err
-	}
-	return row.ChannelID, true, nil
-}
-
-// SaveForumDMChannel caches the DM channel of a recipient.
-func SaveForumDMChannel(db *gorm.DB, discordUserID, channelID string) error {
-	row := ForumDMChannel{DiscordUserID: discordUserID, ChannelID: channelID, CreatedAt: time.Now().UTC()}
-	return db.Clauses(clause.OnConflict{
-		Columns:   []clause.Column{{Name: "discord_user_id"}},
-		DoUpdates: clause.AssignmentColumns([]string{"channel_id", "created_at"}),
-	}).Create(&row).Error
 }
 
 // TruncateForumTitle caps a thread title at 100 runes with an ellipsis.

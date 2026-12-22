@@ -719,10 +719,6 @@ func FindDiscordIDByKitsuNameOrEmail(db *gorm.DB, kitsuName, kitsuEmail string) 
 	return ""
 }
 
-func UpsertUserMap(db *gorm.DB, kitsuName, discordID string) {
-	UpsertUserMapWithEmail(db, kitsuName, "", discordID)
-}
-
 func UpsertUserMapWithEmail(db *gorm.DB, kitsuName, kitsuEmail, discordID string) {
 	var u UserMap
 	found := false
@@ -800,10 +796,6 @@ func ResolveCheckerDiscordID(db *gorm.DB, row CheckerMap) string {
 		}
 	}
 	return strings.TrimSpace(row.DiscordID)
-}
-
-func AddCheckerMap(db *gorm.DB, taskType, discordID string) {
-	AddCheckerMapWithTaskTypeID(db, "", taskType, discordID)
 }
 
 func AddCheckerMapWithTaskTypeID(db *gorm.DB, taskTypeID, taskType, discordID string) {
@@ -986,21 +978,6 @@ func GetProjectCheckerForTaskTypeID(db *gorm.DB, kitsuProjectID, taskTypeID, tas
 	return nil
 }
 
-// GetCheckerForProject preserves the legacy Production-then-global resolution.
-func GetCheckerForProject(db *gorm.DB, kitsuProjectID, taskType string) []string {
-	if ids := GetProjectCheckerForTaskType(db, kitsuProjectID, taskType); len(ids) > 0 {
-		return ids
-	}
-	return FindCheckersByTaskType(db, taskType)
-}
-
-func GetCheckerForProjectByTaskTypeID(db *gorm.DB, kitsuProjectID, taskTypeID, taskTypeName string) []string {
-	if ids := GetProjectCheckerForTaskTypeID(db, kitsuProjectID, taskTypeID, taskTypeName); len(ids) > 0 {
-		return ids
-	}
-	return FindCheckersByTaskTypeID(db, taskTypeID, taskTypeName)
-}
-
 func resolveProjectCheckerDiscordID(db *gorm.DB, row ProjectCheckerMap) string {
 	if strings.TrimSpace(row.OverrideDiscordID) != "" {
 		return strings.TrimSpace(row.OverrideDiscordID)
@@ -1122,27 +1099,6 @@ func UpsertProjectCheckerMapWithTaskTypeID(db *gorm.DB, projectRowID uint, taskT
 // DeleteProjectUserMapByName removes a project-scoped user mapping by Kitsu name.
 func DeleteProjectUserMapByName(db *gorm.DB, projectRowID uint, kitsuName string) {
 	db.Where("project_id = ? AND kitsu_name = ?", projectRowID, kitsuName).Delete(&ProjectUserMap{})
-}
-
-// DeleteProjectCheckerMapByTaskType removes a project-scoped checker mapping by task type.
-func DeleteProjectCheckerMapByTaskType(db *gorm.DB, projectRowID uint, taskType string) {
-	db.Where("project_id = ? AND task_type = ?", projectRowID, taskType).Delete(&ProjectCheckerMap{})
-}
-
-func DeleteProjectCheckerMapByTaskTypeID(db *gorm.DB, projectRowID uint, taskTypeID string) {
-	db.Where("project_id = ? AND task_type_id = ?", projectRowID, strings.TrimSpace(taskTypeID)).Delete(&ProjectCheckerMap{})
-}
-
-func FindProjectCheckerMapByID(db *gorm.DB, id uint) *ProjectCheckerMap {
-	var row ProjectCheckerMap
-	if err := db.First(&row, id).Error; err != nil {
-		return nil
-	}
-	return &row
-}
-
-func UpsertProjectCheckerMapWithUser(db *gorm.DB, projectRowID uint, taskType, kitsuName, kitsuEmail, discordUserID, overrideDiscordID string) {
-	UpsertProjectCheckerMapWithUserAndTaskTypeID(db, projectRowID, "", taskType, kitsuName, kitsuEmail, discordUserID, overrideDiscordID)
 }
 
 func UpsertProjectCheckerMapWithUserAndTaskTypeID(db *gorm.DB, projectRowID uint, taskTypeID, taskType, kitsuName, kitsuEmail, discordUserID, overrideDiscordID string) {

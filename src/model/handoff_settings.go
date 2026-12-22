@@ -47,10 +47,6 @@ func ValidHandoffTiming(timing string) bool {
 	return timing == HandoffTimingImmediate || timing == HandoffTimingDigest || timing == HandoffTimingMixed
 }
 
-func validHandoffTiming(timing string) bool {
-	return ValidHandoffTiming(timing)
-}
-
 func validHandoffFallback(fallback string) bool {
 	switch fallback {
 	case HandoffFallbackAdmin, HandoffFallbackUsers, HandoffFallbackDisabled:
