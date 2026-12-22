@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -433,31 +432,6 @@ func endpointPath(raw string) string {
 		path += "?" + parsed.RawQuery
 	}
 	return path
-}
-
-func botTokenValidationError(result BotTokenValidationResult) error {
-	if result.Compatible() {
-		return nil
-	}
-	if result.Failure.Endpoint == "" {
-		return errors.New(result.Classification)
-	}
-	return fmt.Errorf("%s at %s (HTTP %d; %s)", result.Classification, result.Failure.Endpoint, result.Failure.StatusCode, result.Failure.ErrorClass)
-}
-
-func botTokenValidationUserMessage(lang string, result BotTokenValidationResult) string {
-	switch result.Classification {
-	case BotTokenExpiredOrInactive:
-		return tr(lang, "kitsu_validation.the_bot_token_is_invalid_expired_2")
-	case BotTokenPermissionInsufficient:
-		return tr(lang, "kitsu_validation.the_bot_token_is_valid_but_2")
-	case KitsuUnreachable:
-		return tr(lang, "kitsu_validation.kitsu_could_not_be_reached_check")
-	case BotTokenInvalid:
-		return tr(lang, "kitsu_validation.the_kitsu_bot_token_could_not")
-	default:
-		return tr(lang, "kitsu_validation.kitsu_bot_token_validation_failed")
-	}
 }
 
 func botTokenValidationUserMessageSafe(lang string, result BotTokenValidationResult) string {

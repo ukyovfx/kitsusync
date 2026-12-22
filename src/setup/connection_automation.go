@@ -113,8 +113,3 @@ func seedHandoffTemplate(db *gorm.DB, productionID string) error {
 	}}
 	return model.SaveProductionHandoffSettings(db, settings)
 }
-
-func productSeen(set map[string]struct{}, key string) bool {
-	_, ok := set[key]
-	return ok
-}

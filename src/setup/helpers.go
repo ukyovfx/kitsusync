@@ -76,30 +76,6 @@ type ProjectTemplate struct {
 	Channels []TemplateChannel
 }
 
-var Templates = map[string]ProjectTemplate{
-	"cg": {
-		Channels: []TemplateChannel{
-			{NameJA: "企画・構成", NameEN: "kitsu-concept", TaskType: "Concept"},
-			{NameJA: "企画・構成", NameEN: "kitsu-concept", TaskType: "Storyboard"},
-			{NameJA: "アセット制作", NameEN: "kitsu-assets", TaskType: "Modeling"},
-			{NameJA: "アセット制作", NameEN: "kitsu-assets", TaskType: "Rigging"},
-			{NameJA: "アセット制作", NameEN: "kitsu-assets", TaskType: "LookDev"},
-			{NameJA: "ショット制作前半", NameEN: "kitsu-animation", TaskType: "Layout"},
-			{NameJA: "ショット制作前半", NameEN: "kitsu-animation", TaskType: "Animation"},
-			{NameJA: "FX・ライティング・合成", NameEN: "kitsu-fx-lighting-comp", TaskType: "FX"},
-			{NameJA: "FX・ライティング・合成", NameEN: "kitsu-fx-lighting-comp", TaskType: "Lighting"},
-			{NameJA: "FX・ライティング・合成", NameEN: "kitsu-fx-lighting-comp", TaskType: "Compositing"},
-			{NameJA: "ポストプロダクション", NameEN: "kitsu-post", TaskType: "Color Grading"},
-			{NameJA: "ポストプロダクション", NameEN: "kitsu-post", TaskType: "Sound"},
-			{NameJA: "ポストプロダクション", NameEN: "kitsu-post", TaskType: "Edit"},
-		},
-	},
-}
-
-var AssetTypesByProjectType = map[string][]string{
-	"cg": {"Character", "Environment", "Prop"},
-}
-
 const discordAPI = "https://discord.com/api/v10"
 
 func normalizeKitsuHostname(raw string) string {
@@ -393,38 +369,6 @@ func listKitsuProjectsFrom(projects kitsu.Projects) []KitsuProject {
 	return out
 }
 
-func GetKitsuProjectID(_ string, projectName string) string {
-	target := strings.TrimSpace(projectName)
-	if target == "" {
-		return ""
-	}
-	for _, project := range ListKitsuProjects("") {
-		if strings.EqualFold(strings.TrimSpace(project.Name), target) {
-			return project.ID
-		}
-	}
-	return ""
-}
-
-func AllTaskTypeNames() []string {
-	taskTypes := kitsu.GetTaskTypes()
-	seen := map[string]bool{}
-	out := make([]string, 0, len(taskTypes.Each))
-	for _, taskType := range taskTypes.Each {
-		name := strings.TrimSpace(taskType.Name)
-		if name == "" || seen[strings.ToLower(name)] {
-			continue
-		}
-		seen[strings.ToLower(name)] = true
-		out = append(out, name)
-	}
-	if len(out) == 0 {
-		out = []string{"Animation", "Background Art", "Color Grading", "Compositing", "Concept", "Design", "Edit", "FX", "Layout", "Lighting", "Lookdev", "Modeling", "Rendering", "Rigging", "Script", "Shading", "Sound", "Storyboard", "Texturing"}
-	}
-	sort.Strings(out)
-	return out
-}
-
 func storedRuntimeKitsuEmail(db *gorm.DB) string {
 	if db != nil {
 		if value := strings.TrimSpace(model.GetSetting(db, RuntimeKitsuEmailSettingKey)); value != "" {
@@ -634,64 +578,6 @@ func CreateCategory(guildID, name, botToken string) (string, error) {
 	}
 	guildChannelListCache.invalidate(guildID)
 	return result.ID, nil
-}
-
-func CreateTextChannel(guildID, categoryID, name, botToken string) (string, error) {
-	respBody, status, err := botDo(http.MethodPost, fmt.Sprintf("%s/guilds/%s/channels", discordAPI, guildID), map[string]any{
-		"name":      strings.TrimSpace(name),
-		"type":      0,
-		"parent_id": categoryID,
-	}, botToken)
-	if err != nil {
-		return "", err
-	}
-	if status >= 400 {
-		return "", discordBotAPIError("discord channel create failed", status, respBody)
-	}
-	var result struct {
-		ID string `json:"id"`
-	}
-	if err := json.Unmarshal(respBody, &result); err != nil {
-		return "", err
-	}
-	if result.ID == "" {
-		return "", fmt.Errorf("discord channel id was empty")
-	}
-	guildChannelListCache.invalidate(guildID)
-	return result.ID, nil
-}
-
-func SetGuildChannelPosition(channelID string, position int, botToken string) error {
-	respBody, status, err := botDo(http.MethodPatch, fmt.Sprintf("%s/channels/%s", discordAPI, strings.TrimSpace(channelID)), map[string]any{
-		"position": position,
-	}, botToken)
-	if err != nil {
-		return err
-	}
-	if status >= 400 {
-		return discordBotAPIError("discord channel reorder failed", status, respBody)
-	}
-	return nil
-}
-
-type DiscordChannelPosition struct {
-	ID       string `json:"id"`
-	Position int    `json:"position"`
-}
-
-func SetGuildChannelPositions(guildID string, positions []DiscordChannelPosition, botToken string) error {
-	guildID = strings.TrimSpace(guildID)
-	if guildID == "" || len(positions) == 0 {
-		return fmt.Errorf("discord channel reorder requires a guild and at least one channel")
-	}
-	respBody, status, err := botDo(http.MethodPatch, fmt.Sprintf("%s/guilds/%s/channels", discordAPI, guildID), positions, botToken)
-	if err != nil {
-		return err
-	}
-	if status >= 400 {
-		return discordBotAPIError("discord channel reorder failed", status, respBody)
-	}
-	return nil
 }
 
 type DiscordGuildChannel struct {

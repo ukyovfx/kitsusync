@@ -192,10 +192,6 @@ type ProjectStatus struct {
 	Name string `json:"name,omitempty"`
 }
 
-type ProjectStatuses struct {
-	Each []ProjectStatus
-}
-
 type MessagePayload struct {
 	PreviousStatusName   string // we store task status from DB and consider it 'old/prevous'
 	IsCommentOnly        bool   // true when only the comment changed (no status/timestamp change)
@@ -236,10 +232,6 @@ type MessagePayload struct {
 	Assignees []Person
 }
 
-func GetCommentsWithError() (Comments, error) {
-	return GetCommentsWithContext(context.Background())
-}
-
 func GetCommentsWithContext(ctx context.Context) (Comments, error) {
 	path := kitsuBase() + "api/data/comments"
 	response := Comments{}
@@ -256,13 +248,9 @@ func ConnectionKey() string {
 	return hex.EncodeToString(sum[:])
 }
 
-// GetTaskCommentsWithError reads one task's comments. Unlike the comments LIST
+// GetTaskCommentsWithContext reads one task's comments. Unlike the comments LIST
 // endpoint (admin only on Zou 1.1.x), this one works for any account on the
 // task's project team.
-func GetTaskCommentsWithError(taskID string) (Comments, error) {
-	return GetTaskCommentsWithContext(context.Background(), taskID)
-}
-
 func GetTaskCommentsWithContext(ctx context.Context, taskID string) (Comments, error) {
 	path := kitsuBase() + "api/data/tasks/" + url.PathEscape(taskID) + "/comments"
 	response := Comments{}
@@ -302,11 +290,7 @@ func PostTaskCommentWithContext(ctx context.Context, taskID, text, taskStatusID 
 	return response, err
 }
 
-// GetProjectTasksWithError reads one project's tasks, with assignees.
-func GetProjectTasksWithError(projectID string) (Tasks, error) {
-	return GetProjectTasksWithContext(context.Background(), projectID)
-}
-
+// GetProjectTasksWithContext reads one project's tasks, with assignees.
 func GetProjectTasksWithContext(ctx context.Context, projectID string) (Tasks, error) {
 	path := kitsuBase() + "api/data/projects/" + url.PathEscape(projectID) + "/tasks?relations=true"
 	response := Tasks{}
@@ -356,10 +340,6 @@ func getPersonsWithContext(ctx context.Context, baseURL, token string) (Persons,
 	return response, err
 }
 
-func GetEntitiesWithError() (Entities, error) {
-	return GetEntitiesWithContext(context.Background())
-}
-
 func GetEntitiesWithContext(ctx context.Context) (Entities, error) {
 	path := kitsuBase() + "api/data/entities/"
 	response := Entities{}
@@ -378,10 +358,6 @@ func GetProjectEntitiesWithContext(ctx context.Context, projectID string) (Entit
 	_, err := request.DoWithError(ctx, os.Getenv("KitsuJWTToken"), http.MethodGet, path, nil, &response.Each)
 
 	return response, err
-}
-
-func GetEntityTypesWithError() (EntityTypes, error) {
-	return GetEntityTypesWithContext(context.Background())
 }
 
 func GetEntityTypesWithContext(ctx context.Context) (EntityTypes, error) {

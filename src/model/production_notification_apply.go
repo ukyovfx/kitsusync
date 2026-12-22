@@ -81,11 +81,6 @@ func productionNotificationRevision(db *gorm.DB, projectID uint, productionID st
 	return hex.EncodeToString(sum[:]), nil
 }
 
-func ProductionNotificationRevision(db *gorm.DB, projectID uint, productionID string) string {
-	revision, _ := ProductionNotificationRevisionWithError(db, projectID, productionID)
-	return revision
-}
-
 // ProductionNotificationRevisionWithError computes the canonical routing
 // revision and propagates storage failures instead of treating them as an
 // empty configuration.

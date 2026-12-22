@@ -1558,10 +1558,6 @@ window.toggleCustomInput = function(pid, val){
 	</script>`, tr(lang, "storage.saving"), tr(lang, "ui.this_will_remove_the_link_target"), tr(lang, "ui.review_the_target"), requiredPrompt, authorizingText)
 }
 
-func authNoticeHTML(lang, title, body string) string {
-	return fmt.Sprintf(`<div class="section-card glass"><h3>%s</h3><p class="hint">%s</p></div>`, title, body)
-}
-
 func appShell(title, subtitle, lang string, r *http.Request, nav string, body string) string {
 	bodyClass := "public-surface"
 	if nav != "" {
