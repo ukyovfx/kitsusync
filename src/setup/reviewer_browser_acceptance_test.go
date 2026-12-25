@@ -483,7 +483,7 @@ func TestReviewerBrowserAcceptance(t *testing.T) {
 			invalidateKitsuListCaches()
 			w.WriteHeader(http.StatusNoContent)
 		case "japanese-wfa-add":
-			if err := db.Model(&project).Updates(map[string]interface{}{"name": "aa"}).Error; err != nil {
+			if err := db.Model(&project).Updates(map[string]any{"name": "aa"}).Error; err != nil {
 				http.Error(w, "could not rename synthetic Production", http.StatusInternalServerError)
 				return
 			}

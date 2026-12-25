@@ -12,7 +12,7 @@ import (
 
 // logPanic records the panic type and stack only. The panic value is left out
 // on purpose because it may embed tokens or other secrets.
-func logPanic(name string, r interface{}) {
+func logPanic(name string, r any) {
 	slog.Error("recovered from panic", "task", name, "panic_type", fmt.Sprintf("%T", r), "stack", string(debug.Stack()))
 }
 

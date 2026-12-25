@@ -50,32 +50,6 @@ type KitsuProject struct {
 	Name string
 }
 
-type TemplateChannel struct {
-	NameJA   string
-	NameEN   string
-	TaskType string
-}
-
-func (c TemplateChannel) Name(lang string) string {
-	if lang == "en" {
-		if c.NameEN != "" {
-			return c.NameEN
-		}
-		return strings.ToLower(strings.ReplaceAll(c.TaskType, " ", "-"))
-	}
-	if c.NameJA != "" {
-		return c.NameJA
-	}
-	if c.NameEN != "" {
-		return c.NameEN
-	}
-	return c.TaskType
-}
-
-type ProjectTemplate struct {
-	Channels []TemplateChannel
-}
-
 const discordAPI = "https://discord.com/api/v10"
 
 func normalizeKitsuHostname(raw string) string {
@@ -329,10 +303,6 @@ func ListKitsuProjectParticipants(projectID string) []KitsuPerson {
 	}
 	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].FullName) < strings.ToLower(out[j].FullName) })
 	return out
-}
-
-func ListKitsuProjects(_ string) []KitsuProject {
-	return listKitsuProjectsFrom(kitsu.GetProjects())
 }
 
 func ListKitsuProjectsWithCredentials(baseURL, token string) ([]KitsuProject, error) {

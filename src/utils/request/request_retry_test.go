@@ -45,7 +45,7 @@ func TestDoWithErrorRetriesOnly5xxForIdempotentMethods(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.method, func(t *testing.T) {
 			server, hits := newRetryFixture(t, http.StatusInternalServerError)
-			var payload interface{}
+			var payload any
 			if tc.method != http.MethodGet && tc.method != http.MethodHead {
 				payload = map[string]string{"k": "v"}
 			}

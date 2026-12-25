@@ -35,7 +35,7 @@ func TestDeleteProductionOperationalStateRemovesForumLedger(t *testing.T) {
 	otherTask := ForumTask{TaskID: "task-x", ProjectID: "p2", TaskTypeID: "tt-1"}
 	config := ProductionForumConfig{ProductionID: "p1", GuildID: "g1"}
 	route := ProductionForumRoute{ProductionID: "p1", TaskTypeID: "tt-1", TaskTypeName: "Animation", ForumChannelID: "f1"}
-	for _, row := range []interface{}{&task, &baseline, &transition, &outbox, &otherTask, &otherOutbox, &config, &route} {
+	for _, row := range []any{&task, &baseline, &transition, &outbox, &otherTask, &otherOutbox, &config, &route} {
 		if err := db.Create(row).Error; err != nil {
 			t.Fatalf("seed %T: %v", row, err)
 		}
@@ -47,7 +47,7 @@ func TestDeleteProductionOperationalStateRemovesForumLedger(t *testing.T) {
 
 	checks := []struct {
 		name  string
-		model interface{}
+		model any
 		where string
 	}{
 		{"ForumBaseline", &ForumBaseline{}, "project_id = ?"},

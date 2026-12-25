@@ -92,7 +92,7 @@ func configuredVerifiedOrigin() VerifiedOrigin {
 // 4xx（429 を除く）は永続的エラーとみなし即座に返る。
 // リトライするのは冪等なメソッド（GET/HEAD）だけで、POST/PUT/PATCH/DELETE は
 // 書き込みの重複を避けるため 1 回だけ送信する。
-func Do(token, method, url string, payload, unmarshal interface{}) string {
+func Do(token, method, url string, payload, unmarshal any) string {
 	body, _ := DoWithError(context.Background(), token, method, url, payload, unmarshal)
 	return body
 }
@@ -100,7 +100,7 @@ func Do(token, method, url string, payload, unmarshal interface{}) string {
 // DoWithError executes the same bounded-retry request as Do, while preserving
 // the failure outcome for callers that must distinguish an empty response from
 // an unsuccessful request.
-func DoWithError(ctx context.Context, token, method, url string, payload, unmarshal interface{}) (string, error) {
+func DoWithError(ctx context.Context, token, method, url string, payload, unmarshal any) (string, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -268,7 +268,7 @@ type attemptResult struct {
 	err    error
 }
 
-func attemptOnce(ctx context.Context, token, method, url string, body *bytes.Buffer, unmarshal interface{}) attemptResult {
+func attemptOnce(ctx context.Context, token, method, url string, body *bytes.Buffer, unmarshal any) attemptResult {
 	origin := configuredVerifiedOrigin()
 	target, err := urlpkgParse(url)
 	if err != nil {

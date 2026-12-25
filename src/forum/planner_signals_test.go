@@ -22,7 +22,7 @@ func seedPostedTask(t *testing.T, db *gorm.DB, planner *Planner) {
 	if _, err := planner.PlanTask(taskInput("s-wfa", model.ForumRoleWFA), stubCard()); err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	if err := db.Model(&model.ForumTask{}).Where("task_id = ?", "task-1").Updates(map[string]interface{}{
+	if err := db.Model(&model.ForumTask{}).Where("task_id = ?", "task-1").Updates(map[string]any{
 		"thread_id": "thread-1",
 		"forum_id":  "forum-1",
 	}).Error; err != nil {
@@ -192,7 +192,7 @@ func TestPlannerPreservesCheckpointOnlyForFailingTask(t *testing.T) {
 	if _, err := planner.PlanTask(task2Input, stubCard()); err != nil {
 		t.Fatalf("create task-2: %v", err)
 	}
-	if err := db.Model(&model.ForumTask{}).Where("task_id = ?", "task-2").Updates(map[string]interface{}{
+	if err := db.Model(&model.ForumTask{}).Where("task_id = ?", "task-2").Updates(map[string]any{
 		"thread_id": "thread-2",
 		"forum_id":  "forum-1",
 	}).Error; err != nil {

@@ -68,20 +68,20 @@ func serveInteraction(t *testing.T, db *gorm.DB, private ed25519.PrivateKey, bod
 }
 
 // interactionUserJSON is one Discord user object of a test interaction.
-func interactionUserJSON(id string) map[string]interface{} {
-	return map[string]interface{}{"id": id, "username": "comp", "global_name": "Comp Artist"}
+func interactionUserJSON(id string) map[string]any {
+	return map[string]any{"id": id, "username": "comp", "global_name": "Comp Artist"}
 }
 
 // componentInteractionBody builds a button-press callback on a message
 // carrying the given rows.
 func componentInteractionBody(t *testing.T, customID, userID string, rows []discord.ActionRow) []byte {
 	t.Helper()
-	payload := map[string]interface{}{
+	payload := map[string]any{
 		"type":     interactionTypeMessageComponent,
 		"guild_id": "guild-1",
-		"data":     map[string]interface{}{"custom_id": customID, "component_type": 2},
-		"member":   map[string]interface{}{"user": interactionUserJSON(userID)},
-		"message":  map[string]interface{}{"id": "msg-1", "content": "", "components": rows},
+		"data":     map[string]any{"custom_id": customID, "component_type": 2},
+		"member":   map[string]any{"user": interactionUserJSON(userID)},
+		"message":  map[string]any{"id": "msg-1", "content": "", "components": rows},
 	}
 	raw, err := json.Marshal(payload)
 	if err != nil {
@@ -116,7 +116,7 @@ func stubReplyWrite(t *testing.T) *capturedReplyWrite {
 // through the interaction webhook: the message edit on success and the
 // ephemeral follow-up on failure.
 type capturedWebhooks struct {
-	edits     []map[string]interface{}
+	edits     []map[string]any
 	followups []string
 }
 
@@ -124,7 +124,7 @@ func stubInteractionWebhooks(t *testing.T) *capturedWebhooks {
 	t.Helper()
 	captured := &capturedWebhooks{}
 	oldEdit, oldFollowup := editHandoffInteractionMessage, sendHandoffInteractionFollowup
-	editHandoffInteractionMessage = func(_ context.Context, _, _ string, data map[string]interface{}) error {
+	editHandoffInteractionMessage = func(_ context.Context, _, _ string, data map[string]any) error {
 		captured.edits = append(captured.edits, data)
 		return nil
 	}
@@ -407,11 +407,11 @@ func TestHandoffInteractionsRefuseRetakeAndModal(t *testing.T) {
 		t.Fatalf("retake press: code=%d", code)
 	}
 
-	modalBody, err := json.Marshal(map[string]interface{}{
+	modalBody, err := json.Marshal(map[string]any{
 		"type":     5,
 		"guild_id": "guild-1",
-		"data":     map[string]interface{}{"custom_id": "handoff:modal:1"},
-		"member":   map[string]interface{}{"user": interactionUserJSON("222222222222222222")},
+		"data":     map[string]any{"custom_id": "handoff:modal:1"},
+		"member":   map[string]any{"user": interactionUserJSON("222222222222222222")},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -569,7 +569,7 @@ func TestHandoffCommentReplyMarkerIsEventScoped(t *testing.T) {
 // so the comment alone never moves the task.
 func TestHandoffReplyWritePostsToTheSourceTaskWithItsStatus(t *testing.T) {
 	var postedPath string
-	var postedBody map[string]interface{}
+	var postedBody map[string]any
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
